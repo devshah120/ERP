@@ -10,6 +10,6 @@ import { todayIn } from "@/lib/hr/calendar";
 /** The reasons and the dates and times the regularization policy allows, for the employee's request form. */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-self.view");
+  requirePermission(ctx, "hr-self-attendance.view");
   return ok(await regularizationOptions(ctx.businessId, todayIn(await businessTimeZone(ctx.businessId))));
 });

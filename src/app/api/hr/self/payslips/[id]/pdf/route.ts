@@ -9,7 +9,7 @@ import { getPayrollSettings } from "@/lib/hr/payrollSettings";
 /** The signed-in employee's own approved payslip as a PDF file. */
 export const GET = withApiHandler(async (req: NextRequest, { params }) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-self.view");
+  requirePermission(ctx, "hr-self-payslips.view");
   const { id } = await params;
   const slip = await getPayslip(ctx, id, { self: true });
   const name = pdfFilename("Payslip", slip.period);

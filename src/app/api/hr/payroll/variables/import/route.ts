@@ -13,7 +13,7 @@ const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 /** Upload a variable pay sheet: commit=false checks it, commit=true saves it when there are no errors. */
 export const POST = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-payroll.process");
+  requirePermission(ctx, "hr-variable-pay-import.edit");
   const form = await req.formData();
   const file = form.get("file");
   if (!(file instanceof File)) throw AppError.badRequest("Attach a file to import", "NO_FILE");

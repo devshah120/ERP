@@ -12,7 +12,7 @@ const STATUS_LABELS: Record<string, string> = { PAYABLE: "Payable", BELOW_SLAB: 
 /** ?matrixId=&year=: each employee's year of attendance and incentive; ?format=xlsx|csv downloads it. */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-payroll.view");
+  requirePermission(ctx, "hr-incentive.view");
   const sp = req.nextUrl.searchParams;
   const q = incentiveQuery.parse({ matrixId: sp.get("matrixId"), year: sp.get("year"), departmentId: sp.get("departmentId") || undefined });
   const result = await attendanceIncentive(ctx, q);
@@ -61,7 +61,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
 /** Adds the incentive to the payout month's payroll as variable pay. */
 export const POST = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-payroll.process");
+  requirePermission(ctx, "hr-incentive.process");
   const result = await postIncentive(ctx, incentiveQuery.parse(await req.json()));
   return okOrHeld(result, (r) => `Incentive added to ${r.payout} payroll for ${r.added} employee(s)`);
 });

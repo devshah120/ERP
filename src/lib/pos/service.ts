@@ -169,7 +169,7 @@ export async function closeRegister(id: string, input: z.infer<typeof closeRegis
   if (!reg) throw AppError.notFound("Register not found");
   if (reg.status === "CLOSED") throw AppError.badRequest("This register is already closed", "REGISTER_CLOSED");
   const isOwner = reg.openedBy.equals(ctx.userId);
-  const canManage = ctx.permissions.includes("*") || ctx.permissions.includes("pos.manage-registers");
+  const canManage = ctx.permissions.includes("*") || ctx.permissions.includes("pos-sessions.manage");
   if (!isOwner && !canManage) throw AppError.forbidden("Only the cashier who opened this register, or a manager, can close it");
 
   let counted: Decimal;

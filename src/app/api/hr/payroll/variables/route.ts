@@ -9,13 +9,13 @@ import { variableSheet, saveVariables, sheetSchema, saveSchema } from "@/lib/hr/
 /** The month's variable pay grid: employees × components, filtered by department, designation, branch or name. */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-payroll.view");
+  requirePermission(ctx, "hr-variable-pay.view");
   return ok(await variableSheet(ctx, sheetSchema.parse(Object.fromEntries(req.nextUrl.searchParams))));
 });
 
 /** Saves the grid: positive amounts are stored, blanks and zeros cleared. */
 export const PUT = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-payroll.process");
+  requirePermission(ctx, "hr-variable-pay.edit");
   return okOrHeld(await saveVariables(ctx, saveSchema.parse(await req.json())), (res) => res.approvalMessage ?? "Variable pay saved");
 });

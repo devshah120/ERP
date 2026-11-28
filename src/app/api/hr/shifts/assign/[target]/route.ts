@@ -11,14 +11,13 @@ import { shiftAssignments, assignShift, shiftAssignmentListSchema, shiftAssignSc
 function targetOf(value: string): { target: ShiftTarget; module: string } {
   if (!(SHIFT_TARGETS as readonly string[]).includes(value)) throw AppError.notFound("Unknown shift assignment");
   const target = value as ShiftTarget;
-  return { target, module: target === "employees" ? "hr-employees" : "hr-contractors" };
+  return { target, module: target === "employees" ? "hr-shift-assign-employees" : "hr-shift-assign-contractors" };
 }
 
 /** Everyone of that kind with the shift each follows, and the shifts to choose from. */
 export const GET = withApiHandler(async (req: NextRequest, { params }) => {
   const ctx = getAuthContext(req);
   const { target, module } = targetOf((await params).target);
-  requirePermission(ctx, "hr-shifts.view");
   requirePermission(ctx, `${module}.view`);
   return ok(await shiftAssignments(ctx, target, shiftAssignmentListSchema.parse(Object.fromEntries(req.nextUrl.searchParams))));
 });
@@ -27,7 +26,6 @@ export const GET = withApiHandler(async (req: NextRequest, { params }) => {
 export const PUT = withApiHandler(async (req: NextRequest, { params }) => {
   const ctx = getAuthContext(req);
   const { target, module } = targetOf((await params).target);
-  requirePermission(ctx, "hr-shifts.edit");
   requirePermission(ctx, `${module}.edit`);
   return okOrHeld(await assignShift(ctx, target, shiftAssignSchema.parse(await req.json())), "Shift assigned");
 });

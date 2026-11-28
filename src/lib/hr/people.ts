@@ -15,6 +15,7 @@ import { uniqueUsername } from "@/lib/auth/username";
 import { recordAudit } from "@/lib/services/auditService";
 import { serializeDoc } from "@/lib/resources/serialize";
 import type { AuthContext } from "@/lib/auth/context";
+import { isSelfServiceKey } from "@/lib/auth/permissionCatalog";
 import { toDay, dayKey, todayIn } from "./calendar";
 import { balancesFor } from "./leave";
 import { applyDueChanges } from "./history";
@@ -224,7 +225,7 @@ export async function revokePortalAccess(ctx: AuthContext, employeeId: string) {
   const user = await User.findOne({ _id: emp.userId, businessId: ctx.businessId });
   if (user) {
     const role = await Role.findOne({ _id: user.roleId, businessId: ctx.businessId }, { permissions: 1 }).lean<AnyDoc>();
-    const selfOnly = role && (role.permissions as string[]).every((p) => p.startsWith("hr-self."));
+    const selfOnly = role && (role.permissions as string[]).every((p) => isSelfServiceKey(p));
     if (selfOnly) {
       user.status = "DISABLED";
       user.updatedBy = ctx.userId;

@@ -8,13 +8,13 @@ import { listFnf, createFnf, createFnfSchema } from "@/lib/hr/fnf";
 /** Full & final settlements, optionally by ?status=. */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-payroll.view");
+  requirePermission(ctx, "hr-fnf.view");
   return ok(await listFnf(ctx, req.nextUrl.searchParams.get("status") ?? undefined));
 });
 
 /** Starts a settlement for a leaving employee as a calculated draft. */
 export const POST = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-payroll.process");
+  requirePermission(ctx, "hr-fnf.process");
   return created(await createFnf(ctx, createFnfSchema.parse(await req.json())), "Settlement drafted");
 });

@@ -73,7 +73,7 @@ export default function ShiftAssignView({ target }: { target: "employees" | "con
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [assignTo, setAssignTo] = useState("");
   const [saving, setSaving] = useState(false);
-  const canAssign = hasPermission("hr-shifts.edit") && hasPermission(`${t.module}.edit`);
+  const canAssign = hasPermission(target === "employees" ? "hr-shift-assign-employees.edit" : "hr-shift-assign-contractors.edit");
   const apiPath = `/api/hr/shifts/assign/${target}`;
 
   useEffect(() => {

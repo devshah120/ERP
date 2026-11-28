@@ -88,7 +88,7 @@ async function runEmployee(ctx: AuthContext, p: AnyDoc): Promise<string> {
 /** Holiday documents: master writes or calendar assignment. */
 async function runHoliday(ctx: AuthContext, p: AnyDoc): Promise<string> {
   if (p?.resource) return runResource(ctx, p);
-  const r = done(await assignCalendar(withPermissions(ctx, ["hr-holidays.edit", "hr-employees.edit"]), assignSchema.parse(p.input), APPROVED));
+  const r = done(await assignCalendar(withPermissions(ctx, ["hr-holiday-assign.edit"]), assignSchema.parse(p.input), APPROVED));
   return `${"updated" in r ? r.updated : 0} employee(s) moved to ${"calendar" in r && r.calendar ? r.calendar : "the default calendar"}`;
 }
 

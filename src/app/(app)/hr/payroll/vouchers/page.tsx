@@ -62,7 +62,7 @@ export default function PayrollVouchersPage() {
   }
 
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
-  const canPost = hasPermission("hr-payroll.approve") && Boolean(data?.enabled);
+  const canPost = hasPermission("hr-payroll-vouchers.edit") && Boolean(data?.enabled);
   const canSeeLedger = hasPermission("vouchers.view");
   const ref = (v: VoucherRef | null) =>
     v ? (

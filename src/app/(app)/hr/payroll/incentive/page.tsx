@@ -72,7 +72,7 @@ export default function AttendanceIncentivePage() {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
-  const canPost = hasPermission("hr-payroll.process");
+  const canPost = hasPermission("hr-incentive.process");
   const activeMatrix = matrixId || matrices?.[0]?.id || "";
 
   const params = useMemo(() => ({ matrixId: activeMatrix, year, departmentId: departmentId || undefined }), [activeMatrix, year, departmentId]);

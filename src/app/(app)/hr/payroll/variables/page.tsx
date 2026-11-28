@@ -80,7 +80,7 @@ export default function VariablePayPage() {
     load();
   }, [load]);
 
-  const canEdit = hasPermission("hr-payroll.process") && !sheet?.locked;
+  const canEdit = hasPermission("hr-variable-pay.edit") && !sheet?.locked;
   const dirty = Object.values(draft).reduce((t, r) => t + Object.keys(r).length, 0);
   const valueOf = (empId: string, compId: string) => draft[empId]?.[compId] ?? sheet?.rows.find((r) => r.employeeId === empId)?.amounts[compId] ?? "";
 

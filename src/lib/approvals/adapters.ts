@@ -91,12 +91,12 @@ export async function actOnApproval(ctx: AuthContext, req: AnyDoc, action: Appro
       });
     }
     case "hr-attendance-correction": {
-      const c = withPermissions(ctx, ["hr-attendance.edit"]);
+      const c = withPermissions(ctx, ["hr-attendance-corrections.approve"]);
       if (action === "reject") return rejectCorrection(c, id, note || "Rejected in approval queue");
       return approveCorrection(c, id, note);
     }
     case "hr-payroll": {
-      const c = withPermissions(ctx, ["hr-payroll.approve"]);
+      const c = withPermissions(ctx, ["hr-payroll-approve.approve"]);
       // Unmarked attendance can only be paid as present from the Payroll screen, where the approver sees the days.
       if (action === "reject") return rejectRunApproval(c, id, note);
       try {
@@ -109,7 +109,7 @@ export async function actOnApproval(ctx: AuthContext, req: AnyDoc, action: Appro
       }
     }
     case "hr-fnf": {
-      const c = withPermissions(ctx, ["hr-payroll.approve"]);
+      const c = withPermissions(ctx, ["hr-fnf.approve"]);
       return action === "approve" ? approveFnf(c, id) : rejectFnfApproval(c, id, note);
     }
     default: {

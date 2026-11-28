@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { withApiHandler } from "@/lib/http/withApiHandler";
 import { ok } from "@/lib/http/response";
-import { getAuthContext, requirePermission } from "@/lib/auth/context";
+import { getAuthContext, requirePermission, requireAnyPermission } from "@/lib/auth/context";
 import "@/models";
 import { getClaimAttachment, setClaimAttachment, removeClaimAttachment } from "@/lib/hr/money";
 import { attachmentResponse } from "@/lib/hr/claimAttachment";
@@ -10,7 +10,7 @@ import { attachmentResponse } from "@/lib/hr/claimAttachment";
 export const GET = withApiHandler(async (req: NextRequest, { params }) => {
   const { id } = await params;
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-claims.view");
+  requireAnyPermission(ctx, ["hr-claims.view", "hr-claim-settlement.view"]);
   return attachmentResponse(await getClaimAttachment(ctx, id), Boolean(req.nextUrl.searchParams.get("download")));
 });
 

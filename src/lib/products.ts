@@ -28,7 +28,7 @@ export type Plan = (typeof PLANS)[number];
  * Permission modules every workspace has whatever it bought: people need to
  * sign in, manage colleagues and roles, and see the audit trail.
  */
-const CORE_PERMISSION_MODULES = new Set(["users", "roles", "audit-logs", "settings", "storage", "approvals"]);
+const CORE_PERMISSION_MODULES = new Set(["users", "roles", "audit-logs", "settings", "storage", "approvals", "approval-groups"]);
 
 /** Routes every workspace has. `/settings` itself is the business profile; its sub-pages are ERP defaults. */
 const CORE_ROUTES = new Set(["/users", "/user-roles", "/settings", "/logs", "/unauthorized"]);
@@ -87,6 +87,7 @@ export function homePathFor(permissions: readonly string[], products: readonly P
   if (products.includes("ERP") && (can("analytics.view") || !products.includes("HRMS"))) return "/dashboard";
   if (can("hr-dashboard.view")) return "/hr/dashboard";
   if (can("hr-self.view") && linkedToEmployee) return "/hr/me";
+  if (can("hr-self-leave.view") && linkedToEmployee) return "/hr/me/leave";
   if (products.includes("ERP")) return "/dashboard";
   return "/hr/me";
 }

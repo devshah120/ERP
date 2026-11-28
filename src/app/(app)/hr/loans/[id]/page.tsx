@@ -152,7 +152,7 @@ export default function LoanPage() {
         actions={
           loan.status === "ACTIVE" ? (
             <>
-              {hasPermission("hr-loans.create") && hasPermission("hr-claims.approve") && (
+              {hasPermission("hr-loans.create") && hasPermission("hr-claim-settlement.edit") && (
                 <button type="button" className="button buttonSecondary" onClick={openSetOff}>
                   Set off against claims
                 </button>

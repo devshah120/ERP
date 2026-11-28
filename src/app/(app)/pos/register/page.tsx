@@ -606,7 +606,7 @@ export default function PosRegisterPage() {
         F7: () => setHeldOpen(true),
         F8: () => openSplit(),
         F9: () => (splitOpen ? completeSplit() : quickPay(settings?.defaultPaymentMode ?? "CASH")),
-        F10: () => hasPermission("pos.view") && setBillsOpen(true),
+        F10: () => (hasPermission("pos.view") || hasPermission("pos-bills.view")) && setBillsOpen(true),
       };
       const fn = map[e.key];
       if (fn) {
@@ -748,7 +748,7 @@ export default function PosRegisterPage() {
         </div>
 
         <div className="posxBarRight">
-          {hasPermission("pos.view") && (
+          {(hasPermission("pos.view") || hasPermission("pos-bills.view")) && (
             <button type="button" className="posxGhostBtn" onClick={() => setBillsOpen(true)} title="Today's bills (F10)">
               <IconList /> Today&apos;s bills
             </button>

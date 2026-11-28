@@ -8,7 +8,7 @@ import { requestAdvance, advanceRequestSchema } from "@/lib/hr/money";
 /** HR raises an advance / loan request on an employee's behalf; it then goes through approval. */
 export const POST = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-loans.create");
+  requirePermission(ctx, "hr-loan-requests.create");
   const result = await requestAdvance(ctx, advanceRequestSchema.parse(await req.json()), { self: false });
   return created(result, `Request ${result.loanNumber} raised`);
 });

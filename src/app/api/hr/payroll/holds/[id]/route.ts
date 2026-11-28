@@ -8,7 +8,7 @@ import { unblockPayroll } from "@/lib/hr/holds";
 /** Unblocks a salary hold. */
 export const DELETE = withApiHandler(async (req: NextRequest, { params }) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-payroll.approve");
+  requirePermission(ctx, "hr-payroll-holds.edit");
   const { id } = await params;
   return okOrHeld(await unblockPayroll(ctx, id), "Salary released");
 });

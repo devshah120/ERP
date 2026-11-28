@@ -11,7 +11,7 @@ import { buildExportResponse } from "@/lib/export/exporter";
 /** Month grid of day codes per employee; ?format=xlsx|csv downloads it. */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-attendance.view");
+  requirePermission(ctx, "hr-attendance-register.view");
   const sp = req.nextUrl.searchParams;
   const { year, month } = monthQuery.parse({ year: sp.get("year"), month: sp.get("month") });
   const reg = await monthlyRegister(ctx, year, month, { departmentId: sp.get("departmentId") || undefined, employeeId: sp.get("employeeId") || undefined });

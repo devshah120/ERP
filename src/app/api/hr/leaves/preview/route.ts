@@ -13,7 +13,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const sp = req.nextUrl.searchParams;
   let employeeId = sp.get("employeeId") ?? "";
   if (!hasPermission(ctx, "hr-leaves.create")) {
-    if (!hasPermission(ctx, "hr-self.view")) throw AppError.forbidden("Missing required permission: hr-leaves.create");
+    if (!hasPermission(ctx, "hr-self-leave.view")) throw AppError.forbidden("Missing required permission: hr-leaves.create");
     employeeId = String((await selfEmployee(ctx))._id);
   }
   const fromDate = sp.get("fromDate") ?? "";

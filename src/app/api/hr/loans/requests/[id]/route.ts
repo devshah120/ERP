@@ -9,7 +9,7 @@ import { decideAdvance, advanceDecisionSchema } from "@/lib/hr/money";
 export const POST = withApiHandler(async (req: NextRequest, { params }) => {
   const ctx = getAuthContext(req);
   // Approving issues money, the same power as issuing a loan directly.
-  requirePermission(ctx, "hr-loans.create");
+  requirePermission(ctx, "hr-loan-requests.approve");
   const { id } = await params;
   const input = advanceDecisionSchema.parse(await req.json());
   const result = await decideAdvance(ctx, id, input);

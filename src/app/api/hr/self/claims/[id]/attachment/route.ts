@@ -11,7 +11,7 @@ import { attachmentResponse } from "@/lib/hr/claimAttachment";
 export const GET = withApiHandler(async (req: NextRequest, { params }) => {
   const { id } = await params;
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-self.view");
+  requirePermission(ctx, "hr-self-claims.view");
   const emp = await selfEmployee(ctx);
   return attachmentResponse(await getClaimAttachment(ctx, id, { employeeId: emp._id }), Boolean(req.nextUrl.searchParams.get("download")));
 });
@@ -20,7 +20,7 @@ export const GET = withApiHandler(async (req: NextRequest, { params }) => {
 export const POST = withApiHandler(async (req: NextRequest, { params }) => {
   const { id } = await params;
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-self.view");
+  requirePermission(ctx, "hr-self-claims.view");
   const emp = await selfEmployee(ctx);
   return ok(await setClaimAttachment(ctx, id, await req.formData(), { employeeId: emp._id }), "Bill attached");
 });
@@ -28,7 +28,7 @@ export const POST = withApiHandler(async (req: NextRequest, { params }) => {
 export const DELETE = withApiHandler(async (req: NextRequest, { params }) => {
   const { id } = await params;
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-self.view");
+  requirePermission(ctx, "hr-self-claims.view");
   const emp = await selfEmployee(ctx);
   await removeClaimAttachment(ctx, id, { employeeId: emp._id });
   return ok(null, "Bill removed");

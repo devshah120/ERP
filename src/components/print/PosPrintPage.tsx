@@ -26,7 +26,8 @@ export default async function PosPrintPage({
 }) {
   const ctx = await getServerAuthContext();
   if (!ctx) redirect("/login");
-  if (!ctx.permissions.includes("*") && !ctx.permissions.includes("pos.view")) redirect("/unauthorized");
+  const docRight = kind === "order" ? ["pos.view", "pos-bills.view"] : ["pos-refunds.view"];
+  if (!ctx.permissions.includes("*") && !docRight.some((p) => ctx.permissions.includes(p))) redirect("/unauthorized");
 
   await connectToDatabase();
   const docType = kind === "order" ? "pos-orders" : "pos-credit-notes";

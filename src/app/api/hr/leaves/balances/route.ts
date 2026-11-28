@@ -8,7 +8,7 @@ import { balancesTable, setAllocation, allocationSchema } from "@/lib/hr/leave";
 
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-leaves.view");
+  requirePermission(ctx, "hr-leave-balances.view");
   const sp = req.nextUrl.searchParams;
   const year = Number(sp.get("year")) || new Date().getUTCFullYear();
   return ok(await balancesTable(ctx, year, sp.get("query") || undefined));
@@ -17,6 +17,6 @@ export const GET = withApiHandler(async (req: NextRequest) => {
 /** Sets one employee's days for a leave type and year (overrides the type's quota). */
 export const PUT = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-leaves.allocate");
+  requirePermission(ctx, "hr-leave-balances.allocate");
   return okOrHeld(await setAllocation(ctx, allocationSchema.parse(await req.json())), "Leave allocation saved");
 });

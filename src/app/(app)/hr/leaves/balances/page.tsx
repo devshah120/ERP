@@ -73,7 +73,7 @@ export default function LeaveBalancesPage() {
     load();
   }, [load]);
 
-  const canAllocate = hasPermission("hr-leaves.allocate");
+  const canAllocate = hasPermission("hr-leave-balances.allocate");
 
   async function save() {
     if (!editing) return;

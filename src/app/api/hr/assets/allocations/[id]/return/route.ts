@@ -8,7 +8,7 @@ import { returnAsset, returnSchema } from "@/lib/hr/assets";
 /** Takes the asset back, or records it damaged or lost. */
 export const POST = withApiHandler(async (req: NextRequest, { params }) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-assets.edit");
+  requirePermission(ctx, "hr-asset-return.edit");
   const { id } = await params;
   const result = await returnAsset(ctx, id, returnSchema.parse(await req.json()));
   return okOrHeld(result, (r) => `${r.allocationNumber} returned`);

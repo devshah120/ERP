@@ -8,7 +8,7 @@ import { decideTeamCorrection, decideCorrectionSchema } from "@/lib/hr/correctio
 /** A reporting manager approves or rejects a direct report's correction request. */
 export const POST = withApiHandler(async (req: NextRequest, { params }) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-self.view");
+  requirePermission(ctx, "hr-self-team.view");
   const { id } = await params;
   const { action, note } = decideCorrectionSchema.parse(await req.json());
   return okDecision(await decideTeamCorrection(ctx, id, action, note), action === "approve" ? "Correction approved" : "Correction rejected");

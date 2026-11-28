@@ -48,7 +48,7 @@ export default function AssignHolidayCalendarPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [target, setTarget] = useState("");
   const [saving, setSaving] = useState(false);
-  const canAssign = hasPermission("hr-holidays.edit") && hasPermission("hr-employees.edit");
+  const canAssign = hasPermission("hr-holiday-assign.edit");
 
   useEffect(() => {
     const t = setTimeout(() => {

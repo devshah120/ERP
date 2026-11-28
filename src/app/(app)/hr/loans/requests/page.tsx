@@ -69,7 +69,7 @@ export default function AdvanceRequestsPage() {
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const employees = useEmployeeOptions();
-  const canDecide = hasPermission("hr-loans.create");
+  const canDecide = hasPermission("hr-loan-requests.approve");
 
   useEffect(() => {
     const t = setTimeout(() => {

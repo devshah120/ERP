@@ -7,7 +7,7 @@ import "@/models";
 
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "pos.view");
+  requirePermission(ctx, "pos-sessions.view");
   return ok(await listRegisters(req.nextUrl.searchParams, ctx));
 });
 

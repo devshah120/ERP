@@ -9,7 +9,7 @@ import { gratuityReport } from "@/lib/hr/fnf";
 /** Gratuity accrued and payable for everyone on the rolls on ?asOf=yyyy-mm-dd (default today). */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-payroll.view");
+  requirePermission(ctx, "hr-gratuity.view");
   const asOf = z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)

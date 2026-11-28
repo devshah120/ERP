@@ -7,7 +7,7 @@ import { getPayslip } from "@/lib/hr/payroll";
 
 export const GET = withApiHandler(async (req: NextRequest, { params }) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-self.view");
+  requirePermission(ctx, "hr-self-payslips.view");
   const { id } = await params;
   return ok(await getPayslip(ctx, id, { self: true }));
 });

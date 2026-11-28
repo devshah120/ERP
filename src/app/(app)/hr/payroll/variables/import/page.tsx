@@ -34,7 +34,7 @@ export default function ImportVariablePayPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!hasPermission("hr-payroll.process")) return <AccessDenied detail="Importing variable pay needs the payroll processing permission." />;
+  if (!hasPermission("hr-variable-pay-import.edit")) return <AccessDenied detail="Importing variable pay needs the Import Variable Pay · edit permission." />;
   const label = `${MONTH_NAMES[period.month - 1]} ${period.year}`;
 
   async function send(commit: boolean) {

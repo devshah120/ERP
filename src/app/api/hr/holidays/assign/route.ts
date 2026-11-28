@@ -9,16 +9,14 @@ import { calendarAssignments, assignCalendar, assignmentListSchema, assignSchema
 /** Current employees with the holiday calendar each follows, and the calendars to choose from. */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-holidays.view");
-  requirePermission(ctx, "hr-employees.view");
+  requirePermission(ctx, "hr-holiday-assign.view");
   return ok(await calendarAssignments(ctx, assignmentListSchema.parse(Object.fromEntries(req.nextUrl.searchParams))));
 });
 
 /** Puts employees on a holiday calendar; it changes their records, so it needs both permissions. */
 export const PUT = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-holidays.edit");
-  requirePermission(ctx, "hr-employees.edit");
+  requirePermission(ctx, "hr-holiday-assign.edit");
   const result = await assignCalendar(ctx, assignSchema.parse(await req.json()));
   return okOrHeld(result, "Holiday calendar assigned");
 });

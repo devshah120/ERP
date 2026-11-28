@@ -158,7 +158,8 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     await grantPortalAccess(ctx, String(emp.ravi), { email: "ravi@peoplefirst.test", password: "Welc0me!2026" });
     const res = await login({ email: "ravi@peoplefirst.test", password: "Welc0me!2026" } as never, {});
     const p = verifyAccessToken(res.accessToken);
-    expect(p.permissions).toEqual(["hr-self.view"]);
+    // The portal role holds every My Workspace right (one per sub-menu) and nothing else.
+    expect([...p.permissions].sort()).toEqual(["hr-self-advances.view", "hr-self-attendance.view", "hr-self-claims.view", "hr-self-leave.view", "hr-self-payslips.view", "hr-self-team.view", "hr-self.view"]);
     const self = { ...ctx, userId: new Types.ObjectId(p.sub), roleId: new Types.ObjectId(p.roleId), permissions: p.permissions };
 
     expect((await punch(self)).action).toBe("CHECK_IN");

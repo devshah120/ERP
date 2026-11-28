@@ -70,7 +70,7 @@ export default function FnfListPage() {
   }
 
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
-  const canCreate = hasPermission("hr-payroll.process");
+  const canCreate = hasPermission("hr-fnf.process");
 
   return (
     <>

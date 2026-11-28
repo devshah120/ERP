@@ -54,7 +54,7 @@ export default function PayrollHoldsPage() {
     load();
   }, [load]);
 
-  const canManage = hasPermission("hr-payroll.approve") && !data?.locked;
+  const canManage = hasPermission("hr-payroll-holds.edit") && !data?.locked;
   const label = `${MONTH_NAMES[period.month - 1]} ${period.year}`;
 
   async function block() {

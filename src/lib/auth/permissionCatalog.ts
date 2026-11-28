@@ -167,7 +167,13 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
   },
   {
     label: "Point of sale",
-    modules: [m("pos", "POS", ["view", "sell", "refund", "cancel", "manage-registers"])],
+    // One module per Store Counter sub-menu.
+    modules: [
+      m("pos", "Start billing (counter)", ["view", "sell"]),
+      m("pos-bills", "Counter bills", ["view", "cancel"]),
+      m("pos-refunds", "Counter refunds", ["view", "refund", "cancel"]),
+      m("pos-sessions", "Counter sessions", ["view", "manage"]),
+    ],
   },
   {
     label: "CRM",
@@ -214,6 +220,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     label: "HR · People",
     modules: [
       m("hr-dashboard", "HR dashboard", VIEW),
+      m("hr-settings-home", "All HR settings (setup guide)", VIEW),
       // One module per Employees sub-menu: the directory & profiles, the org tree, and the employee records themselves.
       m("hr-employee-directory", "Employee directory", ["view", "edit"]),
       m("hr-org-tree", "Organization tree", VIEW),
@@ -222,29 +229,52 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-designations", "Designations"),
       m("hr-grades", "Grades"),
       m("hr-announcements", "Announcements"),
-      m("hr-assets", "Employee assets"),
+      m("hr-assets", "Asset register"),
+      m("hr-asset-allocation", "Asset allocation", ["view", "edit"]),
+      m("hr-asset-return", "Return assets", ["view", "edit"]),
     ],
   },
   {
     label: "HR · Time & leave",
     modules: [
-      m("hr-attendance", "Attendance", ["view", "edit"]),
+      m("hr-attendance", "Daily attendance", ["view", "edit"]),
+      m("hr-attendance-monthly", "Monthly attendance", ["view", "edit"]),
+      m("hr-attendance-register", "Attendance register", VIEW),
+      m("hr-attendance-corrections", "Attendance corrections", ["view", "approve"]),
       m("hr-attendance-regularization", "Attendance regularization policy", SETTING),
       m("hr-attendance-reasons", "Attendance regularization reasons"),
       m("hr-shifts", "Shifts"),
+      m("hr-shift-assign-employees", "Assign shift to employees", ["view", "edit"]),
+      m("hr-shift-assign-contractors", "Assign shift to contractors", ["view", "edit"]),
       m("hr-holidays", "Holidays"),
+      m("hr-holiday-assign", "Assign holiday calendar", ["view", "edit"]),
       m("hr-holiday-calendars", "Holiday calendars"),
       m("hr-leave-types", "Leave types"),
       m("hr-leave-groups", "Leave groups"),
       m("hr-grade-leave-groups", "Assign leave group to grade", CRUD, ["hr-grades.view", "hr-leave-groups.view"]),
       // approve: leave of people who report to you; approve-all: anyone's leave (HR).
-      m("hr-leaves", "Leave requests", ["view", "create", "approve", "approve-all", "allocate"]),
+      m("hr-leaves", "Leave requests", ["view", "create", "approve", "approve-all"]),
+      m("hr-leave-balances", "Leave balances", ["view", "allocate"]),
     ],
   },
   {
     label: "HR · Payroll",
     modules: [
-      m("hr-payroll", "Payroll runs & payslips", ["view", "process", "approve"]),
+      // One module per Payroll sub-menu.
+      m("hr-payroll", "Generate payroll", ["view", "process"]),
+      m("hr-variable-pay", "Variable pay", ["view", "edit"]),
+      m("hr-variable-pay-import", "Import variable pay", ["view", "edit"]),
+      m("hr-payroll-approve", "Approve / reject payroll", ["view", "approve"]),
+      m("hr-payroll-disburse", "Disburse payroll", ["view", "edit"]),
+      m("hr-payroll-rollback", "Rollback payroll", ["view", "edit"]),
+      m("hr-payroll-vouchers", "Payroll voucher posting", ["view", "edit"]),
+      m("hr-payroll-holds", "Block / unblock payroll", ["view", "edit"]),
+      m("hr-arrears-day", "Day arrear", ["view", "edit"]),
+      m("hr-arrears-increment", "Increment arrear", ["view", "edit"]),
+      m("hr-arrears-da", "DA arrear", ["view", "edit"]),
+      m("hr-gratuity", "Gratuity calculation", VIEW),
+      m("hr-fnf", "F & F settlement", ["view", "process", "approve"]),
+      m("hr-incentive", "Incentive calculation", ["view", "process"]),
       m("hr-pay-components", "Pay components"),
       m("hr-salary-structures", "Salary structures"),
       m("hr-pt-slabs", "PT slabs"),
@@ -252,8 +282,10 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-payroll-settings", "Payroll settings", SETTING),
       m("hr-pf-settings", "PF settings", SETTING),
       m("hr-esic-settings", "ESIC settings", SETTING),
-      m("hr-loans", "Loans & advances", ["view", "create", "edit", "cancel"]),
-      m("hr-claims", "Expense claims", ["view", "create", "approve"]),
+      m("hr-loan-requests", "Loan / advance requests", ["view", "create", "approve"]),
+      m("hr-loans", "Advance settlement", ["view", "create", "edit", "cancel"]),
+      m("hr-claims", "Claim requests", ["view", "create", "approve"]),
+      m("hr-claim-settlement", "Claim settlement", ["view", "edit"]),
     ],
   },
   {
@@ -264,8 +296,10 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     label: "HR · Contract labour",
     modules: [
       m("hr-contractors", "Contractors"),
+      m("hr-contractor-tree", "Contractor tree", VIEW),
       m("hr-contract-workers", "Contract workers"),
-      m("hr-contract-attendance", "Contract labour attendance & overtime", ["view", "edit"]),
+      m("hr-contract-attendance", "Labour attendance", ["view", "edit"]),
+      m("hr-labour-overtime", "Overtime calculation", VIEW),
     ],
   },
   {
@@ -278,7 +312,16 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
   },
   {
     label: "HR · Employee self-service",
-    modules: [m("hr-self", "My workspace (own attendance, leave, payslips, claims)", VIEW)],
+    // One module per My Workspace sub-menu.
+    modules: [
+      m("hr-self", "My workspace: overview & punch", VIEW),
+      m("hr-self-attendance", "My attendance (and correction requests)", VIEW),
+      m("hr-self-leave", "My leave", VIEW),
+      m("hr-self-payslips", "My payslips", VIEW),
+      m("hr-self-claims", "My claims", VIEW),
+      m("hr-self-advances", "My advances", VIEW),
+      m("hr-self-team", "Team approvals (for managers)", VIEW),
+    ],
   },
   {
     label: "Settings",
@@ -299,7 +342,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("users", "Employees", ["view", "create", "edit", "disable"]),
       m("roles", "User roles", ["view", "manage"]),
       m("audit-logs", "Activity log", VIEW),
-      m("approvals", "Approval schemes & user groups", ["view", "manage"]),
+      m("approvals", "Approval schemes (and every approval request)", ["view", "manage"]),
+      m("approval-groups", "Approval user groups", ["view", "manage"]),
       m("document-prefixes", "Document prefixes", ["view", "edit"]),
       m("tax-rates", "Tax rates"),
       m("payment-terms", "Payment terms"),
@@ -324,10 +368,15 @@ export const ALL_PERMISSION_KEYS: ReadonlySet<string> = new Set(
 );
 
 /** Every HRMS permission key — the HR Manager role is seeded with these. */
-export const HR_PERMISSION_KEYS: string[] = [...ALL_PERMISSION_KEYS].filter((k) => k.startsWith("hr-") && !k.startsWith("hr-self."));
+export const HR_PERMISSION_KEYS: string[] = [...ALL_PERMISSION_KEYS].filter((k) => k.startsWith("hr-") && !isSelfServiceKey(k));
 
 /** What an employee's own portal login can do. */
-export const HR_SELF_SERVICE_PERMISSIONS: string[] = ["hr-self.view"];
+export const HR_SELF_SERVICE_PERMISSIONS: string[] = [...ALL_PERMISSION_KEYS].filter(isSelfServiceKey);
+
+/** An employee portal right: "hr-self.view", "hr-self-leave.view"… */
+export function isSelfServiceKey(key: string): boolean {
+  return /^hr-self[.-]/.test(key);
+}
 
 /* ------------------------------------------------------------------ */
 /* Upgrading roles saved before a screen had its own permission        */
@@ -339,10 +388,18 @@ export const HR_SELF_SERVICE_PERMISSIONS: string[] = ["hr-self.view"];
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 2;
+export const PERMISSIONS_VERSION = 3;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
-export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set(["hr-reports.view"]);
+export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
+  "hr-reports.view",
+  // v3: moved to the sub-menu they belong to.
+  "hr-payroll.approve",
+  "hr-leaves.allocate",
+  "pos.refund",
+  "pos.cancel",
+  "pos.manage-registers",
+]);
 
 /**
  * New key → every key a role had to hold to reach that screen before.
@@ -425,6 +482,49 @@ function legacyGrantsV2(): Record<string, string[]> {
   };
 }
 
+/** Version 3: every remaining sub-menu got rights of its own (one module per menu entry, everywhere). */
+function legacyGrantsV3(): Record<string, string[]> {
+  const g: Record<string, string[]> = {};
+  const from = (to: string, map: Record<string, string[]>) => Object.entries(map).forEach(([a, keys]) => (g[`${to}.${a}`] = keys));
+
+  for (const s of ["attendance", "leave", "payslips", "claims", "advances", "team"]) g[`hr-self-${s}.view`] = ["hr-self.view"];
+
+  from("hr-attendance-monthly", { view: ["hr-attendance.view"], edit: ["hr-attendance.edit"] });
+  from("hr-attendance-register", { view: ["hr-attendance.view"] });
+  from("hr-attendance-corrections", { view: ["hr-attendance.view"], approve: ["hr-attendance.edit"] });
+  from("hr-leave-balances", { view: ["hr-leaves.view"], allocate: ["hr-leaves.allocate"] });
+  from("hr-shift-assign-employees", { view: ["hr-shifts.view", "hr-employees.view"], edit: ["hr-shifts.edit", "hr-employees.edit"] });
+  from("hr-shift-assign-contractors", { view: ["hr-shifts.view", "hr-contractors.view"], edit: ["hr-shifts.edit", "hr-contractors.edit"] });
+  from("hr-holiday-assign", { view: ["hr-holidays.view", "hr-employees.view"], edit: ["hr-holidays.edit", "hr-employees.edit"] });
+  from("hr-settings-home", { view: ["hr-employees.view"] });
+
+  const PV = ["hr-payroll.view"];
+  from("hr-variable-pay", { view: PV, edit: ["hr-payroll.process"] });
+  from("hr-variable-pay-import", { view: ["hr-payroll.process"], edit: ["hr-payroll.process"] });
+  from("hr-payroll-approve", { view: PV, approve: ["hr-payroll.approve"] });
+  from("hr-payroll-disburse", { view: PV, edit: ["hr-payroll.approve"] });
+  from("hr-payroll-rollback", { view: PV, edit: ["hr-payroll.approve"] });
+  from("hr-payroll-vouchers", { view: PV, edit: ["hr-payroll.approve"] });
+  from("hr-payroll-holds", { view: PV, edit: ["hr-payroll.approve"] });
+  for (const k of ["day", "increment", "da"]) from(`hr-arrears-${k}`, { view: PV, edit: ["hr-payroll.process"] });
+  from("hr-gratuity", { view: PV });
+  from("hr-fnf", { view: PV, process: ["hr-payroll.process"], approve: ["hr-payroll.approve"] });
+  from("hr-incentive", { view: PV, process: ["hr-payroll.process"] });
+
+  from("hr-loan-requests", { view: ["hr-loans.view"], create: ["hr-loans.create"], approve: ["hr-loans.create"] });
+  from("hr-claim-settlement", { view: ["hr-claims.view"], edit: ["hr-claims.approve"] });
+  from("hr-contractor-tree", { view: ["hr-contractors.view"] });
+  from("hr-labour-overtime", { view: ["hr-contract-attendance.view"] });
+  from("hr-asset-allocation", { view: ["hr-assets.view"], edit: ["hr-assets.edit"] });
+  from("hr-asset-return", { view: ["hr-assets.view"], edit: ["hr-assets.edit"] });
+
+  from("pos-bills", { view: ["pos.view"], cancel: ["pos.cancel"] });
+  from("pos-refunds", { view: ["pos.view"], refund: ["pos.refund"], cancel: ["pos.cancel"] });
+  from("pos-sessions", { view: ["pos.manage-registers"], manage: ["pos.manage-registers"] });
+  from("approval-groups", { view: ["approvals.view"], manage: ["approvals.manage"] });
+  return g;
+}
+
 /**
  * Grants per catalog version. A role is given only the grants of versions
  * newer than its own, so a right revoked after an earlier upgrade is never
@@ -433,6 +533,7 @@ function legacyGrantsV2(): Record<string, string[]> {
 export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<string, string[]>>>> = {
   1: legacyGrantsV1(),
   2: legacyGrantsV2(),
+  3: legacyGrantsV3(),
 };
 
 /** Every legacy grant of every version (new key → old keys). */

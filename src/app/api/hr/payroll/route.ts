@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { withApiHandler } from "@/lib/http/withApiHandler";
 import { ok, created } from "@/lib/http/response";
-import { getAuthContext, requirePermission } from "@/lib/auth/context";
+import { getAuthContext, requirePermission, requireAnyPermission } from "@/lib/auth/context";
 import "@/models";
 import { z } from "zod";
 import { listRuns, createRun, createRunSchema } from "@/lib/hr/payroll";
@@ -11,7 +11,7 @@ const listSchema = z.object({ status: z.string().trim().max(20).optional(), year
 
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-payroll.view");
+  requireAnyPermission(ctx, ["hr-payroll.view", "hr-payroll-approve.view", "hr-payroll-disburse.view", "hr-payroll-rollback.view"]);
   return ok(await listRuns(ctx, listSchema.parse(Object.fromEntries(req.nextUrl.searchParams))));
 });
 

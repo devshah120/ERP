@@ -8,6 +8,6 @@ import { listAllCorrections, correctionListSchema } from "@/lib/hr/corrections";
 /** Every attendance correction request in the workspace. */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-attendance.view");
+  requirePermission(ctx, "hr-attendance-corrections.view");
   return ok(await listAllCorrections(ctx, correctionListSchema.parse(Object.fromEntries(req.nextUrl.searchParams))));
 });

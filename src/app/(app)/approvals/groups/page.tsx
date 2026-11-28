@@ -33,7 +33,7 @@ interface FormState {
 export default function ApprovalGroupsPage() {
   const { hasPermission } = useAuth();
   const toast = useToast();
-  const canManage = hasPermission("approvals.manage");
+  const canManage = hasPermission("approval-groups.manage");
   const [groups, setGroups] = useState<Group[] | null>(null);
   const [users, setUsers] = useState<{ id: string; name: string; email: string }[]>([]);
   const [error, setError] = useState<unknown>(null);

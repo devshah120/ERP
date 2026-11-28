@@ -132,8 +132,8 @@ export default function FnfDetailPage() {
   if (error) return <ErrorState message={error instanceof ApiError ? error.message : "Could not load the settlement."} onRetry={load} />;
   if (!f) return <SkeletonBlock lines={8} />;
 
-  const canProcess = hasPermission("hr-payroll.process");
-  const canApprove = hasPermission("hr-payroll.approve");
+  const canProcess = hasPermission("hr-fnf.process");
+  const canApprove = hasPermission("hr-fnf.approve");
   const draft = f.status === "DRAFT";
   const net = Number(f.netPayable);
   const lines = (title: string, rows: Line[], total: string) => (

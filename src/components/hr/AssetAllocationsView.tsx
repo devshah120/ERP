@@ -90,7 +90,7 @@ export default function AssetAllocationsView({ mode }: { mode: Mode }) {
   const t = TEXT[mode];
   const { hasPermission } = useAuth();
   const toast = useToast();
-  const canEdit = hasPermission("hr-assets.edit");
+  const canEdit = hasPermission(mode === "allocate" ? "hr-asset-allocation.edit" : "hr-asset-return.edit");
   const [tab, setTab] = useState<string>(t.tabs[0].value);
   const [query, setQuery] = useState("");
   const [applied, setApplied] = useState("");

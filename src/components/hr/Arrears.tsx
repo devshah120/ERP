@@ -76,7 +76,8 @@ export default function Arrears({ tab }: { tab: ArrearTab }) {
   const [cancelling, setCancelling] = useState<Arrear | null>(null);
   const [busy, setBusy] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
-  const canProcess = hasPermission("hr-payroll.process");
+  // Day, increment and DA arrears are separate Payroll sub-menus.
+  const canProcess = hasPermission(`hr-arrears-${tab}.edit`);
 
   const load = useCallback(async () => {
     setError(null);

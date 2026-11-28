@@ -132,7 +132,10 @@ export default function PayrollRunPage() {
 
   const { run } = data;
   const canProcess = hasPermission("hr-payroll.process");
-  const canApprove = hasPermission("hr-payroll.approve");
+  // Each step of a run is its own Payroll sub-menu right.
+  const canApprove = hasPermission("hr-payroll-approve.approve");
+  const canPay = hasPermission("hr-payroll-disburse.edit");
+  const canRollback = hasPermission("hr-payroll-rollback.edit");
   const reportParams = { year: run.year, month: run.month };
   const unmarkedSlips = data.payslips.filter((s) => (s.unmarkedDays ?? 0) > 0);
   const unmarkedTotal = unmarkedSlips.reduce((t, s) => t + (s.unmarkedDays ?? 0), 0);
@@ -180,12 +183,12 @@ export default function PayrollRunPage() {
                 <IconCheck /> Approve
               </button>
             )}
-            {run.status === "APPROVED" && canApprove && (
+            {run.status === "APPROVED" && canPay && (
               <button type="button" className="button buttonPrimary" onClick={() => (setDialogError(null), setDialog("pay"))} disabled={busy}>
                 Mark paid
               </button>
             )}
-            {(run.status === "DRAFT" || run.status === "APPROVED") && canApprove && (
+            {((run.status === "DRAFT" && canProcess) || (run.status === "APPROVED" && canRollback)) && (
               <button type="button" className="button buttonGhost" onClick={() => (setDialogError(null), setDialog("cancel"))} disabled={busy}>
                 {run.status === "DRAFT" ? "Delete draft" : "Cancel"}
               </button>

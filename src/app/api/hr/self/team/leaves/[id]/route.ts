@@ -11,7 +11,7 @@ const actionSchema = z.object({ action: z.enum(["approve", "reject"]), note: z.s
 /** A reporting manager approves or rejects a direct report's pending leave. */
 export const POST = withApiHandler(async (req: NextRequest, { params }) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-self.view");
+  requirePermission(ctx, "hr-self-team.view");
   const { id } = await params;
   const { action, note } = actionSchema.parse(await req.json());
   return okDecision(await decideTeamLeave(ctx, id, action, note), action === "approve" ? "Leave approved" : "Leave rejected");

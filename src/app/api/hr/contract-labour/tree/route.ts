@@ -8,6 +8,6 @@ import { contractorTree } from "@/lib/hr/contractLabour";
 /** Every contractor under the contractor it works for, with its worker count. */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-contractors.view");
+  requirePermission(ctx, "hr-contractor-tree.view");
   return ok(await contractorTree(ctx));
 });

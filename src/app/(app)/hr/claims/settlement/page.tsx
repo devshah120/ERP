@@ -76,7 +76,7 @@ export default function ClaimSettlementPage() {
   const [form, setForm] = useState({ mode: "PAYROLL", paidOn: todayKey(), reference: "", payInMonth: new Date().getMonth() + 1, payInYear: new Date().getFullYear() });
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
-  const canSettle = hasPermission("hr-claims.approve");
+  const canSettle = hasPermission("hr-claim-settlement.edit");
 
   useEffect(() => {
     const t = setTimeout(() => {

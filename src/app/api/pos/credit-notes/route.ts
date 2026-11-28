@@ -7,12 +7,12 @@ import "@/models";
 
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "pos.view");
+  requirePermission(ctx, "pos-refunds.view");
   return ok(await listCreditNotes(req.nextUrl.searchParams, ctx));
 });
 
 export const POST = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "pos.refund");
+  requirePermission(ctx, "pos-refunds.refund");
   return created(await createCreditNote(creditNoteSchema.parse(await req.json()), ctx), "Credit note issued");
 });

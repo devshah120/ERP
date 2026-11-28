@@ -10,7 +10,7 @@ import { getFnf, updateFnf, updateFnfSchema, approveFnf, markFnfPaid, payFnfSche
 
 export const GET = withApiHandler(async (req: NextRequest, { params }) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-payroll.view");
+  requirePermission(ctx, "hr-fnf.view");
   const { id } = await params;
   return ok(await getFnf(ctx, id));
 });
@@ -18,7 +18,7 @@ export const GET = withApiHandler(async (req: NextRequest, { params }) => {
 /** Recalculates a draft, with new notice terms, manual lines or notes. */
 export const PUT = withApiHandler(async (req: NextRequest, { params }) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-payroll.process");
+  requirePermission(ctx, "hr-fnf.process");
   const { id } = await params;
   return ok(await updateFnf(ctx, id, updateFnfSchema.parse(await req.json())), "Settlement recalculated");
 });
@@ -28,7 +28,7 @@ const actionSchema = z.object({ action: z.enum(["approve", "pay", "cancel"]), re
 /** approve (recovers loans, records the exit), pay, cancel. */
 export const POST = withApiHandler(async (req: NextRequest, { params }) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-payroll.approve");
+  requirePermission(ctx, "hr-fnf.approve");
   const { id } = await params;
   const body = await req.json();
   const { action, reason } = actionSchema.parse(body);

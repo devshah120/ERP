@@ -139,6 +139,9 @@ export async function cancelArrearsOfChange(businessId: Types.ObjectId, changeId
 /* Day arrears                                                         */
 /* ------------------------------------------------------------------ */
 
+/** Each kind of arrear is its own Payroll sub-menu, with its own permission module. */
+export const ARREAR_MODULE = { DAY: "hr-arrears-day", INCREMENT: "hr-arrears-increment", DA: "hr-arrears-da" } as const;
+
 export const dayArrearSchema = monthQuery.extend({
   employeeId: objectId,
   days: z.coerce.number().positive("Enter the days to pay back").multipleOf(0.5, "Use whole or half days"),

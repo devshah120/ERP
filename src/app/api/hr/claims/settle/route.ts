@@ -8,7 +8,7 @@ import { settleClaims, claimSettlementSchema } from "@/lib/hr/money";
 /** Pays approved claims directly (cash, bank or cheque) instead of with payroll. */
 export const POST = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-claims.approve");
+  requirePermission(ctx, "hr-claim-settlement.edit");
   const result = await settleClaims(ctx, claimSettlementSchema.parse(await req.json()));
   return okOrHeld(result, (r) => (r.payroll ? `${r.scheduled} claim(s) will be paid in ${r.payroll} payroll` : `${r.settled} claim(s) settled`));
 });

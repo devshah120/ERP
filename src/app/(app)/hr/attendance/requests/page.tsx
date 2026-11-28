@@ -24,7 +24,7 @@ export default function CorrectionRequestsPage() {
             : "Employees' requests to fix a missed punch, on-duty work or wrong times."
         }
       />
-      <CorrectionRequests listUrl="/api/hr/attendance/requests" decideUrl={decideUrl} canDecide={hasPermission("hr-attendance.edit")} onSummary={onSummary} />
+      <CorrectionRequests listUrl="/api/hr/attendance/requests" decideUrl={decideUrl} canDecide={hasPermission("hr-attendance-corrections.approve")} onSummary={onSummary} />
     </>
   );
 }

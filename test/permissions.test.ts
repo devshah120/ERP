@@ -83,6 +83,48 @@ describe("permission catalog", () => {
     expect(upgradePermissionList(["*"])).toEqual(["*"]);
   });
 
+  it("gives every sub-menu of every section its own row and rights", () => {
+    const seen = new Map<string, string>();
+    for (const section of buildRoleEditorLayout(["ERP", "HRMS"])) {
+      if (section.key === "more") continue;
+      for (const menu of section.menus) {
+        for (const row of menu.rows) {
+          expect(row.screens, `${menu.label} › ${row.module.key}`).toHaveLength(1);
+          const where = `${menu.label} › ${row.screens[0]}`;
+          expect(seen.get(row.module.key), `${row.module.key} opens both ${seen.get(row.module.key)} and ${where}`).toBeUndefined();
+          seen.set(row.module.key, where);
+        }
+      }
+    }
+  });
+
+  it("keeps what a version-2 role could open when every sub-menu gets its own rights", () => {
+    const hr = upgradePermissionList(["hr-payroll.view", "hr-payroll.process", "hr-payroll.approve", "hr-leaves.view", "hr-leaves.allocate", "hr-attendance.view", "hr-self.view"], 2);
+    expect(hr).toEqual(
+      expect.arrayContaining([
+        "hr-payroll-approve.approve",
+        "hr-payroll-disburse.edit",
+        "hr-payroll-rollback.edit",
+        "hr-variable-pay.edit",
+        "hr-arrears-da.edit",
+        "hr-fnf.approve",
+        "hr-leave-balances.allocate",
+        "hr-attendance-monthly.view",
+        "hr-attendance-register.view",
+        "hr-self-payslips.view",
+        "hr-self-team.view",
+      ])
+    );
+    expect(hr).not.toContain("hr-payroll.approve"); // moved to Approve / Reject Payroll
+    expect(hr).not.toContain("hr-leaves.allocate"); // moved to Leave Balances
+    expect(hr).not.toContain("hr-attendance-monthly.edit"); // never had hr-attendance.edit
+    const pos = upgradePermissionList(["pos.view", "pos.sell", "pos.refund"], 2);
+    expect(pos).toEqual(expect.arrayContaining(["pos.view", "pos.sell", "pos-bills.view", "pos-refunds.refund"]));
+    expect(pos).not.toContain("pos-bills.cancel");
+    expect(pos).not.toContain("pos-sessions.view"); // needed manage-registers before
+    expect(upgradePermissionList(["approvals.view"], 2)).toContain("approval-groups.view");
+  });
+
   it("splits Employees into Directory, Organization Tree and Records, keeping what each role could open", () => {
     // A version-1 role that could view and edit employees keeps every screen it had.
     const viewer = upgradePermissionList(["hr-employees.view"], 1);

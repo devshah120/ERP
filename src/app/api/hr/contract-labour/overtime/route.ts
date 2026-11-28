@@ -11,7 +11,7 @@ import { buildExportResponse } from "@/lib/export/exporter";
 /** Days, wages and overtime per worker per contractor for a month; ?format=xlsx|csv downloads it. */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-contract-attendance.view");
+  requirePermission(ctx, "hr-labour-overtime.view");
   const sp = req.nextUrl.searchParams;
   const { year, month } = monthQuery.parse({ year: sp.get("year"), month: sp.get("month") });
   const report = await overtimeReport(ctx, year, month, sp.get("contractorId") || undefined);

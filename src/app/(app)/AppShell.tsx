@@ -136,6 +136,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       ...section,
       groups: section.groups
         .map((g) => {
+          if (g.sidebarProduct && !hasProduct(g.sidebarProduct)) return null;
           if (g.href) {
             if (g.soon) return null;
             if (!canReach(g.href)) return null;
@@ -159,7 +160,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         })
         .filter((x): x is { group: NavGroup; children: NavChild[] } => x !== null),
     })).filter((s) => s.groups.length > 0);
-  }, [q, hasPermission, canReach]);
+  }, [q, hasPermission, canReach, hasProduct]);
 
   if (loading || !me) {
     return (

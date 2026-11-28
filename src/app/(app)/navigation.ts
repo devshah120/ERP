@@ -1,4 +1,5 @@
 import type { SVGProps, ComponentType } from "react";
+import type { Product } from "@/lib/products";
 import { HR_REPORTS, INCENTIVE_REPORT_KEYS } from "@/lib/hr/reportCatalog";
 import { ANALYSIS_PERMISSIONS, analysisPermission, hrReportPermission, reportPermission } from "@/lib/auth/permissionCatalog";
 import {
@@ -47,6 +48,10 @@ export interface NavGroup {
   href?: string;
   /** A top-level link whose module isn't built yet. */
   soon?: boolean;
+  /** Shown in the sidebar only when the workspace has this product. The role
+   * editor, breadcrumbs and command palette still list it, and Business Profile
+   * stays reachable from the sidebar's workspace card. */
+  sidebarProduct?: Product;
   children?: NavChild[];
   keywords?: string;
 }
@@ -479,6 +484,8 @@ export const NAV_SECTIONS: NavSection[] = [
         label: "Preferences",
         keywords: "settings",
         icon: IconSettings,
+        // HRMS-only workspaces don't see Preferences in the sidebar.
+        sidebarProduct: "ERP",
         children: [
           { href: "/settings", label: "Business Profile", enabled: true, keywords: "business profile account general workspace" },
           { href: "/settings/financial-years", label: "Accounting Years", enabled: true, keywords: "fy year close open switch financial years" },

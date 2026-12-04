@@ -18,6 +18,7 @@ import { allocateAsset, allocateSchema, returnAsset, returnSchema } from "@/lib/
 import { saveLabourSheet, saveLabourSheetSchema } from "@/lib/hr/contractLabour";
 import { saveLabourMonth, saveLabourMonthSchema } from "@/lib/hr/labourMonth";
 import { postLabourIncentive, labourIncentivePostSchema } from "@/lib/hr/labourIncentive";
+import { payLabourRun, cancelLabourRun, payLabourRunSchema } from "@/lib/hr/labourPayroll";
 import { saveSettingsSection } from "./settingsApprovals";
 import { SETTINGS_SECTIONS } from "@/lib/settings/definitions";
 import { createPayment } from "@/lib/payments/service";
@@ -220,6 +221,14 @@ export const ACTION_EXECUTORS: Record<string, ActionRunner> = {
   "hr-labour-incentive": async (ctx, p) => {
     const r = done(await postLabourIncentive(ctx, labourIncentivePostSchema.parse(p), APPROVED));
     return "payout" in r ? (r.added > 0 ? `Added to ${r.payout} wages for ${r.added} worker(s)` : `Removed for ${r.removed} worker(s)`) : "Labour incentive updated";
+  },
+  "hr-labour-payroll-pay": async (ctx, p) => {
+    done(await payLabourRun(ctx, String(p.id), payLabourRunSchema.parse(p.input), APPROVED));
+    return "Labour wages marked paid";
+  },
+  "hr-labour-payroll-rollback": async (ctx, p) => {
+    done(await cancelLabourRun(ctx, String(p.id), String(p.reason ?? ""), APPROVED));
+    return "Labour payroll cancelled";
   },
   "hr-job-opening": (ctx, p) => runResource(ctx, p),
   "hr-appraisal": (ctx, p) => runResource(ctx, p),

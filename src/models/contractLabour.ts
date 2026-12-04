@@ -1,6 +1,6 @@
 import { Schema, model, models, type Model } from "mongoose";
 import { defineMasterModel } from "./shared/masterSchema";
-import { GENDERS_HR, SALARY_PAYMENT_MODES } from "./hr";
+import { GENDERS_HR, PAYROLL_STATUSES, SALARY_PAYMENT_MODES } from "./hr";
 
 /**
  * Contract labour (HRMS): labour contractors, the workers they supply and the
@@ -218,3 +218,91 @@ const labourIncentiveSchema = new Schema(
 labourIncentiveSchema.index({ businessId: 1, matrixId: 1, periodStart: 1, workerId: 1, contractorId: 1 }, { unique: true });
 labourIncentiveSchema.index({ businessId: 1, payYear: 1, payMonth: 1 });
 export const LabourIncentive = defineModel("LabourIncentive", labourIncentiveSchema);
+
+/* ------------------------------------------------------------------ */
+/* Labour payroll                                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * One contractor's wages for a month: DRAFT -> APPROVED (locks the month's
+ * attendance and incentive for that contractor) -> PAID. A cancelled run frees
+ * the month for a fresh one.
+ */
+const labourPayrollRunSchema = new Schema(
+  {
+    businessId: { type: Schema.Types.ObjectId, ref: "Business", required: true },
+    runNumber: { type: String, required: true },
+    year: { type: Number, required: true },
+    month: { type: Number, required: true, min: 1, max: 12 },
+    contractorId: { type: Schema.Types.ObjectId, ref: "Contractor", required: true },
+    /** Who is paid, as on the day it was calculated. */
+    contractor: {
+      code: String,
+      name: String,
+      firmName: String,
+      panNumber: String,
+      paymentMode: String,
+      bankName: String,
+      bankAccountNumber: String,
+      ifscCode: String,
+    },
+    status: { type: String, enum: PAYROLL_STATUSES, default: "DRAFT" },
+    workerCount: { type: Number, default: 0 },
+    payableDays: { type: Number, default: 0 },
+    overtimeMinutes: { type: Number, default: 0 },
+    incentiveDays: { type: Number, default: 0 },
+    totalWages: money,
+    totalOvertime: money,
+    totalIncentive: money,
+    totalGross: money,
+    totalDeductions: money,
+    totalNet: money,
+    approvedByUserId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    approvedAt: { type: Date, default: null },
+    paidAt: { type: Date, default: null },
+    paymentMode: { type: String, default: "" },
+    paymentReference: { type: String, trim: true, default: "" },
+    cancelledAt: { type: Date, default: null },
+    cancelReason: { type: String, trim: true, default: "" },
+    createdBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    updatedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  },
+  { timestamps: true }
+);
+labourPayrollRunSchema.index({ businessId: 1, runNumber: 1 }, { unique: true });
+// One live run per contractor per month.
+labourPayrollRunSchema.index(
+  { businessId: 1, year: 1, month: 1, contractorId: 1 },
+  { unique: true, partialFilterExpression: { status: { $in: ["DRAFT", "APPROVED", "PAID"] } } }
+);
+export const LabourPayrollRun = defineModel("LabourPayrollRun", labourPayrollRunSchema);
+
+/** One worker's wages in a labour payroll run: day wages, overtime and incentive, less what is recovered. */
+const labourWageSlipSchema = new Schema(
+  {
+    businessId: { type: Schema.Types.ObjectId, ref: "Business", required: true },
+    runId: { type: Schema.Types.ObjectId, ref: "LabourPayrollRun", required: true },
+    workerId: { type: Schema.Types.ObjectId, ref: "ContractWorker", required: true },
+    worker: { code: String, name: String },
+    presentDays: { type: Number, default: 0 },
+    halfDays: { type: Number, default: 0 },
+    absentDays: { type: Number, default: 0 },
+    payableDays: { type: Number, default: 0 },
+    dailyWage: money,
+    wages: money,
+    overtimeDays: { type: Number, default: 0 },
+    overtimeMinutes: { type: Number, default: 0 },
+    overtimeRate: money,
+    overtimeAmount: money,
+    incentiveDays: { type: Number, default: 0 },
+    incentiveAmount: money,
+    gross: money,
+    /** Advance, canteen, damage… typed in on the draft and kept when it is recalculated. */
+    deduction: money,
+    deductionNote: { type: String, trim: true, default: "" },
+    netPay: money,
+  },
+  { timestamps: true }
+);
+labourWageSlipSchema.index({ businessId: 1, runId: 1, workerId: 1 }, { unique: true });
+export const LabourWageSlip = defineModel("LabourWageSlip", labourWageSlipSchema);

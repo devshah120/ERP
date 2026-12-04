@@ -131,6 +131,27 @@ export const PAYROLL_HELP: Record<string, HelpTopic> = {
       "Untick “Counts towards ESI wages” for items ESI does not cover, such as an annual bonus.",
     ],
   },
+  "hr-labour-payroll": {
+    title: "Labour Payroll",
+    purpose: "Turns contract workers' attendance, overtime and incentive into a wage sheet per contractor that you approve and pay.",
+    steps: [
+      "Mark the workers' days and in/out times on Labour Attendance or Monthly Attendance. Days nobody marked are not paid.",
+      "If workers earn an incentive, add it on Labour Incentive. This screen warns you when one has been earned but is not in the wages.",
+      "Generate wages: one draft per contractor. Open it, check the workers and type in deductions (advance, canteen).",
+      "Approve: the figures, attendance and incentive of that contractor are locked for the month. Print the wage sheet, then Mark paid.",
+    ],
+    example: {
+      title: "30 days at ₹600, 1 hour overtime, 1 incentive day, ₹500 advance",
+      rows: [
+        ["Wages (30 × ₹600)", "₹18,000.00"],
+        ["Overtime (1 h × ₹600 ÷ 9 × 2)", "₹133.33"],
+        ["Incentive (1 × ₹600)", "₹600.00"],
+        ["Deduction", "− ₹500.00"],
+        ["Net pay", "₹18,233.33"],
+      ],
+    },
+    tips: ["Something changed after generating? Recalculate the draft (deductions are kept). To correct approved wages, cancel them first. Paid wages are final."],
+  },
   "hr-labour-incentive-matrices": {
     title: "Labour Incentive",
     purpose: "Contract workers who work enough days get extra days' wages, e.g. 30 days' work → 1 extra day's wage.",
@@ -138,7 +159,7 @@ export const PAYROLL_HELP: Record<string, HelpTopic> = {
       "Labour Incentive Matrix: add the slabs (days worked → incentive days), whether days are counted per month or per year, and the payroll month that pays it.",
       "Labour Incentive: choose the matrix and the month worked. Days come from Labour Attendance; a half day counts half, weekly offs and holidays count only if the matrix says so.",
       "The highest slab reached applies. Incentive = incentive days × the worker's day wage (their contractor's when the worker has none).",
-      "“Pay with” shows the matrix's payroll month; change it if you want another. Add to wages puts the money in that month's labour wages on Overtime Calculation.",
+      "“Pay with” shows the matrix's payroll month; change it if you want another. Add to wages puts the money in that month's labour wages (Labour Payroll).",
     ],
     example: {
       title: "30 days worked in October, day wage ₹600, slab 30 → 1",
@@ -223,19 +244,19 @@ export const WORKFORCE_GUIDE: { who: string; module: string; href: string; pay: 
     who: "Contractors (labour agencies and sub-contractors)",
     module: "Contract Labour → Contractors",
     href: "/hr-contractors",
-    pay: "Not paid through payroll. The contractor record holds the contract, licence, default day wage and overtime terms for their workers.",
+    pay: "Paid through Contract Labour → Labour Payroll, one wage sheet per contractor per month. The contractor record holds the contract, licence, default day wage and overtime terms for their workers.",
     setup: ["Contract Labour → Contractors", "Assign Shift to Contractors"],
   },
   {
     who: "Daily-wage workers (through a contractor, or your own casual hands)",
     module: "Contract Labour → Workers",
     href: "/hr-contract-workers",
-    pay: "Day wage × days worked, plus overtime hours × OT rate, from Labour Attendance, plus any labour incentive. Contract Labour → Overtime Calculation works out the month's total.",
+    pay: "Day wage × days worked, plus overtime hours × OT rate, from Labour Attendance, plus any labour incentive. Contract Labour → Labour Payroll generates, approves and pays the month.",
     setup: [
       "Create the contractor (for your own casual workers, one in-house contractor such as “Direct Labour”)",
       "Workers: day wage and contractor(s)",
       "Labour Attendance each day, or Contract Labour → Monthly Attendance for a worker's whole month (only marked days are paid)",
-      "Overtime Calculation for the month's wages and OT",
+      "Labour Payroll: generate the month's wages with overtime and incentive, approve, pay",
     ],
   },
 ];

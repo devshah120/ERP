@@ -304,6 +304,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-labour-overtime", "Overtime calculation", VIEW),
       m("hr-labour-incentive", "Labour incentive", ["view", "process"], ["hr-labour-incentive-matrices.view", "hr-contractors.view"]),
       m("hr-labour-incentive-matrices", "Labour incentive matrix"),
+      // process: generate and correct drafts; approve: approve, pay and cancel.
+      m("hr-labour-payroll", "Labour payroll", ["view", "process", "approve"]),
     ],
   },
   {
@@ -392,7 +394,7 @@ export function isSelfServiceKey(key: string): boolean {
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 5;
+export const PERMISSIONS_VERSION = 6;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
 export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
@@ -543,6 +545,15 @@ function legacyGrantsV5(): Record<string, string[]> {
   return { [hrReportPermission("leave-calendar")]: [hrReportPermission("leave-register")] };
 }
 
+/** Version 6: Labour Payroll, for whoever sees the labour wages and does the same step on employees' payroll. */
+function legacyGrantsV6(): Record<string, string[]> {
+  return {
+    "hr-labour-payroll.view": ["hr-labour-overtime.view"],
+    "hr-labour-payroll.process": ["hr-labour-overtime.view", "hr-payroll.process"],
+    "hr-labour-payroll.approve": ["hr-labour-overtime.view", "hr-payroll-approve.approve", "hr-payroll-disburse.edit", "hr-payroll-rollback.edit"],
+  };
+}
+
 /**
  * Grants per catalog version. A role is given only the grants of versions
  * newer than its own, so a right revoked after an earlier upgrade is never
@@ -554,6 +565,7 @@ export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<s
   3: legacyGrantsV3(),
   4: legacyGrantsV4(),
   5: legacyGrantsV5(),
+  6: legacyGrantsV6(),
 };
 
 /** Every legacy grant of every version (new key → old keys). */

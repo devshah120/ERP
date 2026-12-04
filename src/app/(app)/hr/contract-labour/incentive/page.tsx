@@ -35,6 +35,8 @@ interface Row {
   dayWage: string;
   amount: string;
   posted: { amount: string; label: string } | null;
+  /** The approved labour payroll that freezes this incentive. */
+  lockedBy: string | null;
 }
 
 interface Result {
@@ -42,7 +44,7 @@ interface Result {
   period: { label: string; days: number };
   payout: { year: number; month: number; label: string };
   rows: Row[];
-  totals: { workers: number; payable: number; amount: string; posted: string; noWage: number };
+  totals: { workers: number; payable: number; amount: string; posted: string; open: number; openAmount: string; openPosted: number; locked: number; noWage: number };
 }
 
 type Period = { year: number; month: number };
@@ -115,7 +117,7 @@ export default function LabourIncentivePage() {
       const body = { ...params, payYear: result.payout.year, payMonth: result.payout.month, remove: confirming === "remove" };
       const res = await apiFetch<{ added: number; removed: number; payout: string }>("/api/hr/contract-labour/incentive", { method: "POST", body: JSON.stringify(body) });
       if (!notifyHeld(toast, res)) {
-        if (res.added > 0) toast.success(`Incentive added to ${res.payout} wages for ${res.added} worker${res.added === 1 ? "" : "s"}`, "It shows on Overtime Calculation for that month.");
+        if (res.added > 0) toast.success(`Incentive added to ${res.payout} wages for ${res.added} worker${res.added === 1 ? "" : "s"}`, "It shows on Labour Payroll and Overtime Calculation for that month.");
         else toast.success(`Incentive removed for ${res.removed} worker${res.removed === 1 ? "" : "s"}`);
       }
       setConfirming(null);
@@ -150,7 +152,7 @@ export default function LabourIncentivePage() {
   const yearly = result ? result.matrix.period !== "MONTH" : false;
   const thisYear = now.getFullYear();
   const unit = result?.matrix.basis === "PERCENT" ? "%" : " days";
-  const stale = result && result.totals.posted !== "0.00" && result.rows.some((r) => (r.posted ? r.posted.amount !== r.amount : Number(r.amount) > 0));
+  const stale = result && result.totals.posted !== "0.00" && result.rows.some((r) => !r.lockedBy && (r.posted ? r.posted.amount !== r.amount : Number(r.amount) > 0));
 
   return (
     <>
@@ -172,13 +174,13 @@ export default function LabourIncentivePage() {
                 </a>
               </>
             )}
-            {canPost && result && result.totals.posted !== "0.00" && (
+            {canPost && result && result.totals.openPosted > 0 && (
               <button type="button" className="button buttonSecondary" onClick={() => (setPostError(null), setConfirming("remove"))}>
                 Remove from wages
               </button>
             )}
             {canPost && result && (
-              <button type="button" className="button buttonPrimary" onClick={() => (setPostError(null), setConfirming("add"))} disabled={result.totals.payable === 0}>
+              <button type="button" className="button buttonPrimary" onClick={() => (setPostError(null), setConfirming("add"))} disabled={result.totals.open === 0}>
                 <IconPlus /> Add to {result.payout.label} wages
               </button>
             )}
@@ -252,6 +254,16 @@ export default function LabourIncentivePage() {
               <span>{result.totals.noWage} worker(s) reach a slab but have no day wage, on their record or their contractor&apos;s, so their incentive is zero.</span>
             </div>
           )}
+          {result.totals.locked > 0 && (
+            <div className="banner bannerInfo" style={{ marginBottom: "0.75rem" }}>
+              <span>
+                {result.totals.locked} worker(s) are on a labour payroll that is already approved, so their incentive stays as it is.{" "}
+                <Link href="/hr/contract-labour/payroll" className="textLink">
+                  Labour Payroll
+                </Link>
+              </span>
+            </div>
+          )}
           {stale && (
             <div className="banner bannerInfo" style={{ marginBottom: "0.75rem" }}>
               <span>What is in the wages differs from today&apos;s calculation (attendance, wage or slabs changed). Add it again to update it.</span>
@@ -317,7 +329,10 @@ export default function LabourIncentivePage() {
                 <td className="numCell">{r.incentiveDays || "—"}</td>
                 <td className="numCell">{formatMoney(r.dayWage)}</td>
                 <td className="numCell">{Number(r.amount) > 0 ? <strong>{formatMoney(r.amount)}</strong> : <span className="cellMuted">—</span>}</td>
-                <td>{r.posted ? `${formatMoney(r.posted.amount)} · ${r.posted.label}` : <span className="cellMuted">—</span>}</td>
+                <td>
+                  {r.posted ? `${formatMoney(r.posted.amount)} · ${r.posted.label}` : <span className="cellMuted">—</span>}
+                  {r.lockedBy && <div className="hrMuted">locked by {r.lockedBy}</div>}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -329,8 +344,8 @@ export default function LabourIncentivePage() {
           title={confirming === "add" ? `Add the incentive to ${result.payout.label} wages?` : `Remove the ${result.period.label} incentive?`}
           message={
             confirming === "add"
-              ? `${formatMoney(result.totals.amount)} for ${result.totals.payable} worker(s), for days worked in ${result.period.label}. Anything added for that period before is replaced, so it is never paid twice.`
-              : `${formatMoney(result.totals.posted)} comes out of the labour wages it was added to.`
+              ? `${formatMoney(result.totals.openAmount)} for ${result.totals.open} worker(s), for days worked in ${result.period.label}. Anything added for that period before is replaced, so it is never paid twice.`
+              : `The incentive of ${result.totals.openPosted} worker(s) comes out of the labour wages it was added to.`
           }
           confirmLabel={confirming === "add" ? "Add to wages" : "Remove"}
           cancelLabel="Back"

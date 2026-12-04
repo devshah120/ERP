@@ -56,7 +56,7 @@ const RULE = rgb(0.85, 0.87, 0.9);
 const SHADE = rgb(0.96, 0.97, 0.98);
 
 /** Standard PDF fonts only speak WinAnsi; keep text printable. */
-function pdfText(s: unknown): string {
+export function pdfText(s: unknown): string {
   return String(s ?? "")
     .replace(/₹/g, "Rs.")
     .replace(/[‘’]/g, "'")

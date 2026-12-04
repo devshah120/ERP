@@ -179,6 +179,7 @@ export const NAV_SECTIONS: NavSection[] = [
           { href: "/hr/contract-labour/overtime", label: "Overtime Calculation", enabled: true, keywords: "overtime ot calculation hours rate wages contractor bill monthly labour payroll" },
           { href: "/hr/contract-labour/incentive", label: "Labour Incentive", enabled: true, keywords: "labour contractor incentive 30 days extra day wage bonus payroll month add" },
           { href: "/hr-labour-incentive-matrices", label: "Labour Incentive Matrix", enabled: true, createHref: "/hr-labour-incentive-matrices/new", keywords: "labour contractor incentive matrix setting slab days extra wage" },
+          { href: "/hr/contract-labour/payroll", label: "Labour Payroll", enabled: true, keywords: "labour payroll wages generate contractor worker pay wage sheet bill approve paid overtime incentive" },
         ],
       },
       {
@@ -753,6 +754,7 @@ const ROUTE_PERMISSIONS: Record<string, string> = {
   "/hr/contract-labour/overtime": "hr-labour-overtime.view",
   "/hr/contract-labour/incentive": "hr-labour-incentive.view",
   "/hr-labour-incentive-matrices": "hr-labour-incentive-matrices.view",
+  "/hr/contract-labour/payroll": "hr-labour-payroll.view",
   "/hr-job-openings": "hr-job-openings.view",
   "/hr-candidates": "hr-candidates.view",
   "/hr-appraisals": "hr-appraisals.view",

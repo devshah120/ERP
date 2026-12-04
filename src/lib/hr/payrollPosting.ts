@@ -110,14 +110,14 @@ const monthEnd = (run: AnyDoc) => new Date(Date.UTC(run.year, run.month, 0));
  * Checked before writing: postVoucher's duplicate-key fallback can't be relied on
  * inside a transaction, because the failed insert aborts the transaction.
  */
-async function alreadyPosted(businessId: Types.ObjectId, sourceType: string, runId: Types.ObjectId, session: ClientSession): Promise<boolean> {
+export async function alreadyPosted(businessId: Types.ObjectId, sourceType: string, runId: Types.ObjectId, session: ClientSession): Promise<boolean> {
   return Boolean(await Voucher.exists({ businessId, sourceType, sourceId: runId }).session(session));
 }
 
 /** Errors that mean "the books aren't ready", which must not stop payroll itself. */
 const NOT_READY = new Set(["COA_INCOMPLETE", "NO_FINANCIAL_YEAR", "NO_BRANCH"]);
 
-async function guarded(fn: () => Promise<AnyDoc | null>): Promise<{ voucher: AnyDoc | null; skipped?: string }> {
+export async function guarded(fn: () => Promise<AnyDoc | null>): Promise<{ voucher: AnyDoc | null; skipped?: string }> {
   try {
     return { voucher: await fn() };
   } catch (err) {

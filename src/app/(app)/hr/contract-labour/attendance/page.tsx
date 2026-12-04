@@ -24,6 +24,8 @@ interface SheetRow {
   phone: string;
   contractors: { id: string; name: string; code: string; minOvertimeMinutes: number }[];
   contractorId: string;
+  /** The approved labour payroll that freezes this day. */
+  lockedBy: string | null;
   shift: { name: string; startTime: string; endTime: string; lengthMinutes: number };
   dayKind: "WORKING" | "WEEKLY_OFF" | "HOLIDAY";
   suggested: string;
@@ -111,7 +113,7 @@ export default function LabourAttendancePage() {
     const next = new Set(dirty);
     const d = { ...drafts };
     for (const r of sheet.rows) {
-      if (!r.record) {
+      if (!r.record && !r.lockedBy) {
         d[r.workerId] = { ...d[r.workerId], status: r.suggested };
         next.add(r.workerId);
       }
@@ -226,7 +228,7 @@ export default function LabourAttendancePage() {
         <SearchBox value={query} onChange={setQuery} placeholder="Filter by name, code, mobile…" width="14rem" />
         <div className="toolbarRight">
           <TableTools view={tv} />
-          {canEdit && sheet && sheet.unmarked > 0 && (
+          {canEdit && sheet && sheet.rows.some((r) => !r.record && !r.lockedBy) && (
             <button type="button" className="button buttonSecondary" onClick={markUnmarked}>
               <IconCheck /> Mark the rest present
             </button>
@@ -274,7 +276,7 @@ export default function LabourAttendancePage() {
               const d = drafts[r.workerId];
               if (!d) return null;
               const working = d.status === "PRESENT" || d.status === "HALF_DAY";
-              const locked = !canEdit;
+              const locked = !canEdit || r.lockedBy !== null;
               const minOt = r.contractors.find((c) => c.id === d.contractorId)?.minOvertimeMinutes ?? 0;
               // Unsaved edits show the figure the server will store; saved rows show the stored one.
               const live = working ? liveTimes(d.checkIn, d.checkOut, r.shift.lengthMinutes, minOt) : { worked: 0, overtime: 0 };
@@ -315,7 +317,7 @@ export default function LabourAttendancePage() {
                         </option>
                       ))}
                     </Select>
-                    {!r.record && <div className="hrMuted">not saved yet</div>}
+                    {r.lockedBy ? <div className="hrMuted" title="The wages of this month are approved">locked by {r.lockedBy}</div> : !r.record && <div className="hrMuted">not saved yet</div>}
                   </td>
                   <td>
                     <input type="time" className="input attTime" value={d.checkIn} disabled={locked || !working} onChange={(e) => setDraft(r.workerId, { checkIn: e.target.value })} aria-label="Check in" />

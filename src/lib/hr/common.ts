@@ -84,6 +84,9 @@ export async function businessTimeZone(businessId: Types.ObjectId): Promise<stri
   return b?.timeZone || "Asia/Kolkata";
 }
 
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export const monthLabel = (month: number, year: number) => `${MONTHS[month - 1]} ${year}`;
+
 export const monthQuery = z.object({
   month: z.coerce.number().int().min(1).max(12),
   year: z.coerce.number().int().min(2000).max(2100),

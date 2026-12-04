@@ -2,7 +2,7 @@ import { Types } from "mongoose";
 import Decimal from "decimal.js";
 import { AppError } from "@/lib/errors/AppError";
 import { Attendance, Employee, LeaveApplication, LeaveType, PayrollRun, Payslip, WORKING_STATUSES } from "@/models/hr";
-import { Contractor, ContractAttendance, ContractWorker } from "@/models/contractLabour";
+import { Contractor, ContractAttendance, ContractWorker, LabourPayrollRun, LabourWageSlip } from "@/models/contractLabour";
 import type { AuthContext } from "@/lib/auth/context";
 import type { HrReportPayload } from "./reportCatalog";
 import { dayKey, loadCalendar, monthRange, shiftFor, toDay, todayIn } from "./calendar";
@@ -124,6 +124,14 @@ export async function form10(ctx: AuthContext, year: number, month: number): Pro
     });
   }
 
+  const labourRuns = await LabourPayrollRun.find({ businessId: ctx.businessId, year, month, status: { $in: ["APPROVED", "PAID"] } }, { contractorId: 1, status: 1, paidAt: 1 }).lean<AnyDoc[]>();
+  const labourSlips = await LabourWageSlip.find({ businessId: ctx.businessId, runId: { $in: labourRuns.map((r) => r._id) } }, { runId: 1, workerId: 1, overtimeAmount: 1 }).lean<AnyDoc[]>();
+  const labourPaid = (workerId: string, contractorId: string) => {
+    const on = labourRuns.find((r) => String(r.contractorId) === contractorId);
+    const slip = on && labourSlips.find((s) => String(s.runId) === String(on._id) && String(s.workerId) === workerId);
+    const amount = d(slip?.overtimeAmount);
+    return amount.gt(0) ? { paidInPayroll: amount.toFixed(2), paidOn: on!.status === "PAID" ? fmt(on!.paidAt) : "" } : { paidInPayroll: "", paidOn: "" };
+  };
   const byWorker = group(labourOt, (r) => `${r.workerId}:${r.contractorId}`);
   for (const r of labour.rows) {
     const g = byWorker.get(`${r.workerId}:${r.contractorId}`);
@@ -143,8 +151,7 @@ export async function form10(ctx: AuthContext, year: number, month: number): Pro
       overtimeEarnings: r.overtimeAmount,
       concession: "",
       total: d(r.wages).plus(r.overtimeAmount).toFixed(2),
-      paidInPayroll: "",
-      paidOn: "",
+      ...labourPaid(r.workerId, r.contractorId),
     });
   }
   const sum = (k: string) => rows.reduce((t, r) => t.plus(d(r[k])), ZERO).toFixed(2);

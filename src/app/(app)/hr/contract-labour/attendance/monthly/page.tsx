@@ -24,6 +24,8 @@ interface Day {
   holiday: string | null;
   onRolls: boolean;
   future: boolean;
+  /** The approved labour payroll that freezes this day. */
+  lockedBy: string | null;
   suggested: string;
   contractorId: string;
   record: { status: string; checkIn: string; checkOut: string; workedMinutes: number; overtimeMinutes: number; notes: string } | null;
@@ -141,7 +143,7 @@ export default function LabourMonthAttendancePage() {
   }
 
   /** Days up to today with nothing recorded. Days still to come are left for later: a marked day is paid. */
-  const unmarked = (sheet?.days ?? []).filter((d) => d.onRolls && !d.record && !d.future);
+  const unmarked = (sheet?.days ?? []).filter((d) => d.onRolls && !d.record && !d.future && !d.lockedBy);
 
   function fillUnmarked() {
     const next = { ...drafts };
@@ -201,7 +203,7 @@ export default function LabourMonthAttendancePage() {
   const contractorById = useMemo(() => new Map((worker?.contractors ?? []).map((c) => [c.id, c])), [worker]);
   const currentContractors = (worker?.contractors ?? []).filter((c) => c.current);
   const showContractor = (worker?.contractors.length ?? 0) > 1;
-  const selectable = (sheet?.days ?? []).filter((d) => d.onRolls).map((d) => d.date);
+  const selectable = (sheet?.days ?? []).filter((d) => d.onRolls && !d.lockedBy).map((d) => d.date);
   const allSelected = selectable.length > 0 && selectable.every((d) => selected.has(d));
   const columns = 8 + (canEdit ? 1 : 0) + (showContractor ? 1 : 0);
   const s = sheet?.summary;
@@ -383,7 +385,7 @@ export default function LabourMonthAttendancePage() {
               sheet!.days.map((d) => {
                 const dr = drafts[d.date];
                 if (!dr) return null;
-                const locked = !canEdit || !d.onRolls;
+                const locked = !canEdit || !d.onRolls || d.lockedBy !== null;
                 const absentFromRolls = !d.onRolls && !d.record;
                 const working = WORKING.has(dr.status);
                 const contractor = contractorById.get(dr.contractorId);
@@ -397,7 +399,7 @@ export default function LabourMonthAttendancePage() {
                   <tr key={d.date} data-off={d.dayKind !== "WORKING" || undefined} style={changed ? { background: "var(--accent-soft)" } : undefined}>
                     {canEdit && (
                       <td>
-                        {d.onRolls && (
+                        {d.onRolls && !d.lockedBy && (
                           <input
                             type="checkbox"
                             aria-label={`Select ${d.date}`}
@@ -446,7 +448,7 @@ export default function LabourMonthAttendancePage() {
                               </option>
                             ))}
                           </Select>
-                          {!d.record && <div className="hrMuted">not saved yet</div>}
+                          {d.lockedBy ? <div className="hrMuted" title="The wages of this month are approved">locked by {d.lockedBy}</div> : !d.record && <div className="hrMuted">not saved yet</div>}
                         </>
                       )}
                     </td>

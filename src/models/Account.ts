@@ -56,6 +56,8 @@ export const SYSTEM_ACCOUNTS = [
   "TDS_PAYABLE",
   "EMPLOYEE_ADVANCES",
   "SALARY_RECOVERIES",
+  "LABOUR_EXPENSE",
+  "LABOUR_PAYABLE",
 ] as const;
 export type SystemAccountRole = (typeof SYSTEM_ACCOUNTS)[number];
 

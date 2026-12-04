@@ -133,6 +133,16 @@ describe("permission catalog", () => {
     expect(upgradePermissionList(["hr-attendance.view"], 3)).toEqual(["hr-attendance.view"]);
   });
 
+  it("opens Labour Payroll to roles that saw labour wages, and paying them only to roles that could pay salaries", () => {
+    const clerk = upgradePermissionList(["hr-labour-overtime.view"], 5);
+    expect(clerk).toContain("hr-labour-payroll.view");
+    expect(clerk).not.toContain("hr-labour-payroll.process");
+    const payer = ["hr-labour-overtime.view", "hr-payroll.process", "hr-payroll-approve.approve", "hr-payroll-disburse.edit", "hr-payroll-rollback.edit"];
+    expect(upgradePermissionList(payer, 5)).toEqual(expect.arrayContaining(["hr-labour-payroll.process", "hr-labour-payroll.approve"]));
+    expect(upgradePermissionList(payer.filter((p) => p !== "hr-payroll-disburse.edit"), 5)).not.toContain("hr-labour-payroll.approve");
+    expect(upgradePermissionList(payer.slice(1), 5).some((p) => p.startsWith("hr-labour-payroll"))).toBe(false);
+  });
+
   it("splits Employees into Directory, Organization Tree and Records, keeping what each role could open", () => {
     // A version-1 role that could view and edit employees keeps every screen it had.
     const viewer = upgradePermissionList(["hr-employees.view"], 1);

@@ -221,6 +221,15 @@ input[type="radio"] {
   font-weight: 500;
 }
 
+button.textLink {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
 .textLink:hover {
   text-decoration: underline;
   text-underline-offset: 2px;

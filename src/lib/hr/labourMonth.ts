@@ -7,6 +7,7 @@ import type { AuthContext } from "@/lib/auth/context";
 import { holdUnderFirstActive } from "@/lib/approvals/service";
 import { toDay, dayKey, eachDay, monthRange, todayIn, loadCalendar, dayKind, holidaysFor, type DayKind, type HrCalendar } from "./calendar";
 import { hoursOf, labourDayFields, labourDayOp, shiftLengthMinutes, workerShift } from "./contractLabour";
+import { assertLabourDaysOpen, labourLockKey, labourLocks } from "./labourLocks";
 import type { ApprovedRun } from "./attendance";
 import { businessTimeZone, objectId, type AnyDoc } from "./common";
 
@@ -196,11 +197,13 @@ export async function labourMonthSheet(ctx: AuthContext, q: z.infer<typeof labou
   if (!found) return { ...base, worker: null, days: [], summary: null };
 
   const worker = found.doc;
-  const [cal, rows, tz] = await Promise.all([
+  const [cal, rows, tz, locks] = await Promise.all([
     loadCalendar(ctx.businessId, start, end),
     ContractAttendance.find({ businessId: ctx.businessId, workerId: worker._id, date: { $gte: start, $lte: end } }).lean<AnyDoc[]>(),
     businessTimeZone(ctx.businessId),
+    labourLocks(ctx.businessId, [{ year: q.year, month: q.month }]),
   ]);
+  const lockOf = (id: string) => locks.get(labourLockKey(id, q.year, q.month))?.runNumber ?? null;
   const records = new Map(rows.map((r) => [dayKey(toDay(r.date)), r]));
   const defaultContractor = q.contractorId && found.current.includes(q.contractorId) ? q.contractorId : found.current[0] ?? found.contractorIds[0];
   const days = monthDays(cal, worker, contractors, defaultContractor, eachDay(start, end), records, todayIn(tz));
@@ -235,6 +238,8 @@ export async function labourMonthSheet(ctx: AuthContext, q: z.infer<typeof labou
       holiday: holidays.get(dayKey(d.date)) ?? null,
       onRolls: d.onRolls,
       future: d.future,
+      /** The approved labour payroll that freezes this day, if any. */
+      lockedBy: d.record ? lockOf(String(d.record.contractorId)) : found.current.length > 0 && found.current.every(lockOf) ? lockOf(defaultContractor) : null,
       suggested: d.kind === "WORKING" ? "PRESENT" : d.kind,
       contractorId: d.record ? String(d.record.contractorId) : defaultContractor,
       record: d.record
@@ -299,6 +304,11 @@ export async function saveLabourMonth(ctx: AuthContext, input: z.infer<typeof sa
     statuses.set(row.status, (statuses.get(row.status) ?? 0) + 1);
     return day.op;
   });
+
+  await assertLabourDaysOpen(ctx.businessId, [
+    ...existing.map((r) => ({ contractorId: r.contractorId, date: toDay(r.date) })),
+    ...input.rows.map((r, i) => ({ contractorId: r.contractorId, date: dates[i] })),
+  ]);
 
   const monthKey = `${input.year}-${String(input.month).padStart(2, "0")}`;
   if (!opts.approved) {

@@ -21,7 +21,7 @@ import { applyDueChanges, salaryForMonth } from "./history";
 import { postPayrollAccrual, postPayrollPayment, reversePayrollAccrual } from "./payrollPosting";
 import { pendingArrearLines, settleArrears, reopenArrears } from "./arrears";
 import type { PayslipPrintData } from "./payslipPdf";
-import { nextHrNumber, employeeLabels, selfEmployee, monthQuery, type AnyDoc } from "./common";
+import { nextHrNumber, employeeLabels, selfEmployee, monthQuery, monthLabel, type AnyDoc } from "./common";
 
 export const createRunSchema = monthQuery.extend({ notes: z.string().trim().max(500).optional().default("") });
 export const payRunSchema = z.object({
@@ -34,8 +34,7 @@ export const approveRunSchema = z.object({
 });
 export const cancelRunSchema = z.object({ reason: z.string().trim().min(3, "Give a reason").max(500) });
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-export const monthLabel = (month: number, year: number) => `${MONTHS[month - 1]} ${year}`;
+export { monthLabel };
 
 const d = (v: unknown) => new Decimal(v ? String(v) : "0");
 const dec128 = (v: Decimal) => toDecimal128(v);

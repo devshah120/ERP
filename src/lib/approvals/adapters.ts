@@ -7,6 +7,7 @@ import { decideClaim, decideAdvance } from "@/lib/hr/money";
 import { approveCorrection, rejectCorrection } from "@/lib/hr/corrections";
 import { approveRun, rejectRunApproval } from "@/lib/hr/payroll";
 import { approveFnf, rejectFnfApproval } from "@/lib/hr/fnf";
+import { approveLabourRun, rejectLabourRunApproval } from "@/lib/hr/labourPayroll";
 import { dayKey, toDay } from "@/lib/hr/calendar";
 import { getDocumentDefinition } from "@/lib/documents/registry";
 import { approvalTransition, allowedTransitions } from "@/lib/documents/workflows";
@@ -111,6 +112,10 @@ export async function actOnApproval(ctx: AuthContext, req: AnyDoc, action: Appro
     case "hr-fnf": {
       const c = withPermissions(ctx, ["hr-fnf.approve"]);
       return action === "approve" ? approveFnf(c, id) : rejectFnfApproval(c, id, note);
+    }
+    case "hr-labour-payroll": {
+      const c = withPermissions(ctx, ["hr-labour-payroll.approve"]);
+      return action === "approve" ? approveLabourRun(c, id) : rejectLabourRunApproval(c, id, note);
     }
     default: {
       const doc = getDocumentDefinition(req.document);

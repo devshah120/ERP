@@ -9,9 +9,9 @@ import { Contractor, ContractWorker, ContractAttendance, LabourIncentive, Labour
 import type { AuthContext } from "@/lib/auth/context";
 import { dayKey, monthRange } from "./calendar";
 import { incentiveDaysFor, reportPeriod } from "./incentive";
-import { monthLabel } from "./payroll";
+import { labourLockKey, labourLocks } from "./labourLocks";
 import type { ApprovedRun } from "./attendance";
-import type { AnyDoc } from "./common";
+import { monthLabel, type AnyDoc } from "./common";
 
 /*
  * Labour incentive: contract workers who work enough days in a month (or
@@ -119,9 +119,10 @@ export async function labourIncentive(ctx: AuthContext, q: Query) {
   for (const key of postedBy.keys()) acc(key);
 
   const keys = [...byKey.keys()].map((k) => k.split(":"));
-  const [workers, contractors] = await Promise.all([
+  const [workers, contractors, locks] = await Promise.all([
     ContractWorker.find({ businessId: ctx.businessId, _id: { $in: [...new Set(keys.map((k) => k[0]))] } }, { workerCode: 1, name: 1, dailyWage: 1 }).lean<AnyDoc[]>(),
     Contractor.find({ businessId: ctx.businessId, _id: { $in: [...new Set(keys.map((k) => k[1]))] } }, { name: 1, defaultDailyWage: 1 }).lean<AnyDoc[]>(),
+    labourLocks(ctx.businessId, [payout, ...posted.map((r) => ({ year: r.payYear as number, month: r.payMonth as number }))]),
   ]);
   const wBy = new Map(workers.map((w) => [String(w._id), w]));
   const cBy = new Map(contractors.map((c) => [String(c._id), c]));
@@ -142,6 +143,8 @@ export async function labourIncentive(ctx: AuthContext, q: Query) {
     const amount = dayWage.times(incentiveDays).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
     total = total.plus(amount);
     const was = postedBy.get(key);
+    // Approved wages can't gain or lose an incentive: neither the month it would go to nor the one it is in.
+    const lock = locks.get(labourLockKey(cId, payout.year, payout.month)) ?? (was ? locks.get(labourLockKey(cId, was.payYear, was.payMonth)) : undefined);
     rows.push({
       workerId: wId,
       workerCode: w.workerCode as string,
@@ -159,10 +162,13 @@ export async function labourIncentive(ctx: AuthContext, q: Query) {
       dayWage: dayWage.toFixed(2),
       amount: amount.toFixed(2),
       posted: was ? { amount: d(was.amount).toFixed(2), year: was.payYear as number, month: was.payMonth as number, label: monthLabel(was.payMonth, was.payYear) } : null,
+      /** The approved labour payroll that freezes this incentive, if any. */
+      lockedBy: lock?.runNumber ?? null,
     });
   }
   rows.sort((x, y) => x.contractor.localeCompare(y.contractor) || x.workerCode.localeCompare(y.workerCode));
 
+  const open = rows.filter((r) => !r.lockedBy && d(r.amount).gt(0));
   return {
     matrix: { id: String(m._id), name: m.name as string, period: m.period as string, basis: m.basis as string, slabs },
     period: { label: p.label, start: dayKey(p.start), end: dayKey(p.end), days: periodDays },
@@ -173,6 +179,11 @@ export async function labourIncentive(ctx: AuthContext, q: Query) {
       payable: rows.filter((r) => d(r.amount).gt(0)).length,
       amount: total.toFixed(2),
       posted: posted.reduce((t, r) => t.plus(d(r.amount)), ZERO).toFixed(2),
+      /** What "Add to wages" would write now: the rest is in approved labour payrolls. */
+      open: open.length,
+      openAmount: open.reduce((t, r) => t.plus(r.amount), ZERO).toFixed(2),
+      openPosted: rows.filter((r) => !r.lockedBy && r.posted).length,
+      locked: rows.filter((r) => r.lockedBy && (r.posted || d(r.amount).gt(0))).length,
       noWage: rows.filter((r) => r.incentiveDays > 0 && d(r.dayWage).lte(0)).length,
     },
   };
@@ -181,14 +192,18 @@ export async function labourIncentive(ctx: AuthContext, q: Query) {
 /**
  * Adds the incentive to the payout month's labour wages, replacing what was
  * added for the period before (also when that was another month), or takes it
- * out again with `remove`.
+ * out again with `remove`. Contractors whose wages are already approved are
+ * left as they are.
  */
 export async function postLabourIncentive(ctx: AuthContext, input: z.infer<typeof labourIncentivePostSchema>, opts: ApprovedRun = {}) {
   const { remove, ...q } = input;
   const result = await labourIncentive(ctx, q);
-  const due = remove ? [] : result.rows.filter((r) => d(r.amount).gt(0));
-  const drop = result.rows.filter((r) => r.posted && !due.includes(r));
+  const open = result.rows.filter((r) => !r.lockedBy);
+  const due = remove ? [] : open.filter((r) => d(r.amount).gt(0));
+  const drop = open.filter((r) => r.posted && !due.includes(r));
   if (due.length === 0 && drop.length === 0) {
+    const locked = result.rows.find((r) => r.lockedBy && (r.posted || d(r.amount).gt(0)));
+    if (locked) throw AppError.badRequest(`${locked.contractor}'s labour payroll (${locked.lockedBy}) is already approved, so its incentive is locked.`, "PAYROLL_LOCKED");
     throw AppError.badRequest(remove ? `No incentive has been added for ${result.period.label}.` : `Nobody reaches a slab in ${result.period.label}.`, "NOTHING_TO_POST");
   }
   const amount = due.reduce((t, r) => t.plus(r.amount), ZERO).toFixed(2);
@@ -253,4 +268,51 @@ export async function postLabourIncentive(ctx: AuthContext, input: z.infer<typeo
     reason: remove ? "Labour incentive removed from wages" : "Labour incentive added to wages",
   });
   return { added: due.length, removed: drop.length, amount, payout: result.payout.label };
+}
+
+/* ------------------------------------------------------------------ */
+/* Check for the labour payroll                                        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Incentive that belongs to a wages month by its matrix but is not in those
+ * wages (never added, or the days, wage or slabs changed since). Wages that
+ * are already approved are left out.
+ */
+export async function incentiveNotInWages(ctx: AuthContext, year: number, month: number) {
+  const matrices = await LabourIncentiveMatrix.find({ businessId: ctx.businessId, deletedAt: null, status: "ACTIVE" }, { name: 1, period: 1, payoutMonth: 1 }).sort({ name: 1 }).lean<AnyDoc[]>();
+  const out = [];
+  for (const m of matrices) {
+    // Periods that could pay in this month: the last twelve months, or the last years.
+    const candidates =
+      m.period === "MONTH"
+        ? Array.from({ length: 12 }, (_, i) => {
+            const on = new Date(Date.UTC(year, month - 1 - i, 1));
+            return { year: on.getUTCFullYear(), month: on.getUTCMonth() + 1 };
+          })
+        : [year, year - 1, year - 2].map((y) => ({ year: y, month: 1 }));
+    for (const c of candidates) {
+      const pay = labourPayout(Number(m.payoutMonth ?? PAYOUT_SAME_MONTH), labourIncentivePeriod(m.period, c.year, c.month).end);
+      if (pay.year !== year || pay.month !== month) continue;
+      const r = await labourIncentive(ctx, { matrixId: String(m._id), ...c });
+      const open = r.rows.filter((x) => !x.lockedBy);
+      const here = (x: (typeof open)[number]) => x.posted?.year === year && x.posted.month === month;
+      const missing = open.filter((x) => !x.posted && d(x.amount).gt(0));
+      const changed = open.filter((x) => here(x) && x.posted!.amount !== x.amount);
+      if (missing.length === 0 && changed.length === 0) continue;
+      out.push({
+        matrixId: String(m._id),
+        matrix: m.name as string,
+        year: c.year,
+        month: c.month,
+        period: r.period.label,
+        missing: missing.length,
+        missingAmount: missing.reduce((t, x) => t.plus(x.amount), ZERO).toFixed(2),
+        changed: changed.length,
+        /** Put in another month on purpose: adding the period again would move them here. */
+        elsewhere: open.filter((x) => x.posted && !here(x)).length,
+      });
+    }
+  }
+  return out;
 }

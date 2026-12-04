@@ -11,6 +11,7 @@ import { computeTimes, type ApprovedRun } from "./attendance";
 import { holdForApproval } from "@/lib/approvals/service";
 import { shiftHours } from "./shiftHours";
 import { toForest } from "./orgTree";
+import { assertLabourDaysOpen, labourLockKey, labourLocks } from "./labourLocks";
 import { objectId, type AnyDoc } from "./common";
 
 /*
@@ -223,7 +224,12 @@ export async function labourSheet(ctx: AuthContext, dateStr: string, contractorI
   const date = toDay(dateStr);
   if (contractorId && !Types.ObjectId.isValid(contractorId)) throw AppError.badRequest("Choose a valid contractor", "BAD_CONTRACTOR");
   const [{ workers, contractors }, cal] = await Promise.all([workersOn(ctx, date, contractorId), loadCalendar(ctx.businessId, date, date)]);
-  const records = await ContractAttendance.find({ businessId: ctx.businessId, date, workerId: { $in: workers.map((w) => w._id) } }).lean<AnyDoc[]>();
+  const period = { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 };
+  const [records, locks] = await Promise.all([
+    ContractAttendance.find({ businessId: ctx.businessId, date, workerId: { $in: workers.map((w) => w._id) } }).lean<AnyDoc[]>(),
+    labourLocks(ctx.businessId, [period]),
+  ]);
+  const lockOf = (id: string) => locks.get(labourLockKey(id, period.year, period.month))?.runNumber ?? null;
   const byWorker = new Map(records.map((r) => [String(r.workerId), r]));
 
   const rows = workers
@@ -246,6 +252,8 @@ export async function labourSheet(ctx: AuthContext, dateStr: string, contractorI
           minOvertimeMinutes: Number(contractors.get(id).minOvertimeMinutes ?? 0),
         })),
         contractorId: defaultContractor,
+        /** The approved labour payroll that freezes this day, if any. */
+        lockedBy: rec || options.every(lockOf) ? lockOf(defaultContractor) : null,
         shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime, lengthMinutes: shiftLengthMinutes(shift) },
         dayKind: kind,
         suggested: kind === "HOLIDAY" ? "HOLIDAY" : kind === "WEEKLY_OFF" ? "WEEKLY_OFF" : "PRESENT",
@@ -362,6 +370,8 @@ export async function saveLabourSheet(ctx: AuthContext, input: z.infer<typeof sa
     overtimeMinutes += day.overtimeMinutes;
     ops.push(day.op);
   }
+  const booked = await ContractAttendance.find({ businessId: ctx.businessId, date, workerId: { $in: input.rows.map((r) => new Types.ObjectId(r.workerId)) } }, { contractorId: 1 }).lean<AnyDoc[]>();
+  await assertLabourDaysOpen(ctx.businessId, [...booked, ...input.rows].map((r) => ({ contractorId: r.contractorId, date })));
   if (!opts.approved && ops.length > 0) {
     const byContractor = new Map<string, number>();
     for (const r of input.rows) byContractor.set(r.contractorId, (byContractor.get(r.contractorId) ?? 0) + 1);

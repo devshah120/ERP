@@ -82,6 +82,7 @@ export const DEFAULT_CHART: SeedAccount[] = [
   { code: "2142", name: "ESI Payable", type: "LIABILITY", parent: "2100", systemRole: "ESI_PAYABLE", description: "Employee and employer ESI due to ESIC" },
   { code: "2143", name: "Professional Tax Payable", type: "LIABILITY", parent: "2100", systemRole: "PT_PAYABLE" },
   { code: "2144", name: "TDS Payable - Salaries", type: "LIABILITY", parent: "2100", systemRole: "TDS_PAYABLE", description: "Income tax deducted from salaries (section 192)" },
+  { code: "2145", name: "Contract Labour Payable", type: "LIABILITY", parent: "2100", systemRole: "LABOUR_PAYABLE", description: "Approved contract labour wages not yet paid to contractors" },
 
   // --- Equity -------------------------------------------------------
   { code: "3000", name: "Equity", type: "EQUITY", isGroup: true },
@@ -136,6 +137,7 @@ export const DEFAULT_CHART: SeedAccount[] = [
   { code: "5110", name: "Salaries & Wages", type: "EXPENSE", parent: "5100", systemRole: "SALARY_EXPENSE" },
   { code: "5111", name: "Employer PF & ESI Contribution", type: "EXPENSE", parent: "5100", systemRole: "EMPLOYER_CONTRIBUTION_EXPENSE" },
   { code: "5112", name: "Staff Expense Reimbursements", type: "EXPENSE", parent: "5100", systemRole: "STAFF_REIMBURSEMENT_EXPENSE" },
+  { code: "5113", name: "Contract Labour Wages", type: "EXPENSE", parent: "5100", systemRole: "LABOUR_EXPENSE" },
   { code: "5120", name: "Rent", type: "EXPENSE", parent: "5100" },
   { code: "5130", name: "Electricity & Utilities", type: "EXPENSE", parent: "5100" },
   { code: "5140", name: "Bank Charges", type: "EXPENSE", parent: "5100" },

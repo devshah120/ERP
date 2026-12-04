@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/table/TableView";
+import { useAuth } from "@/app/(app)/AuthProvider";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
@@ -46,6 +47,7 @@ interface Report {
 
 /** Overtime Calculation: a month's labour wages (days, overtime and incentive) per worker, by contractor. */
 export default function OvertimePage() {
+  const { hasPermission } = useAuth();
   const now = new Date();
   const [period, setPeriod] = useState({ year: now.getFullYear(), month: now.getMonth() + 1 });
   const [contractorId, setContractorId] = useState("");
@@ -119,6 +121,11 @@ export default function OvertimePage() {
             <Link href="/hr/contract-labour/incentive" className="button buttonSecondary">
               Labour incentive
             </Link>
+            {hasPermission("hr-labour-payroll.view") && (
+              <Link href="/hr/contract-labour/payroll" className="button buttonPrimary">
+                Labour payroll
+              </Link>
+            )}
             <a className="button buttonSecondary" href={downloadHref("/api/hr/contract-labour/overtime", params, "xlsx")}>
               <IconDownload /> Excel
             </a>

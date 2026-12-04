@@ -1458,6 +1458,60 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     expect(cy.rows.find((r) => r.name === "Weekend Worker")).toBeUndefined();
   });
 
+  it("draws the leave calendar of a month by department, approved and pending", async () => {
+    const { hrReport } = await import("@/lib/hr/insights");
+    const { leaveCalendarMonth } = await import("@/lib/hr/leaveCalendar");
+    const { applyReportView } = await import("@/lib/hr/reportView");
+    const { Employee, HrDepartment, LeaveApplication, LeaveType, Holiday } = await import("@/models/hr");
+    const bId = new Types.ObjectId(businessId);
+    const day = (s: string) => new Date(`${s}T00:00:00Z`);
+
+    const dept = await HrDepartment.create({ businessId: bId, code: "LCAL", name: "Leave Calendar Dept" });
+    const person = (code: string, name: string, extra: object = {}) =>
+      Employee.create({ businessId: bId, employeeCode: code, name, dateOfJoining: day("2030-01-01"), employmentStatus: "CONFIRMED", basic: "15000", ...extra });
+    const one = await person("EMP-LC-01", "Planner One", { departmentId: dept._id });
+    const two = await person("EMP-LC-02", "Planner Two");
+    const gone = await person("EMP-LC-03", "Planner Gone", { departmentId: dept._id, employmentStatus: "RESIGNED", dateOfExit: day("2030-07-02") });
+    const holiday = await Holiday.create({ businessId: bId, name: "Planner Day", date: day("2030-07-03") });
+    const cl = await LeaveType.findOne({ businessId: bId, code: "CL" }).lean<{ _id: Types.ObjectId }>();
+    const leave = (n: number, employeeId: unknown, from: string, to: string, status: string, extra: object = {}) =>
+      LeaveApplication.create({ businessId: bId, leaveNumber: `LC-${n}`, employeeId, leaveTypeId: cl!._id, fromDate: day(from), toDate: day(to), days: 1, status, ...extra });
+    // 28 June to 4 July 2030 runs into July: Mon 1, Tue 2, (holiday Wed 3), Thu 4.
+    await leave(1, one._id, "2030-06-28", "2030-07-04", "APPROVED");
+    await leave(2, one._id, "2030-07-10", "2030-07-10", "APPROVED", { halfDay: true });
+    await leave(3, one._id, "2030-07-11", "2030-07-11", "REJECTED");
+    await leave(4, two._id, "2030-07-07", "2030-07-08", "PENDING"); // Sunday 7 July is the weekly off
+    await leave(5, gone._id, "2030-07-01", "2030-07-05", "APPROVED"); // left on the 2nd
+
+    const report = await hrReport(ctx, "leave-calendar", { year: 2030, month: 7 });
+    const row = (name: string) => report.rows.find((r) => r.name === name)!;
+    expect(row("Planner One")).toMatchObject({ department: "Leave Calendar Dept", d1: "CL", d2: "CL", d3: "H", d4: "CL", d5: "", d7: "WO", d10: "CL ½", d11: "", leaveDays: 3.5, pendingDays: 0 });
+    expect(row("Planner Two")).toMatchObject({ department: "Unassigned", d7: "WO", d8: "CL ?", leaveDays: 0, pendingDays: 1 });
+    expect(row("Planner Gone")).toMatchObject({ d1: "CL", d2: "CL", d3: "", d4: "", d7: "", leaveDays: 2 });
+    expect(report.columns.filter((c) => /^d\d+$/.test(c.key))).toHaveLength(31);
+
+    // The department filter works the figures out again, on the screen and in the download.
+    const view = applyReportView(report, { filters: { department: "=Leave Calendar Dept", hasLeave: "=Yes" } });
+    expect(view.rows.map((r) => r.name)).toEqual(["Planner One", "Planner Gone"]);
+    expect(view.summary!.find((s) => s.label === "Leave days")!.value).toBe("5.5");
+    expect(Number(view.totals!.leaveDays)).toBe(5.5);
+
+    const cal = await leaveCalendarMonth(ctx, 2030, 7);
+    expect(cal.days[2]).toEqual({ date: "2030-07-03", holiday: "Planner Day", weeklyOff: false });
+    expect(cal.days[6].weeklyOff).toBe(true);
+    expect(cal.departments).toEqual(expect.arrayContaining(["Leave Calendar Dept", "Unassigned"]));
+    expect(cal.people.find((p) => p.name === "Planner Two")!.leave["2030-07-08"]).toMatchObject({ code: "CL", pending: true });
+    expect(Object.keys(cal.people.find((p) => p.name === "Planner One")!.leave)).toEqual(["2030-07-01", "2030-07-02", "2030-07-04", "2030-07-10"]);
+
+    // Another workspace sees none of it.
+    expect((await leaveCalendarMonth({ ...ctx, businessId: new Types.ObjectId() }, 2030, 7)).people).toEqual([]);
+
+    // Out of the way of the tests that follow.
+    await LeaveApplication.deleteMany({ businessId: bId, leaveNumber: /^LC-/ });
+    await Employee.deleteMany({ businessId: bId, employeeCode: /^EMP-LC-/ });
+    await Holiday.deleteOne({ _id: holiday._id, businessId: bId });
+  });
+
   it("allocates assets, takes them back (returned, damaged or lost) and reports on them", async () => {
     const { allocateAsset, allocateSchema, returnAsset, returnSchema, listAllocations, allocationListSchema, availableAssets } = await import("@/lib/hr/assets");
     const { hrReport } = await import("@/lib/hr/insights");

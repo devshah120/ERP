@@ -10,9 +10,9 @@ import StatusBadge from "@/components/ui/StatusBadge";
 import { ErrorState, SkeletonBlock, EmptyState } from "@/components/ui/States";
 import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
 import { Kpi, Card, fmtDate } from "@/components/hr/HrKit";
+import LeaveCalendarCard from "@/components/hr/LeaveCalendar";
 import { formatMoney } from "@/lib/format/number";
 import { IconRefresh, IconPlus } from "@/components/icons";
-import { EMPLOYMENT_TYPE_LABELS } from "@/lib/resources/ui/hrRegistry";
 
 interface Dashboard {
   today: string;
@@ -29,8 +29,6 @@ interface Dashboard {
   pendingCorrections?: number;
   latestPayroll: { id: string; runNumber: string; period: string; status: string; totalNet: string; totalGross: string; employeeCount: number } | null;
   payrollTrend: { period: string; gross: string; net: string }[];
-  departments: { name: string; count: number }[];
-  employmentTypes: { type: string; count: number }[];
   celebrations: { kind: "BIRTHDAY" | "ANNIVERSARY"; name: string; date: string; years: number; employeeId: string }[];
   holidays: { name: string; date: string }[];
   announcements: { id: string; title: string; message: string; publishDate: string; pinned: boolean }[];
@@ -41,6 +39,8 @@ export default function HrDashboardPage() {
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
+  // Tells the leave calendar, which loads its own month, to refresh too.
+  const [refreshes, setRefreshes] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -58,11 +58,14 @@ export default function HrDashboardPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
-  useShortcutScope({ onRefresh: load });
+  const refresh = () => {
+    setRefreshes((n) => n + 1);
+    load();
+  };
+  useShortcutScope({ onRefresh: refresh });
 
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
 
-  const maxDept = Math.max(1, ...(data?.departments.map((d) => d.count) ?? [1]));
   const maxTrend = Math.max(1, ...(data?.payrollTrend.map((t) => Number(t.gross)) ?? [1]));
 
   return (
@@ -72,7 +75,7 @@ export default function HrDashboardPage() {
         description={data ? `Today, ${fmtDate(data.today)}` : "Headcount, attendance, approvals and payroll at a glance."}
         actions={
           <>
-            <button type="button" className="button buttonSecondary buttonIcon" onClick={load} disabled={loading} aria-label="Refresh" title="Refresh (Ctrl + R)">
+            <button type="button" className="button buttonSecondary buttonIcon" onClick={refresh} disabled={loading} aria-label="Refresh" title="Refresh (Ctrl + R)">
               {loading ? <span className="spinner" /> : <IconRefresh />}
             </button>
             {hasPermission("hr-employees.create") && (
@@ -145,26 +148,7 @@ export default function HrDashboardPage() {
               )}
             </Card>
 
-            <Card title="Headcount by department" action={<Link href="/hr-departments">Departments</Link>}>
-              {data.departments.length === 0 ? (
-                <EmptyState compact title="No employees yet" />
-              ) : (
-                data.departments.map((d) => (
-                  <div key={d.name} className="hrBarRow">
-                    <span>{d.name}</span>
-                    <div className="hrBarTrack">
-                      <div className="hrBarFill" style={{ width: `${(d.count / maxDept) * 100}%` }} />
-                    </div>
-                    <span className="numCell">{d.count}</span>
-                  </div>
-                ))
-              )}
-              {data.employmentTypes.length > 0 && (
-                <div className="hrMuted" style={{ marginTop: "0.75rem" }}>
-                  {data.employmentTypes.map((t) => `${EMPLOYMENT_TYPE_LABELS[t.type] ?? t.type}: ${t.count}`).join(" · ")}
-                </div>
-              )}
-            </Card>
+            <LeaveCalendarCard today={data.today} reloadKey={refreshes} />
 
             <Card title="Payroll cost" action={<Link href="/hr/payroll">Payroll runs</Link>}>
               {data.payrollTrend.length === 0 ? (

@@ -26,6 +26,7 @@ import { activeAnnouncements } from "./people";
 import { monthLabel } from "./payroll";
 import { pfEcr } from "./ecr";
 import { salaryBreakdown } from "./salaryBreakdown";
+import { leaveCalendarReport } from "./leaveCalendar";
 import { form10, form12, form15, form16LeaveBook } from "./statutoryForms";
 import { employeeLabels, businessTimeZone, type AnyDoc } from "./common";
 
@@ -131,6 +132,7 @@ export async function hrDashboard(ctx: AuthContext) {
       ? { id: String(latest._id), runNumber: latest.runNumber, period: monthLabel(latest.month, latest.year), status: latest.status, totalNet: d(latest.totalNet).toFixed(2), totalGross: d(latest.totalGross).toFixed(2), employeeCount: latest.employeeCount }
       : null,
     payrollTrend: [...runs].reverse().map((r) => ({ period: monthLabel(r.month, r.year).slice(0, 3) + " " + String(r.year).slice(2), gross: d(r.totalGross).toFixed(2), net: d(r.totalNet).toFixed(2) })),
+    // Headcount by department and type: shown by the mobile app, not the web dashboard.
     departments: [...byDept.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
     employmentTypes: [...byType.entries()].map(([type, count]) => ({ type, count })),
     celebrations,
@@ -360,6 +362,9 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
         ],
       };
     }
+
+    case "leave-calendar":
+      return leaveCalendarReport(ctx, year, month);
 
     case "leave-register": {
       const apps = await LeaveApplication.find({ businessId: ctx.businessId, fromDate: { $gte: new Date(Date.UTC(year, 0, 1)), $lte: new Date(Date.UTC(year, 11, 31)) } })

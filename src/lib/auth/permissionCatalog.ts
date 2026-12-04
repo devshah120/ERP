@@ -392,7 +392,7 @@ export function isSelfServiceKey(key: string): boolean {
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 4;
+export const PERMISSIONS_VERSION = 5;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
 export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
@@ -538,6 +538,11 @@ function legacyGrantsV4(): Record<string, string[]> {
   };
 }
 
+/** Version 5: the Leave calendar report, for whoever sees the leave register it is drawn from. */
+function legacyGrantsV5(): Record<string, string[]> {
+  return { [hrReportPermission("leave-calendar")]: [hrReportPermission("leave-register")] };
+}
+
 /**
  * Grants per catalog version. A role is given only the grants of versions
  * newer than its own, so a right revoked after an earlier upgrade is never
@@ -548,6 +553,7 @@ export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<s
   2: legacyGrantsV2(),
   3: legacyGrantsV3(),
   4: legacyGrantsV4(),
+  5: legacyGrantsV5(),
 };
 
 /** Every legacy grant of every version (new key → old keys). */

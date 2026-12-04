@@ -60,6 +60,13 @@ export const HR_REPORTS = [
     description: "Days counted, the slab reached and the incentive per employee, from the first active incentive matrix.",
     keywords: "attendance incentive matrix slab reward days salary january",
   },
+  {
+    key: "leave-calendar",
+    label: "Leave calendar",
+    needs: "month",
+    description: "Who is on leave on which day of a month, department by department, with requests still waiting for approval.",
+    keywords: "leave calendar department wise planner who is on leave monthly absence team",
+  },
   { key: "leave-register", label: "Leave register", needs: "year", description: "Every leave request filed in a year.", keywords: "leave register applications yearly" },
   {
     key: "salary-register",

@@ -71,6 +71,8 @@ const optionalText = (max = 200) => z.string().trim().max(max).optional();
 const optionalEmail = z.string().trim().toLowerCase().email().optional().or(z.literal(""));
 const money = moneyStringSchema.default("0");
 const time = z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use 24-hour HH:mm, e.g. 09:30");
+/** A reference that must be chosen. */
+const idRef = (message: string) => z.string({ error: message }).trim().regex(/^[a-f\d]{24}$/i, message);
 const optionalCode = z.string().trim().toUpperCase().max(30).optional().or(z.literal(""));
 
 function define(
@@ -299,8 +301,6 @@ const leaveGroups: ResourceDefinition = {
   permissions: permissionsFor("hr-leave-groups"),
 };
 
-const idRef = (message: string) => z.string().trim().regex(/^[a-f\d]{24}$/i, message);
-
 /** "Assign Leave Group to Grade", with its own permissions. */
 const gradeLeaveGroups: ResourceDefinition = {
   ...define("hr-grade-leave-groups", "Leave group assignment", {
@@ -403,15 +403,15 @@ const employees = define("hr-employees", "Employee", {
     fatherOrSpouseName: optionalText(150),
     workEmail: optionalEmail,
     personalEmail: optionalEmail,
-    phone: optionalText(20),
+    phone: z.string({ error: "Enter the mobile number" }).trim().min(1, "Enter the mobile number").max(20),
     emergencyContactName: optionalText(150),
     emergencyContactPhone: optionalText(20),
     currentAddress: optionalText(500),
     permanentAddress: optionalText(500),
 
-    departmentId: optionalRef,
-    designationId: optionalRef,
-    gradeId: optionalRef,
+    departmentId: idRef("Choose a department"),
+    designationId: idRef("Choose a designation"),
+    gradeId: idRef("Choose a grade"),
     reportingManagerId: optionalRef,
     shiftId: optionalRef,
     holidayCalendarId: optionalRef,
@@ -448,7 +448,7 @@ const employees = define("hr-employees", "Employee", {
     ptApplicable: z.coerce.boolean().default(true),
     professionalTax: moneyStringSchema.default("200"),
     monthlyTds: money,
-    salaryStructureId: optionalRef,
+    salaryStructureId: idRef("Choose a salary structure"),
     salaryAmount: money,
     notes,
     status,

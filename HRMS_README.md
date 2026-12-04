@@ -95,9 +95,10 @@ A new HRMS workspace already contains:
 Recommended order:
 
 1. **Time & Leave → Shifts / Holiday Calendar / Leave Types** — adjust to company policy and add this year's holidays.
-2. **Employees → Employee Records** — add employees, or use **Import** to load them from Excel. Fill in the **salary structure** and **statutory & bank** sections; payroll uses them.
-3. **Employee profile → Give portal access** — for each employee who should use self-service.
-4. **Admin & Setup → Team Members** — add HR staff with the *HR Manager* role.
+2. **HR Settings → Salary Structures** — add at least one; every employee needs a structure. **Create demo data** on HR Settings makes a working example.
+3. **Employees → Employee Records** — add employees. Mobile number, department, designation, grade and salary structure are required. Choose the structure and type the salary amount: basic, HRA and the other heads fill in as you type. Fill in **statutory & bank** too; payroll uses it.
+4. **Employee profile → Give portal access** — for each employee who should use self-service.
+5. **Admin & Setup → Team Members** — add HR staff with the *HR Manager* role.
 
 ---
 

@@ -5,6 +5,17 @@ import { safeNext } from "@/lib/auth/safeNext";
 import { passwordChecks, passwordMeetsPolicy } from "@/components/auth/PasswordField";
 import { isPasswordStrongEnough } from "@/lib/auth/password";
 import { DOCUMENT_UI } from "@/lib/documents/ui";
+import { PAYMENT_UI } from "@/lib/payments/ui";
+import { RESOURCE_UI } from "@/lib/resources/ui/registry";
+
+describe("screen configs", () => {
+  // Server pages pass them to client components; React refuses functions, and the whole screen fails to open.
+  it("hold plain data only", () => {
+    const functionsIn = (v: unknown, path: string): string[] =>
+      typeof v === "function" ? [path] : v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => functionsIn(x, `${path}.${k}`)) : [];
+    expect([...functionsIn(RESOURCE_UI, "masters"), ...functionsIn(DOCUMENT_UI, "documents"), ...functionsIn(PAYMENT_UI, "payments")]).toEqual([]);
+  });
+});
 
 describe("navigation registry", () => {
   it("gives every enabled module a unique, absolute href", () => {

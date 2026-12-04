@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import Alert from "@mui/material/Alert";
@@ -10,6 +10,8 @@ import { apiFetch, ApiError } from "@/lib/api/client";
 import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { getPath, setPath } from "@/lib/resources/ui/paths";
 import type { ResourceUi, FieldConfig } from "@/lib/resources/ui/types";
+import { COMPUTED_FIELDS } from "@/lib/resources/ui/computed";
+import { SALARY_HEADS, amountFromHeads, previewSalary, sameHeads, type FormStructure, type SalaryBasis } from "@/lib/hr/salaryForm";
 import VariantsEditor, { type VariantRow } from "./VariantsEditor";
 import LinesEditor, { type LineRow, type ReferenceOption } from "./LinesEditor";
 import SearchSelect from "./SearchSelect";
@@ -142,6 +144,21 @@ function buildPayload(config: ResourceUi, state: FormState): Record<string, unkn
   return payload;
 }
 
+/** Scrolls a field to the middle of the screen (clear of the top bar) and focuses it. */
+function goToField(name: string | undefined) {
+  const el = name ? document.getElementById(`f-${name}`) : null;
+  el?.scrollIntoView({ block: "center" });
+  el?.focus({ preventScroll: true });
+}
+
+/** Required fields on screen that are still blank. Dropdowns are not native controls, so the browser doesn't check them. */
+function missingRequired(config: ResourceUi, state: FormState): FieldConfig[] {
+  return config.sections
+    .flatMap((s) => s.fields)
+    .filter((f) => f.required && isShown(f, state) && !["checkbox", "lines", "variants", "multiReference", "image"].includes(f.type))
+    .filter((f) => String(getPath(state, f.name) ?? "").trim() === "");
+}
+
 export default function ResourceFormView({
   config,
   recordId,
@@ -167,7 +184,7 @@ export default function ResourceFormView({
   /** Copy: prefill a new record from an existing one of the same type. */
   const copyFromId = searchParams.get("copyFrom");
 
-  const [state, setState] = useState<FormState>(() => buildInitialState(config));
+  const [formState, setState] = useState<FormState>(() => buildInitialState(config));
   const [loading, setLoading] = useState(isEdit);
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -176,10 +193,36 @@ export default function ResourceFormView({
   const toast = useToast();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [referenceOptions, setReferenceOptions] = useState<Record<string, ReferenceOption[]>>({});
+  const formRef = useRef<HTMLFormElement>(null);
   const [headerCode, setHeaderCode] = useState<string>("");
   const [dirty, setDirty] = useState(false);
+  /** Salary split (employee form): the structures with their lines, how the amount is entered, and whether the heads follow them. */
+  const [structures, setStructures] = useState<Record<string, FormStructure>>({});
+  const [salaryBasis, setSalaryBasis] = useState<SalaryBasis | null>(null);
+  // A saved employee keeps their stored heads until the structure or amount changes: a revision may have moved them since.
+  const [resplit, setResplit] = useState(!recordId);
   /** Photos chosen or removed on screen, sent once the record is saved (field name → change). */
   const [pendingImages, setPendingImages] = useState<Record<string, PendingImage>>({});
+
+  const structure = config.salarySplit ? structures[String(formState.salaryStructureId ?? "")] : undefined;
+  const salary = useMemo(() => (structure && salaryBasis ? previewSalary(structure, formState.salaryAmount, salaryBasis) : null), [structure, salaryBasis, formState.salaryAmount]);
+  /** What the form shows and sends: the typed values, with the salary heads worked out from the structure. */
+  const state = useMemo<FormState>(() => (salary && resplit ? { ...formState, ...salary.heads } : formState), [formState, salary, resplit]);
+
+  useEffect(() => {
+    if (!config.salarySplit) return;
+    let cancelled = false;
+    apiFetch<{ salaryAmountBasis?: SalaryBasis }>("/api/settings/hr-payroll-settings")
+      .then((s) => {
+        if (!cancelled) setSalaryBasis(s.salaryAmountBasis === "ANNUAL" ? "ANNUAL" : "MONTHLY");
+      })
+      .catch(() => {
+        /* no live split; the server still works the heads out on save */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [config]);
 
   // Load the record being edited.
   useEffect(() => {
@@ -295,6 +338,9 @@ export default function ResourceFormView({
           cache.set(url, reference.url ? apiFetch<{ items: Record<string, unknown>[] }>(url).catch(() => ({ items: [] })) : apiFetch(url));
         }
         const res = await cache.get(url)!;
+        if (config.salarySplit && key === "salaryStructureId" && !cancelled) {
+          setStructures(Object.fromEntries(res.items.map((i) => [String(i.id), { lines: (i.lines as FormStructure["lines"]) ?? [], roundingDecimals: Number(i.roundingDecimals ?? 0) }])));
+        }
         return [
           key,
           res.items
@@ -344,7 +390,7 @@ export default function ResourceFormView({
     return () => {
       cancelled = true;
     };
-  }, [view, isEdit]);
+  }, [view, isEdit, config.salarySplit]);
 
   /**
    * Uploads (or removes) the photos changed on screen, once the record exists.
@@ -380,6 +426,18 @@ export default function ResourceFormView({
     e?.preventDefault();
     setError(null);
     setFieldErrors({});
+
+    const missing = missingRequired(view, state);
+    if (missing.length > 0) {
+      const names = missing.map((f) => f.label).join(", ");
+      setError(`Fill in the required fields: ${names}`);
+      setFieldErrors(Object.fromEntries(missing.map((f) => [f.name, "Required"])));
+      toast.error("Fill in the required fields", names);
+      goToField(missing[0].name);
+      return;
+    }
+    // Then the browser's own checks (email and number formats).
+    if (formRef.current && !formRef.current.reportValidity()) return;
     setSubmitting(true);
 
     try {
@@ -415,6 +473,7 @@ export default function ResourceFormView({
             if (key) next[key] = issue.message;
           }
           setFieldErrors(next);
+          goToField(Object.keys(next)[0]);
         }
       } else {
         setError("Something went wrong. Please try again.");
@@ -441,20 +500,51 @@ export default function ResourceFormView({
   }
 
   function updateField(name: string, value: unknown) {
+    // What was wrong with this field was about the old value.
+    if (fieldErrors[name]) setFieldErrors((errs) => Object.fromEntries(Object.entries(errs).filter(([k]) => k !== name)));
+    if (config.salarySplit && (name === "salaryStructureId" || name === "salaryAmount")) {
+      // Someone whose heads were typed by hand: start the structure from what they earn now.
+      const start = name === "salaryStructureId" && value && salaryBasis && !Number(formState.salaryAmount) ? amountFromHeads(formState, salaryBasis) : null;
+      setState((s) => ({ ...s, [name]: value, ...(start ? { salaryAmount: start } : {}) }));
+      setResplit(true);
+      setDirty(true);
+      return;
+    }
     setState((s) => setPath(s, name, value));
     // Arms the before-unload warning so a half-typed record is not lost to a
     // stray tab close.
     setDirty(true);
   }
 
+  /** Under the salary amount: what it comes to a month, why it can't be split, or that the heads have moved away from it. */
+  function salaryNote() {
+    if (!salary) return null;
+    if (salary.problem) return <span className="fieldError">{salary.problem}</span>;
+    if (salary.monthlyGross.lte(0)) return null;
+    if (!resplit && !sameHeads(salary.heads, formState)) {
+      return (
+        <span className="hint">
+          The heads below were changed after this amount was split (a salary revision or a new structure).{" "}
+          <button type="button" className="textLink" style={{ border: 0, background: "none", padding: 0, font: "inherit", fontWeight: 600, cursor: "pointer" }} onClick={() => (setResplit(true), setDirty(true))}>
+            Split again
+          </button>
+        </span>
+      );
+    }
+    return salaryBasis === "ANNUAL" ? <span className="hint">₹{salary.monthlyGross.toString()} a month</span> : null;
+  }
+
   function renderField(field: FieldConfig) {
     if (!isShown(field, state)) return null;
     const value = getPath(state, field.name);
     const error = fieldErrors[field.name];
+    const salaryHead = salary ? SALARY_HEADS.find((f) => f === field.name) : undefined;
+    const hint =
+      salary && salaryHead ? salary.rules[salaryHead] : config.salarySplit && field.name === "salaryAmount" && salaryBasis ? (salaryBasis === "ANNUAL" ? "Per year" : "Per month") : field.hint;
 
     const control = (() => {
       if (field.compute) {
-        const computed = field.compute(state);
+        const computed = COMPUTED_FIELDS[field.compute](state);
         return <input id={`f-${field.name}`} className="input" value={computed === undefined || computed === null ? "" : String(computed)} readOnly tabIndex={-1} aria-readonly="true" />;
       }
       if (field.variantOf) {
@@ -552,7 +642,7 @@ export default function ResourceFormView({
               onChange={(e) => updateField(field.name, e.target.value)}
               required={field.required}
             >
-              <option value="">— none —</option>
+              <option value="">{field.required ? "— choose —" : "— none —"}</option>
               {(referenceOptions[field.name] ?? []).map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
@@ -635,6 +725,7 @@ export default function ResourceFormView({
               value={String(value ?? "")}
               onChange={(e) => updateField(field.name, e.target.value)}
               required={field.required}
+              readOnly={Boolean(salaryHead)}
             />
           );
         default:
@@ -692,9 +783,19 @@ export default function ResourceFormView({
         <label htmlFor={`f-${field.name}`}>
           {field.label}
           {field.required && <span className="req" aria-hidden>*</span>}
-          {field.hint && <span className="hint"> · {field.hint}</span>}
+          {hint && <span className="hint"> · {hint}</span>}
         </label>
         {control}
+        {config.salarySplit && field.name === "salaryAmount" && salaryNote()}
+        {field.required && field.type === "reference" && !field.reference?.url && referenceOptions[field.name]?.length === 0 && (
+          <span className="hint">
+            None set up yet.{" "}
+            <Link href={`/${field.reference!.resource}/new`} className="textLink">
+              Add one
+            </Link>{" "}
+            first.
+          </span>
+        )}
         {error && <span className="fieldError">{error}</span>}
       </div>
     );
@@ -757,7 +858,7 @@ export default function ResourceFormView({
 
       {!isEdit && <HelpPanel topic={config.help} />}
 
-      <form onSubmit={handleSubmit} noValidate={false}>
+      <form ref={formRef} onSubmit={handleSubmit} noValidate>
         <div className={view.sections.length > 2 ? "formLayout" : undefined}>
           {view.sections.length > 2 && (
             <nav className="formNav" aria-label="Form sections">

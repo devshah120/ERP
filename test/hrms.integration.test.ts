@@ -33,6 +33,16 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
   let ctx: Ctx;
   const emp: Record<string, Types.ObjectId> = {};
 
+  /** What every employee must have besides a name and joining date; the structure puts the whole amount in basic. */
+  async function requiredEmployeeFields() {
+    const { HrDepartment, Designation, HrGrade, SalaryStructure } = await import("@/models/hr");
+    const id = async (m: { findOne: (f: object) => { lean: <T>() => Promise<T> } }) => String((await m.findOne({ businessId }).lean<{ _id: Types.ObjectId }>())._id);
+    const structure =
+      (await SalaryStructure.findOne({ businessId, code: "ALL-BASIC" })) ??
+      (await SalaryStructure.create({ businessId, code: "ALL-BASIC", name: "All basic", lines: [{ component: "BASIC", calcType: "BALANCE", value: 0 }] }));
+    return { phone: "9820011221", departmentId: await id(HrDepartment as never), designationId: await id(Designation as never), gradeId: await id(HrGrade as never), salaryStructureId: String(structure._id) };
+  }
+
   it("provisions an active HRMS workspace with the HR starter setup", async () => {
     const { provisionWorkspace } = await import("@/lib/services/provisioningService");
     const { Business } = await import("@/models/Business");
@@ -700,7 +710,7 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
       createHandler(HR_RESOURCES["hr-employees"])(request("http://localhost/api/masters/hr-employees", "POST", body, permissions));
     const update = (id: Types.ObjectId, body: Record<string, unknown>, permissions = ["*"]) =>
       updateHandler(HR_RESOURCES["hr-employees"])(request(`http://localhost/api/masters/hr-employees/${id}`, "PATCH", body, permissions), String(id));
-    const base = { name: "Kiran Mehta", employeeCode: "EMP-000101", dateOfJoining: "2027-01-10", basic: "10000" };
+    const base = { name: "Kiran Mehta", employeeCode: "EMP-000101", dateOfJoining: "2027-01-10", ...(await requiredEmployeeFields()), salaryAmount: "10000" };
     const count = () => Employee.countDocuments({ businessId, name: "Kiran Mehta" });
 
     // Without permission to edit team members, or with an unknown user, nothing is saved.
@@ -1453,7 +1463,16 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     await expect(create("hr-salary-structures", { name: "Broken", lines: [{ component: "BASIC", calcType: "PERCENT_OF_GROSS", value: 60 }] })).rejects.toThrow();
 
     // Employee: choose the structure, type ₹30,000 only; the heads are worked out on save.
-    const base = { name: "Structure Employee", employeeCode: "SAL-T-1", dateOfJoining: "2026-11-01", salaryStructureId: String(demo!._id) };
+    const base = { name: "Structure Employee", employeeCode: "SAL-T-1", dateOfJoining: "2026-11-01", ...(await requiredEmployeeFields()), salaryStructureId: String(demo!._id) };
+
+    // Mobile, department, designation, grade and salary structure must be given, and can't be blanked later.
+    for (const f of ["phone", "departmentId", "designationId", "gradeId", "salaryStructureId"]) {
+      const { [f]: _left, ...rest } = { ...base, salaryAmount: "30000" } as Record<string, unknown>;
+      void _left;
+      await expect(create("hr-employees", rest)).rejects.toMatchObject({ issues: [{ path: [f] }] });
+      await expect(create("hr-employees", { ...rest, [f]: "" })).rejects.toMatchObject({ issues: [{ path: [f] }] });
+    }
+
     await create("hr-employees", { ...base, salaryAmount: "30000", basic: "1" });
     let e = await Employee.findOne({ businessId, name: "Structure Employee" }).lean<Record<string, unknown> & { _id: Types.ObjectId }>();
     expect(heads(e!)).toEqual(["15000", "6000", "1600", "7400", "0"]);
@@ -1462,9 +1481,16 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     await update("hr-employees", e!._id, { ...base, salaryAmount: "40000" });
     e = await Employee.findById(e!._id).lean<Record<string, unknown> & { _id: Types.ObjectId }>();
     expect(heads(e!)).toEqual(["20000", "8000", "1600", "10400", "0"]);
-    // Clearing the structure leaves the heads as typed.
-    await update("hr-employees", e!._id, { ...base, salaryStructureId: "", salaryAmount: "0", basic: "21000", hra: "8000", conveyance: "1600", specialAllowance: "10400" });
+    await expect(update("hr-employees", e!._id, { ...base, salaryStructureId: "", salaryAmount: "0" })).rejects.toMatchObject({ issues: [{ path: ["salaryStructureId"] }] });
+
+    // A revision moves the heads, not the amount. Saving the form with nothing about pay changed keeps the revision…
+    const revised = { basic: "21000", hra: "8000", conveyance: "1600", specialAllowance: "10400", otherAllowance: "0" };
+    await Employee.updateOne({ _id: e!._id }, revised);
+    await update("hr-employees", e!._id, { ...base, ...revised, salaryAmount: "40000", phone: "9820099999" });
     expect(heads((await Employee.findById(e!._id).lean<Record<string, unknown>>())!)).toEqual(["21000", "8000", "1600", "10400", "0"]);
+    // …and "Split again" (the form sends the structure's heads) splits it afresh.
+    await update("hr-employees", e!._id, { ...base, salaryAmount: "40000", basic: "20000", hra: "8000", conveyance: "1600", specialAllowance: "10400", otherAllowance: "0" });
+    expect(heads((await Employee.findById(e!._id).lean<Record<string, unknown>>())!)).toEqual(["20000", "8000", "1600", "10400", "0"]);
 
     // Annual amounts: ₹3,60,000 a year = ₹30,000 a month.
     await updateSettings(ctx.businessId, ctx.userId, "hr-payroll-settings", { salaryAmountBasis: "ANNUAL" });
@@ -1475,9 +1501,9 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     await updateSettings(ctx.businessId, ctx.userId, "hr-payroll-settings", { salaryAmountBasis: "MONTHLY" });
     await expect(update("hr-employees", e!._id, { ...base, salaryAmount: "1000" })).rejects.toMatchObject({ statusCode: 400 });
 
-    // Mandatory department (Payroll Settings → Employee configurations).
-    await updateSettings(ctx.businessId, ctx.userId, "hr-payroll-settings", { departmentMandatory: true });
-    await expect(create("hr-employees", { name: "No Department", employeeCode: "SAL-T-2", dateOfJoining: "2026-11-01" })).rejects.toMatchObject({ statusCode: 400 });
+    // Mandatory reporting manager (Payroll Settings → Employee configurations).
+    await updateSettings(ctx.businessId, ctx.userId, "hr-payroll-settings", { reportingManagerMandatory: true });
+    await expect(create("hr-employees", { ...base, name: "No Manager", employeeCode: "SAL-T-2", salaryAmount: "30000" })).rejects.toMatchObject({ statusCode: 400 });
 
     // Restrict salary when a PF-deducted employee has no UAN / PF number.
     await updateSettings(ctx.businessId, ctx.userId, "hr-payroll-settings", { restrictIfPfAccountMissing: true });

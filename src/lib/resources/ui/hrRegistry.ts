@@ -1,5 +1,4 @@
 import type { ResourceUi, FieldConfig } from "./types";
-import { shiftHours } from "@/lib/hr/shiftHours";
 import { COMPONENT_LABELS, CALC_TYPE_LABELS } from "@/lib/hr/salaryStructureMath";
 
 /** Screens for the HRMS masters in src/lib/resources/hrRegistry.ts. */
@@ -149,13 +148,13 @@ const shifts = master("hr-shifts", "Shifts", "Shift", {
         { name: "startTime", label: "Start time", type: "text", required: true, defaultValue: "09:30", placeholder: "09:30", hint: "24-hour HH:mm" },
         { name: "endTime", label: "End time", type: "text", required: true, defaultValue: "18:30", placeholder: "18:30", hint: "24-hour HH:mm" },
         { name: "graceMinutes", label: "Late grace (minutes)", type: "number", defaultValue: 15 },
-        { name: "fullDayHours", label: "Hours for a full day", type: "number", hint: "Start to end time", compute: (s) => shiftHours(String(s.startTime ?? ""), String(s.endTime ?? ""), { fullDayHours: 0, halfDayHours: 0 }).fullDayHours },
+        { name: "fullDayHours", label: "Hours for a full day", type: "number", hint: "Start to end time", compute: "shiftFullDayHours" },
         {
           name: "halfDayHours",
           label: "Hours for a half day",
           type: "number",
           hint: "Half a full day; less than this is absent",
-          compute: (s) => shiftHours(String(s.startTime ?? ""), String(s.endTime ?? ""), { fullDayHours: 0, halfDayHours: 0 }).halfDayHours,
+          compute: "shiftHalfDayHours",
         },
       ],
     },
@@ -354,6 +353,7 @@ const announcements = master("hr-announcements", "Announcements", "Announcement"
 
 const employees = master("hr-employees", "Employee Records", "Employee", {
   help: "hr-employees",
+  salarySplit: true,
   // New employees start with the PF / ESI / PT ticks chosen in Payroll Settings.
   settingsDefaults: {
     section: "hr-payroll-settings",
@@ -395,7 +395,7 @@ const employees = master("hr-employees", "Employee Records", "Employee", {
     {
       label: "Contact",
       fields: [
-        { name: "phone", label: "Mobile", type: "tel" },
+        { name: "phone", label: "Mobile number", type: "tel", required: true },
         { name: "workEmail", label: "Work email", type: "email" },
         { name: "personalEmail", label: "Personal email", type: "email" },
         { name: "emergencyContactName", label: "Emergency contact", type: "text" },
@@ -408,9 +408,9 @@ const employees = master("hr-employees", "Employee Records", "Employee", {
       label: "Job",
       fields: [
         { name: "dateOfJoining", label: "Date of joining", type: "date", required: true },
-        { name: "departmentId", label: "Department", type: "reference", reference: DEPARTMENT_REF },
-        { name: "designationId", label: "Designation", type: "reference", reference: DESIGNATION_REF },
-        { name: "gradeId", label: "Grade", type: "reference", reference: GRADE_REF, hint: "Sets leave days through its leave group", sendBlank: true },
+        { name: "departmentId", label: "Department", type: "reference", reference: DEPARTMENT_REF, required: true },
+        { name: "designationId", label: "Designation", type: "reference", reference: DESIGNATION_REF, required: true },
+        { name: "gradeId", label: "Grade", type: "reference", reference: GRADE_REF, hint: "Sets leave days through its leave group", required: true },
         { name: "reportingManagerId", label: "Reports to", type: "reference", reference: EMPLOYEE_REF },
         { name: "shiftId", label: "Shift", type: "reference", reference: { resource: "hr-shifts", labelField: "name" }, hint: "Blank uses the default shift" },
         { name: "holidayCalendarId", label: "Holiday calendar", type: "reference", reference: HOLIDAY_CALENDAR_REF, hint: "Blank uses the default calendar", sendBlank: true },
@@ -425,7 +425,7 @@ const employees = master("hr-employees", "Employee Records", "Employee", {
     },
     {
       label: "Salary structure (monthly)",
-      description: "Choose a salary structure and type only the salary amount: saving fills in basic, HRA and the other heads. Without a structure, type the heads yourself.",
+      description: "Choose a salary structure and type the salary amount: basic, HRA and the other heads fill in as you type.",
       fields: [
         {
           name: "salaryStructureId",
@@ -433,10 +433,10 @@ const employees = master("hr-employees", "Employee Records", "Employee", {
           type: "reference",
           reference: { resource: "hr-salary-structures", labelField: "name" },
           hint: "HR Settings → Salary Structures",
-          sendBlank: true,
+          required: true,
         },
-        { name: "salaryAmount", label: "Salary amount (gross)", type: "money", defaultValue: "0", hint: "Monthly or annual, as set in Payroll Settings" },
-        { name: "basic", label: "Basic", type: "money", defaultValue: "0", hint: "PF is worked out on basic. Filled from the structure when one is chosen" },
+        { name: "salaryAmount", label: "Salary amount (gross)", type: "money", defaultValue: "", hint: "Monthly or annual, as set in Payroll Settings", required: true },
+        { name: "basic", label: "Basic", type: "money", defaultValue: "0", hint: "PF is worked out on basic" },
         { name: "hra", label: "House rent allowance", type: "money", defaultValue: "0" },
         { name: "conveyance", label: "Conveyance", type: "money", defaultValue: "0" },
         { name: "specialAllowance", label: "Special allowance", type: "money", defaultValue: "0" },

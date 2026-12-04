@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import Decimal from "decimal.js";
 import { splitSalary, structureProblems, monthlyGrossFrom, type StructureLine } from "@/lib/hr/salaryStructureMath";
+import { previewSalary, amountFromHeads, sameHeads } from "@/lib/hr/salaryForm";
 import { computePayslip, ptFromSlabs, DEFAULT_RULES, type SalaryStructure, type StatutoryRules } from "@/lib/hr/payrollMath";
 import { hrPfSettingsSchema, hrEsicSettingsSchema, hrPayrollSettingsSchema } from "@/lib/settings/definitions";
 
@@ -112,5 +113,30 @@ describe("payslip with HR settings", () => {
     expect(ded(computePayslip({ ...base, structure: structure({ basic: "5000", hra: "2000", conveyance: "1000", specialAllowance: "1000" }), rules }), "PT")).toBeUndefined();
     // No slabs: the employee's own amount, as before.
     expect(ded(computePayslip({ ...base, structure: structure({ professionalTax: "150" }) }), "PT")).toBe("150.00");
+  });
+});
+
+describe("live salary split on the employee form", () => {
+  const structure = { lines: STANDARD, roundingDecimals: 0 };
+
+  it("fills the heads and says how each is worked out", () => {
+    const p = previewSalary(structure, "30000", "MONTHLY");
+    expect(p.heads).toEqual({ basic: "15000", hra: "6000", conveyance: "1600", specialAllowance: "7400", otherAllowance: "0" });
+    expect(p.rules).toMatchObject({ basic: "50% of gross", hra: "40% of basic", otherAllowance: "Not in this structure" });
+    expect(p.problem).toBeNull();
+    expect(previewSalary(structure, "360000", "ANNUAL").heads).toEqual(p.heads);
+  });
+
+  it("shows zeros, not an error, until something is typed; explains amounts that can't be split", () => {
+    expect(previewSalary(structure, "", "MONTHLY")).toMatchObject({ problem: null, heads: { basic: "0" } });
+    expect(previewSalary(structure, "30,000", "MONTHLY").problem).toMatch(/digits only/);
+    expect(previewSalary(structure, "1000", "MONTHLY")).toMatchObject({ problem: expect.stringMatching(/more than the gross/), heads: { basic: "0" } });
+  });
+
+  it("starts someone whose heads were typed by hand from their present gross", () => {
+    expect(amountFromHeads({ basic: "18000", hra: "8000.50" }, "MONTHLY")).toBe("26000.5");
+    expect(amountFromHeads({ basic: "10000" }, "ANNUAL")).toBe("120000");
+    expect(amountFromHeads({ basic: "0", hra: "" }, "MONTHLY")).toBeNull();
+    expect(sameHeads({ basic: "15000" }, { basic: "15000.00", hra: "0" })).toBe(true);
   });
 });

@@ -1,3 +1,5 @@
+import type { ComputedField } from "./computed";
+
 export type FieldType =
   | "text"
   | "textarea"
@@ -84,8 +86,8 @@ export interface FieldConfig {
   /** Renders as a picker of the size/colour SKUs of the item chosen in this
    *  reference field (e.g. "outputItemId"). */
   variantOf?: string;
-  /** Read-only value worked out from the rest of the form (e.g. a shift's hours from its times); never submitted. */
-  compute?: (state: Record<string, unknown>) => unknown;
+  /** Read-only value worked out from the rest of the form (e.g. a shift's hours from its times); never submitted. A name from COMPUTED_FIELDS, as configs must hold no functions. */
+  compute?: ComputedField;
   /** Only show (and submit) this field while another field has one of these values. */
   showWhen?: { field: string; values: string[] };
 
@@ -123,6 +125,10 @@ export interface ColumnConfig {
   reference?: { resource: string; labelField: string };
 }
 
+/**
+ * Describes a master's screens. Plain data only: server pages pass it to
+ * client components, so a function anywhere in it breaks the screen.
+ */
 export interface ResourceUi {
   key: string;
   title: string;
@@ -135,6 +141,8 @@ export interface ResourceUi {
   titleField?: string;
   /** New records start from these workspace settings: section + form field → setting key. */
   settingsDefaults?: { section: string; map: Record<string, string> };
+  /** The form fills the salary heads live from the chosen salary structure and the amount (src/lib/hr/salaryForm.ts). */
+  salarySplit?: boolean;
   /** Permission keys when they are not `<key>.create/edit/delete` (must match the server definition). */
   permissions?: { create: string; edit: string; delete: string };
   /** Key into PAYROLL_HELP (src/lib/hr/payrollHelp.ts): a "How this works" panel on the list and form. */

@@ -98,8 +98,8 @@ export const PAYROLL_HELP: Record<string, HelpTopic> = {
     steps: [
       "Add one line per head: Basic, HRA, Conveyance, Special allowance, Other allowance.",
       "Each line is a % of gross, a % of basic, a fixed amount, or the Balance. Exactly one line must be the Balance (usually Special allowance): it takes whatever is left, so the heads always add up to the gross.",
-      "On the employee form, choose the structure and type the salary amount. Saving works out basic, HRA and the rest. Typing over a head by hand is replaced while a structure is chosen; clear the structure to type heads freely.",
-      "Changing a structure does not re-split existing employees. Open and save an employee to re-split them with the new lines.",
+      "On the employee form, choose the structure and type the salary amount. Basic, HRA and the rest fill in as you type and can't be typed over.",
+      "Changing a structure does not re-split existing employees. Open an employee, press “Split again” under the salary amount and save to use the new lines.",
     ],
     example: {
       title: "Standard Staff (demo) on a ₹30,000 monthly gross",
@@ -117,8 +117,8 @@ export const PAYROLL_HELP: Record<string, HelpTopic> = {
     title: "Employees and salary",
     purpose: "Every person on your monthly payroll. Workers paid by the day through a contractor belong in Contract Labour instead.",
     steps: [
-      "Fill in personal, job and bank details.",
-      "Under Salary, choose a Salary structure and type the Salary amount (monthly or annual, as Payroll Settings says). Save: the heads fill in.",
+      "Fill in personal, job and bank details. Mobile number, department, designation, grade and salary structure are required.",
+      "Under Salary, choose a Salary structure and type the Salary amount (monthly or annual, as Payroll Settings says): the heads fill in as you type.",
       "Tick PF / ESI / PT as they apply. New employees start with the defaults from Payroll Settings.",
     ],
   },

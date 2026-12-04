@@ -112,7 +112,6 @@ export const hrPayrollSettingsSchema = z.object({
   restrictIfLeavesPending: flag(false),
   showBankNameOnPayslip: flag(true),
   reportingManagerMandatory: flag(false),
-  departmentMandatory: flag(false),
   defaultPfApplicable: flag(true),
   defaultEsiApplicable: flag(false),
   defaultPtApplicable: flag(true),
@@ -324,7 +323,7 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSection> = {
       {
         title: "Employee configurations",
         description: "What the employee form insists on, and the deductions a new employee starts with.",
-        fields: ["reportingManagerMandatory", "departmentMandatory", "defaultPfApplicable", "defaultEsiApplicable", "defaultPtApplicable"],
+        fields: ["reportingManagerMandatory", "defaultPfApplicable", "defaultEsiApplicable", "defaultPtApplicable"],
       },
     ],
     fields: [
@@ -342,7 +341,6 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSection> = {
       { name: "restrictIfLeavesPending", label: "Restrict salary if leaves are pending for approval", type: "checkbox", fullWidth: true, hint: "A month can't be approved while its leave requests wait for a decision" },
       { name: "showBankNameOnPayslip", label: "Display bank name in payslip", type: "checkbox", fullWidth: true },
       { name: "reportingManagerMandatory", label: "Reporting manager mandatory", type: "checkbox", fullWidth: true },
-      { name: "departmentMandatory", label: "Department mandatory", type: "checkbox", fullWidth: true },
       { name: "defaultPfApplicable", label: "New employees: deduct PF", type: "checkbox", fullWidth: true },
       { name: "defaultEsiApplicable", label: "New employees: deduct ESI", type: "checkbox", fullWidth: true },
       { name: "defaultPtApplicable", label: "New employees: deduct professional tax", type: "checkbox", fullWidth: true },

@@ -7,6 +7,7 @@ import { SalaryStructure, PtSlab } from "@/models/hr";
 import type { AuthContext } from "@/lib/auth/context";
 import type { StatutoryRules } from "./payrollMath";
 import { splitSalary, monthlyGrossFrom, structureProblems, type StructureLine } from "./salaryStructureMath";
+import { SALARY_HEADS, sameHeads } from "./salaryForm";
 import type { AnyDoc } from "./common";
 
 /*
@@ -44,7 +45,9 @@ export async function statutoryRules(businessId: Types.ObjectId): Promise<Statut
  * Employee form, before saving: when a salary structure and an amount are
  * set (in this edit or already on the record), works basic, HRA, conveyance,
  * special and other allowance out from them, replacing whatever was typed in
- * those heads. Also enforces Payroll Settings' mandatory fields. Mutates
+ * those heads. An edit that changes none of them keeps the stored heads: a
+ * revision on the History tab changes the heads but not the amount, and must
+ * not be undone by editing, say, a phone number. Also enforces Payroll Settings' mandatory fields. Mutates
  * `input` (the validated form values, money as strings).
  */
 export async function prepareEmployeeSalary(ctx: AuthContext, input: Record<string, unknown>, before?: AnyDoc): Promise<void> {
@@ -53,9 +56,6 @@ export async function prepareEmployeeSalary(ctx: AuthContext, input: Record<stri
   const value = (k: string) => (has(k) ? input[k] : before?.[k]);
 
   const missing = (k: string) => !value(k) || String(value(k)) === "";
-  if (settings.departmentMandatory && missing("departmentId")) {
-    throw AppError.badRequest("Department is mandatory (Payroll Settings)", "VALIDATION_ERROR", [{ path: ["departmentId"], message: "Choose a department" }]);
-  }
   if (settings.reportingManagerMandatory && missing("reportingManagerId")) {
     throw AppError.badRequest("Reporting manager is mandatory (Payroll Settings)", "VALIDATION_ERROR", [{ path: ["reportingManagerId"], message: "Choose who this employee reports to" }]);
   }
@@ -65,6 +65,11 @@ export async function prepareEmployeeSalary(ctx: AuthContext, input: Record<stri
   const structureId = value("salaryStructureId") ? String(value("salaryStructureId")) : "";
   const amount = new Decimal(value("salaryAmount") ? String(value("salaryAmount")) : "0");
   if (!structureId) return;
+  if (before && String(before.salaryStructureId ?? "") === structureId && amount.equals(String(before.salaryAmount ?? 0))) {
+    const sent = Object.fromEntries(SALARY_HEADS.map((f) => [f, String(value(f) ?? "0")]));
+    const stored = Object.fromEntries(SALARY_HEADS.map((f) => [f, String(before[f] ?? "0")]));
+    if (sameHeads(sent, stored)) return;
+  }
   if (!Types.ObjectId.isValid(structureId)) throw AppError.badRequest("Choose a salary structure", "VALIDATION_ERROR", [{ path: ["salaryStructureId"], message: "Choose a salary structure" }]);
   if (amount.lte(0)) {
     throw AppError.badRequest("Enter the salary amount for the structure to split", "VALIDATION_ERROR", [{ path: ["salaryAmount"], message: "Enter the salary amount" }]);

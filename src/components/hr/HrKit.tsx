@@ -82,10 +82,10 @@ export const ATT_LEGEND: [string, string][] = [
   ["-", "Not marked (paid)"],
 ];
 
-export function AttLegend() {
+export function AttLegend({ items = ATT_LEGEND }: { items?: [string, string][] }) {
   return (
     <div className="hrLegend">
-      {ATT_LEGEND.map(([c, l]) => (
+      {items.map(([c, l]) => (
         <span key={c}>
           <AttCode code={c} /> {l}
         </span>

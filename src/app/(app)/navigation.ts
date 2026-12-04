@@ -38,6 +38,8 @@ export interface NavChild {
   createHref?: string;
   /** Extra words the command palette and menu filter should match on. */
   keywords?: string;
+  /** Shows a "New" badge beside the label in the sidebar; remove it once the screen is no longer new. */
+  isNew?: boolean;
 }
 
 export interface NavGroup {
@@ -171,6 +173,8 @@ export const NAV_SECTIONS: NavSection[] = [
           { href: "/hr-contractors", label: "Contractors", enabled: true, createHref: "/hr-contractors/new", keywords: "contractor thekedar labour agency sub contractor licence bulk import" },
           { href: "/hr-contract-workers", label: "Workers", enabled: true, createHref: "/hr-contract-workers/new", keywords: "contract worker labour mazdoor bulk upload import excel" },
           { href: "/hr/contract-labour/attendance", label: "Labour Attendance", enabled: true, keywords: "contract worker attendance daily muster present absent in out overtime" },
+          { href: "/hr/contract-labour/attendance/monthly", label: "Monthly Attendance", enabled: true, keywords: "contract worker contractor monthly attendance whole month worker wise bulk mark" },
+          { href: "/hr/contract-labour/attendance/register", label: "Attendance Register", enabled: true, keywords: "contract worker contractor attendance register monthly muster roll sheet" },
           { href: "/hr/contract-labour/tree", label: "Contractor Tree", enabled: true, keywords: "contractor tree hierarchy sub contractor workers under" },
           { href: "/hr/contract-labour/overtime", label: "Overtime Calculation", enabled: true, keywords: "overtime ot calculation hours rate wages contractor bill monthly labour payroll" },
           { href: "/hr/contract-labour/incentive", label: "Labour Incentive", enabled: true, keywords: "labour contractor incentive 30 days extra day wage bonus payroll month add" },
@@ -205,7 +209,7 @@ export const NAV_SECTIONS: NavSection[] = [
         keywords: "incentive matrix reports yearly attendance financial year week off holiday working",
         icon: IconTrendUp,
         children: [
-          { href: "/hr/payroll/incentive", label: "Incentive Calculation", enabled: true, keywords: "attendance incentive matrix calculate slab reward add to payroll january" },
+          { href: "/hr/payroll/incentive", label: "Incentive Calculation", enabled: true, isNew: true, keywords: "attendance incentive matrix calculate slab reward add to payroll january" },
           ...HR_REPORTS.filter((r) => INCENTIVE_REPORT_KEYS.has(r.key)).map((r) => ({ href: `/hr/reports/${r.key}`, label: r.label, enabled: true, keywords: r.keywords })),
         ],
       },
@@ -743,6 +747,8 @@ const ROUTE_PERMISSIONS: Record<string, string> = {
   "/hr-contractors": "hr-contractors.view",
   "/hr-contract-workers": "hr-contract-workers.view",
   "/hr/contract-labour/attendance": "hr-contract-attendance.view",
+  "/hr/contract-labour/attendance/monthly": "hr-contract-attendance-monthly.view",
+  "/hr/contract-labour/attendance/register": "hr-contract-attendance-register.view",
   "/hr/contract-labour/tree": "hr-contractor-tree.view",
   "/hr/contract-labour/overtime": "hr-labour-overtime.view",
   "/hr/contract-labour/incentive": "hr-labour-incentive.view",

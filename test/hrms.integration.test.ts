@@ -1215,6 +1215,83 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     expect((await overtimeReport(ctx, 2027, 3, String(main!._id))).totals.overtimeAmount).toBe("266.66");
   });
 
+  it("marks a contract worker's whole month and shows it on the register, agreeing with the wages", async () => {
+    const { labourMonthSheet, labourMonthQuery, saveLabourMonth, saveLabourMonthSchema, labourRegister } = await import("@/lib/hr/labourMonth");
+    const { overtimeReport } = await import("@/lib/hr/contractLabour");
+    const { Contractor, ContractWorker, ContractAttendance } = await import("@/models/contractLabour");
+    const find = async (m: typeof Contractor, name: string) => (await m.findOne({ businessId, name }).lean<{ _id: Types.ObjectId }>())!._id;
+    const main = String(await find(Contractor, "Ramesh Patel"));
+    const sub = String(await find(Contractor, "Kiran Builders"));
+    const suresh = String(await find(ContractWorker, "Suresh Kumar"));
+    const ravi = String(await find(ContractWorker, "Ravi Das"));
+
+    // June 2025: 30 days, Sundays on 1, 8, 15, 22 and 29.
+    const month = { year: 2025, month: 6 };
+    const open = (workerId: string, contractorId?: string) => labourMonthSheet(ctx, labourMonthQuery.parse({ ...month, workerId, contractorId }));
+    const blank = await open(suresh);
+    expect(blank.worker).toMatchObject({ name: "Suresh Kumar", active: true });
+    expect(blank.worker!.contractors.map((c) => c.id).sort()).toEqual([main, sub].sort());
+    expect(blank.days).toHaveLength(30);
+    expect(blank.days[0]).toMatchObject({ dayKind: "WEEKLY_OFF", suggested: "WEEKLY_OFF", record: null });
+    expect(blank.summary).toMatchObject({ weeklyOffs: 5, unmarked: 25, payableDays: 0 });
+    // A contractor narrows the worker list and is the one new days are booked to.
+    expect((await open(suresh, sub)).days[1].contractorId).toBe(sub);
+    expect((await open("", main)).workers.map((w) => w.name)).not.toContain("Ravi Das");
+
+    const row = (date: string, contractorId: string, status: string, checkIn = "", checkOut = "") => ({ date, contractorId, status, checkIn, checkOut });
+    const save = (workerId: string, rows: ReturnType<typeof row>[]) => saveLabourMonth(ctx, saveLabourMonthSchema.parse({ workerId, ...month, rows }));
+    expect(
+      await save(suresh, [
+        row("2025-06-02", main, "PRESENT", "09:30", "20:30"), // 2h over the 9-hour shift
+        row("2025-06-03", main, "HALF_DAY", "09:30", "13:30"),
+        row("2025-06-04", sub, "PRESENT", "09:30", "18:50"), // 20 min: under Kiran's 30-minute minimum
+        row("2025-06-05", main, "ABSENT", "09:30", "18:30"), // times are dropped
+      ])
+    ).toEqual({ saved: 4 });
+    expect((await open(suresh)).summary).toMatchObject({ present: 2, halfDays: 1, absent: 1, unmarked: 21, payableDays: 2.5, overtimeMinutes: 120 });
+    expect(await ContractAttendance.findOne({ businessId, workerId: suresh, date: new Date("2025-06-05T00:00:00Z") }).lean()).toMatchObject({ checkIn: "", workedMinutes: 0 });
+
+    // Refused: outside the month, a day twice, someone else's contractor, before joining, another business.
+    await expect(save(suresh, [row("2025-07-01", main, "PRESENT")])).rejects.toMatchObject({ code: "OUTSIDE_MONTH" });
+    await expect(save(suresh, [row("2025-06-06", main, "PRESENT"), row("2025-06-06", sub, "PRESENT")])).rejects.toMatchObject({ code: "DUPLICATE_DAY" });
+    await expect(save(ravi, [row("2025-06-06", main, "PRESENT")])).rejects.toMatchObject({ code: "WORKER_NOT_UNDER_CONTRACTOR" });
+    await ContractWorker.updateOne({ _id: ravi }, { $set: { dateOfJoining: new Date("2025-06-10T00:00:00Z") } });
+    await expect(save(ravi, [row("2025-06-09", sub, "PRESENT")])).rejects.toMatchObject({ code: "WORKER_NOT_ACTIVE" });
+    await expect(saveLabourMonth({ ...ctx, businessId: new Types.ObjectId() }, saveLabourMonthSchema.parse({ workerId: suresh, ...month, rows: [row("2025-06-06", main, "PRESENT")] }))).rejects.toMatchObject({ statusCode: 404 });
+
+    // Suresh stops working for Kiran: the day booked there can still be corrected, but no new one added.
+    await ContractWorker.updateOne({ _id: suresh }, { $set: { contractorIds: [new Types.ObjectId(main)] } });
+    await save(suresh, [row("2025-06-04", sub, "PRESENT", "09:30", "19:30")]);
+    await expect(save(suresh, [row("2025-06-06", sub, "PRESENT")])).rejects.toMatchObject({ code: "WORKER_NOT_UNDER_CONTRACTOR" });
+
+    // The register's payable days and overtime are the wages report's, in all and per contractor.
+    const line = (reg: Awaited<ReturnType<typeof labourRegister>>, id: string) => reg.rows.find((r) => r.workerId === id)!;
+    const reg = await labourRegister(ctx, 2025, 6);
+    expect(line(reg, suresh).codes.slice(0, 6)).toEqual(["WO", "P", "HD", "P", "A", "-"]);
+    expect(line(reg, suresh)).toMatchObject({ overtimeHours: "3.00", summary: { payableDays: 2.5 } });
+    expect(line(reg, ravi).codes.slice(7, 10)).toEqual(["", "", "-"]); // joined on the 10th
+    const underSub = await labourRegister(ctx, 2025, 6, sub);
+    expect(line(underSub, suresh).codes.slice(0, 5)).toEqual(["WO", "OC", "OC", "P", "OC"]);
+    for (const [r, wages] of [
+      [reg, await overtimeReport(ctx, 2025, 6)],
+      [underSub, await overtimeReport(ctx, 2025, 6, sub)],
+    ] as const) {
+      expect(r.totals.payableDays).toBe(wages.rows.reduce((t, w) => t + Number(w.payableDays), 0));
+      expect(r.totals.overtimeHours).toBe(wages.totals.overtimeHours);
+    }
+
+    // Deactivated: still on the register and viewable for the days worked, no longer markable.
+    await ContractWorker.updateOne({ _id: suresh }, { $set: { status: "INACTIVE" } });
+    expect(line(await labourRegister(ctx, 2025, 6), suresh).summary).toMatchObject({ payableDays: 2.5, unmarked: 0 });
+    expect((await open(suresh)).worker).toMatchObject({ active: false });
+    await expect(save(suresh, [row("2025-06-06", main, "PRESENT")])).rejects.toMatchObject({ code: "WORKER_NOT_ACTIVE" });
+    expect((await labourRegister(ctx, 2025, 7)).rows.some((r) => r.workerId === suresh)).toBe(false);
+
+    await ContractWorker.updateOne({ _id: suresh }, { $set: { status: "ACTIVE", contractorIds: [new Types.ObjectId(main), new Types.ObjectId(sub)] } });
+    await ContractWorker.updateOne({ _id: ravi }, { $set: { dateOfJoining: null } });
+    await ContractAttendance.deleteMany({ businessId, date: { $lt: new Date("2025-07-01") } });
+  });
+
   it("runs advance requests and claim settlement: approve, set off claims against an advance, pay claims directly", async () => {
     const { requestAdvance, advanceRequestSchema, decideAdvance, advanceDecisionSchema, createClaim, claimCreateSchema, decideClaim, adjustClaimsAgainstAdvance, settleClaims, claimSettlementSchema, listLoans, loanListSchema } = await import("@/lib/hr/money");
     const { EmployeeLoan, ExpenseClaim } = await import("@/models/hr");

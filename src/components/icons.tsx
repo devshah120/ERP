@@ -148,6 +148,14 @@ export function IconHelp(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function IconSparkle(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon fill="currentColor" stroke="none" {...props}>
+      <path d="M12 2c1 6 4 9 10 10-6 1-9 4-10 10-1-6-4-9-10-10 6-1 9-4 10-10z" />
+    </Icon>
+  );
+}
+
 export function IconPlus(props: SVGProps<SVGSVGElement>) {
   return (
     <Icon {...props}>

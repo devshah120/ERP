@@ -249,6 +249,30 @@ describe("Held actions and enterprise approvers (real replica set)", () => {
     expect(counts).toMatchObject({ mine: 1 }); // the medical claim
   });
 
+  it("holds a contract worker's month under the Labour Attendance scheme until it has one of its own", async () => {
+    const { saveLabourMonth, saveLabourMonthSchema } = await import("@/lib/hr/labourMonth");
+    const { Contractor, ContractWorker, ContractAttendance } = await import("@/models/contractLabour");
+    const con = await Contractor.create({ businessId, contractorCode: "CON-H", name: "Held Contractor" });
+    const worker = await ContractWorker.create({ businessId, workerCode: "WRK-H", name: "Held Worker", contractorIds: [con._id] });
+    const send = (month: number) =>
+      saveLabourMonth(ctx.hr, saveLabourMonthSchema.parse({ workerId: String(worker._id), year: 2025, month, rows: [{ date: `2025-0${month}-03`, contractorId: String(con._id), status: "PRESENT", checkIn: "09:30", checkOut: "19:30" }] })) as Promise<Ctx>;
+    const count = () => ContractAttendance.countDocuments({ businessId, workerId: worker._id });
+
+    await scheme("hr-labour-attendance", [{ approverType: "SPECIFIC_USER", userId: String(user.a) }]);
+    const first = await send(6);
+    expect((await request(first.approvalId)).document).toBe("hr-labour-attendance");
+    expect(await count()).toBe(0);
+    await expect(send(6)).rejects.toMatchObject({ code: "APPROVAL_ALREADY_PENDING" });
+    await decide(ctx.a, first.approvalId, "approve");
+    expect(await ContractAttendance.findOne({ businessId, workerId: worker._id }).lean()).toMatchObject({ status: "PRESENT", overtimeMinutes: 60 });
+
+    await scheme("hr-labour-attendance-monthly", [{ approverType: "SPECIFIC_USER", userId: String(user.c1) }]);
+    const second = await send(7);
+    expect((await request(second.approvalId)).document).toBe("hr-labour-attendance-monthly");
+    await decide(ctx.c1, second.approvalId, "approve");
+    expect(await count()).toBe(2);
+  });
+
   it("a stage nobody can act on goes to the owner instead of being skipped", async () => {
     const { setAllocation, allocationSchema } = await import("@/lib/hr/leave");
     await scheme("hr-leave-balance", [{ approverType: "DEPARTMENT_HEAD" }]);

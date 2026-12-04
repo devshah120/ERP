@@ -16,6 +16,7 @@ import { createDayArrear, createDaArrears, dayArrearSchema, daArrearSchema } fro
 import { settleClaims, claimSettlementSchema, createLoan, loanCreateSchema, recordRepayment, repaymentSchema, adjustClaimsAgainstAdvance, adjustClaimsSchema } from "@/lib/hr/money";
 import { allocateAsset, allocateSchema, returnAsset, returnSchema } from "@/lib/hr/assets";
 import { saveLabourSheet, saveLabourSheetSchema } from "@/lib/hr/contractLabour";
+import { saveLabourMonth, saveLabourMonthSchema } from "@/lib/hr/labourMonth";
 import { postLabourIncentive, labourIncentivePostSchema } from "@/lib/hr/labourIncentive";
 import { saveSettingsSection } from "./settingsApprovals";
 import { SETTINGS_SECTIONS } from "@/lib/settings/definitions";
@@ -98,6 +99,12 @@ async function runPayrollSetup(ctx: AuthContext, p: AnyDoc): Promise<string> {
   if (p?.resource) return runResource(ctx, p);
   await saveSettingsSection(withPermissions(ctx, [SETTINGS_SECTIONS[String(p.section)]?.editPermission]), String(p.section), p.input, APPROVED);
   return "Settings saved";
+}
+
+/** A contract worker's month, held under its own scheme or the daily Labour Attendance one. */
+async function runLabourMonth(ctx: AuthContext, p: AnyDoc): Promise<string> {
+  const r = done(await saveLabourMonth(ctx, saveLabourMonthSchema.parse(p), APPROVED));
+  return `${"saved" in r ? r.saved : 0} day(s) saved`;
 }
 
 export const ACTION_EXECUTORS: Record<string, ActionRunner> = {
@@ -204,7 +211,9 @@ export const ACTION_EXECUTORS: Record<string, ActionRunner> = {
     done(await returnAsset(ctx, String(p.id), returnSchema.parse(p.input), APPROVED));
     return "Asset return recorded";
   },
+  "hr-labour-attendance-monthly": runLabourMonth,
   "hr-labour-attendance": async (ctx, p) => {
+    if (p?.workerId) return runLabourMonth(ctx, p);
     const r = done(await saveLabourSheet(ctx, saveLabourSheetSchema.parse(p), APPROVED));
     return `${"saved" in r ? r.saved : 0} worker(s) saved`;
   },

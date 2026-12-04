@@ -299,6 +299,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-contractor-tree", "Contractor tree", VIEW),
       m("hr-contract-workers", "Contract workers"),
       m("hr-contract-attendance", "Labour attendance", ["view", "edit"]),
+      m("hr-contract-attendance-monthly", "Monthly labour attendance", ["view", "edit"]),
+      m("hr-contract-attendance-register", "Labour attendance register", VIEW),
       m("hr-labour-overtime", "Overtime calculation", VIEW),
       m("hr-labour-incentive", "Labour incentive", ["view", "process"], ["hr-labour-incentive-matrices.view", "hr-contractors.view"]),
       m("hr-labour-incentive-matrices", "Labour incentive matrix"),
@@ -390,7 +392,7 @@ export function isSelfServiceKey(key: string): boolean {
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 3;
+export const PERMISSIONS_VERSION = 4;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
 export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
@@ -527,6 +529,15 @@ function legacyGrantsV3(): Record<string, string[]> {
   return g;
 }
 
+/** Version 4: Monthly Labour Attendance and Labour Attendance Register, for whoever sees or marks the daily sheet. */
+function legacyGrantsV4(): Record<string, string[]> {
+  return {
+    "hr-contract-attendance-monthly.view": ["hr-contract-attendance.view"],
+    "hr-contract-attendance-monthly.edit": ["hr-contract-attendance.edit"],
+    "hr-contract-attendance-register.view": ["hr-contract-attendance.view"],
+  };
+}
+
 /**
  * Grants per catalog version. A role is given only the grants of versions
  * newer than its own, so a right revoked after an earlier upgrade is never
@@ -536,6 +547,7 @@ export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<s
   1: legacyGrantsV1(),
   2: legacyGrantsV2(),
   3: legacyGrantsV3(),
+  4: legacyGrantsV4(),
 };
 
 /** Every legacy grant of every version (new key → old keys). */

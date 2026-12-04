@@ -125,6 +125,14 @@ describe("permission catalog", () => {
     expect(upgradePermissionList(["approvals.view"], 2)).toContain("approval-groups.view");
   });
 
+  it("opens the monthly labour screens to roles that had the daily one", () => {
+    const viewer = upgradePermissionList(["hr-contract-attendance.view"], 3);
+    expect(viewer).toEqual(expect.arrayContaining(["hr-contract-attendance-monthly.view", "hr-contract-attendance-register.view"]));
+    expect(viewer).not.toContain("hr-contract-attendance-monthly.edit");
+    expect(upgradePermissionList(["hr-contract-attendance.view", "hr-contract-attendance.edit"], 3)).toContain("hr-contract-attendance-monthly.edit");
+    expect(upgradePermissionList(["hr-attendance.view"], 3)).toEqual(["hr-attendance.view"]);
+  });
+
   it("splits Employees into Directory, Organization Tree and Records, keeping what each role could open", () => {
     // A version-1 role that could view and edit employees keeps every screen it had.
     const viewer = upgradePermissionList(["hr-employees.view"], 1);

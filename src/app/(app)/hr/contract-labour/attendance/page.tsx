@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/Toast";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
 import { fmtDate, todayKey, minutesLabel, useMasterOptions } from "@/components/hr/HrKit";
+import { LABOUR_STATUSES, liveTimes } from "@/components/hr/labourDay";
 import { IconChevronLeft, IconChevronRight, IconCheck, IconSave } from "@/components/icons";
 import Select from "@/components/ui/Select";
 
@@ -45,33 +46,10 @@ interface Draft {
   notes: string;
 }
 
-const STATUSES = [
-  { value: "PRESENT", label: "Present" },
-  { value: "ABSENT", label: "Absent" },
-  { value: "HALF_DAY", label: "Half day" },
-  { value: "WEEKLY_OFF", label: "Weekly off" },
-  { value: "HOLIDAY", label: "Holiday" },
-];
-
 function shiftDay(date: string, n: number) {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
-}
-
-function minutesOf(t: string): number | null {
-  const m = /^(\d{2}):(\d{2})$/.exec(t);
-  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
-}
-
-/** Worked and overtime minutes for typed times, as the server works them out: time beyond the shift's length. */
-function liveTimes(checkIn: string, checkOut: string, shiftMinutes: number, minOvertime: number): { worked: number; overtime: number } {
-  const a = minutesOf(checkIn);
-  const b = minutesOf(checkOut);
-  if (a === null || b === null) return { worked: 0, overtime: 0 };
-  const worked = b >= a ? b - a : b + 24 * 60 - a;
-  const over = Math.max(0, worked - shiftMinutes);
-  return { worked, overtime: over > 0 && over >= minOvertime ? over : 0 };
 }
 
 export default function LabourAttendancePage() {
@@ -181,6 +159,16 @@ export default function LabourAttendancePage() {
         }
         actions={
           <>
+            {hasPermission("hr-contract-attendance-monthly.view") && (
+              <Link href="/hr/contract-labour/attendance/monthly" className="button buttonSecondary">
+                Monthly attendance
+              </Link>
+            )}
+            {hasPermission("hr-contract-attendance-register.view") && (
+              <Link href="/hr/contract-labour/attendance/register" className="button buttonSecondary">
+                Register
+              </Link>
+            )}
             <Link href="/hr/contract-labour/overtime" className="button buttonSecondary">
               Overtime calculation
             </Link>
@@ -295,7 +283,7 @@ export default function LabourAttendancePage() {
                   </td>
                   <td>
                     <Select className="select attStatusSelect" value={d.status} disabled={locked} onChange={(e) => setDraft(r.workerId, { status: e.target.value })} aria-label={`Status for ${r.name}`}>
-                      {STATUSES.map((s) => (
+                      {LABOUR_STATUSES.map((s) => (
                         <option key={s.value} value={s.value}>
                           {s.label}
                         </option>

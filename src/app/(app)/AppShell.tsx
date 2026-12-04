@@ -36,6 +36,7 @@ import {
   IconClose,
   IconStore,
   IconSettings,
+  IconSparkle,
 } from "@/components/icons";
 
 const COLLAPSE_KEY = "erp.sidebar.collapsed";
@@ -58,6 +59,16 @@ function hit(text: string | undefined, q: string) {
 }
 
 type Flyout = { key: string; top: number; kind: "tip" | "menu" } | null;
+
+/** Marks a new screen in the sidebar (NavChild.isNew). */
+function NewBadge() {
+  return (
+    <span className="sbNewBadge">
+      <IconSparkle aria-hidden />
+      New
+    </span>
+  );
+}
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const { me, loading, hasPermission, hasProduct, canReach, homePath } = useAuth();
@@ -370,6 +381,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                               tabIndex={isOpen ? undefined : -1}
                             >
                               <span className="sbChildText">{child.label}</span>
+                              {child.isNew && <NewBadge />}
                             </Link>
                           ))}
                         </div>
@@ -417,6 +429,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             return (
               <Link key={child.href} href={child.href} className={`sbChild ${activeHref === child.href ? "sbChildActive" : ""}`}>
                 {child.label}
+                {child.isNew && <NewBadge />}
               </Link>
             );
           })}

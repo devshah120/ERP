@@ -11,6 +11,7 @@ import { incentiveDaysFor, eligibleDays, incentivePeriod, dayRate } from "@/lib/
 import { dayOvertimeMinutes, shiftLengthMinutes, overtimeHourlyRate, overtimeAmount, hoursOf } from "@/lib/hr/contractLabour";
 import { ecrAmounts, ecrName, ecrText, epsAge, pensionableWages, statutoryPfCeiling } from "@/lib/hr/ecr";
 import { labourDaysCounted, labourIncentivePeriod, labourPayout } from "@/lib/hr/labourIncentive";
+import { summarizeLabourMonth } from "@/lib/hr/labourMonth";
 import { ageOn, statutoryLeave } from "@/lib/hr/statutoryForms";
 
 describe("product gating", () => {
@@ -546,6 +547,30 @@ describe("labour incentive rules", () => {
     expect([dayKey(fy.start), dayKey(fy.end)]).toEqual(["2026-04-01", "2027-03-31"]);
     expect(labourPayout(3, fy.end)).toEqual({ year: 2027, month: 3 });
     expect(labourPayout(13, fy.end)).toEqual({ year: 2027, month: 4 });
+  });
+});
+
+describe("labour month", () => {
+  it("counts only recorded days as payable, and another contractor's days apart", () => {
+    const day = (over: Partial<Parameters<typeof summarizeLabourMonth>[0][number]> = {}) => ({ kind: "WORKING" as const, onRolls: true, future: false, ...over });
+    const rec = (status: string, contractorId = "A", overtimeMinutes = 0) => ({ record: { status, contractorId, overtimeMinutes } });
+    const days = [
+      day(rec("PRESENT", "A", 60)),
+      day(rec("HALF_DAY")),
+      day(rec("ABSENT")),
+      day(), // working day nobody marked
+      day({ future: true }),
+      day({ kind: "WEEKLY_OFF" }),
+      day({ kind: "HOLIDAY", ...rec("PRESENT", "B", 30) }), // worked the holiday for B
+      day({ onRolls: false }), // left
+      day({ onRolls: false, ...rec("PRESENT", "B") }), // left since, but this day is still paid
+    ];
+    const all = summarizeLabourMonth(days);
+    expect(all.codes).toEqual(["P", "HD", "A", "-", "", "WO", "P", "", "P"]);
+    expect(all.summary).toEqual({ present: 3, halfDays: 1, absent: 1, weeklyOffs: 1, holidays: 0, unmarked: 1, otherContractor: 0, payableDays: 3.5, overtimeMinutes: 90 });
+    const a = summarizeLabourMonth(days, "A");
+    expect(a.codes).toEqual(["P", "HD", "A", "-", "", "WO", "OC", "", "OC"]);
+    expect(a.summary).toMatchObject({ present: 1, payableDays: 1.5, otherContractor: 2, overtimeMinutes: 60 });
   });
 });
 

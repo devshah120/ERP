@@ -234,7 +234,7 @@ export const WORKFORCE_GUIDE: { who: string; module: string; href: string; pay: 
     setup: [
       "Create the contractor (for your own casual workers, one in-house contractor such as “Direct Labour”)",
       "Workers: day wage and contractor(s)",
-      "Labour Attendance each day",
+      "Labour Attendance each day, or Contract Labour → Monthly Attendance for a worker's whole month (only marked days are paid)",
       "Overtime Calculation for the month's wages and OT",
     ],
   },

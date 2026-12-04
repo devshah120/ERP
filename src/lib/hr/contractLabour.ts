@@ -215,7 +215,7 @@ async function workersOn(ctx: AuthContext, date: Date, contractorId?: string) {
 }
 
 /** The day rules for a worker: their shift, else their contractor's, else the default shift. */
-function workerShift(cal: HrCalendar, worker: AnyDoc, contractor: AnyDoc | undefined): ShiftRule {
+export function workerShift(cal: HrCalendar, worker: AnyDoc, contractor: AnyDoc | undefined): ShiftRule {
   return shiftFor(cal, worker.shiftId ?? contractor?.shiftId ?? null);
 }
 
@@ -284,19 +284,61 @@ export async function labourSheet(ctx: AuthContext, dateStr: string, contractorI
 const hhmm = z.string().trim().regex(/^(([01]\d|2[0-3]):[0-5]\d)?$/, "Use HH:mm").optional().default("");
 const WORKING = new Set(["PRESENT", "HALF_DAY"]);
 
+/** What can be recorded for a worker's day, on the daily and the monthly sheet. */
+export const labourDayFields = {
+  contractorId: objectId,
+  status: z.enum(CONTRACT_ATTENDANCE_STATUSES),
+  checkIn: hhmm,
+  checkOut: hhmm,
+  notes: z.string().trim().max(300).optional().default(""),
+};
+
+/**
+ * The write for one worker's day (a bulkWrite op) and its overtime: times and
+ * overtime are worked out from the shift for working statuses and cleared
+ * otherwise.
+ */
+export function labourDayOp(
+  ctx: AuthContext,
+  cal: HrCalendar,
+  worker: AnyDoc,
+  contractor: AnyDoc,
+  date: Date,
+  row: { status: string; checkIn: string; checkOut: string; notes: string }
+) {
+  const working = WORKING.has(row.status);
+  const t = working
+    ? dayOvertimeMinutes(workerShift(cal, worker, contractor), row.checkIn, row.checkOut, Number(contractor.minOvertimeMinutes ?? 0))
+    : { workedMinutes: 0, overtimeMinutes: 0 };
+  return {
+    overtimeMinutes: t.overtimeMinutes,
+    op: {
+      updateOne: {
+        filter: { businessId: ctx.businessId, workerId: worker._id, date },
+        update: {
+          $set: {
+            contractorId: contractor._id,
+            status: row.status,
+            checkIn: working ? row.checkIn : "",
+            checkOut: working ? row.checkOut : "",
+            workedMinutes: t.workedMinutes,
+            overtimeMinutes: t.overtimeMinutes,
+            overtimeManual: false,
+            notes: row.notes,
+            updatedBy: ctx.userId,
+          },
+          $setOnInsert: { createdBy: ctx.userId },
+        },
+        upsert: true,
+      },
+    },
+  };
+}
+
 export const saveLabourSheetSchema = z.object({
   date: z.string().trim().min(1, "Choose a date"),
   rows: z
-    .array(
-      z.object({
-        workerId: objectId,
-        contractorId: objectId,
-        status: z.enum(CONTRACT_ATTENDANCE_STATUSES),
-        checkIn: hhmm,
-        checkOut: hhmm,
-        notes: z.string().trim().max(300).optional().default(""),
-      })
-    )
+    .array(z.object({ workerId: objectId, ...labourDayFields }))
     .min(1, "Nothing to save")
     .max(2000),
 });
@@ -316,32 +358,9 @@ export async function saveLabourSheet(ctx: AuthContext, input: z.infer<typeof sa
     if (!contractor || !(worker.contractorIds as Types.ObjectId[]).some((id) => String(id) === row.contractorId)) {
       throw AppError.badRequest(`${worker.name} does not work under the chosen contractor`, "WORKER_NOT_UNDER_CONTRACTOR");
     }
-    const working = WORKING.has(row.status);
-    const shift = workerShift(cal, worker, contractor);
-    const t = working
-      ? dayOvertimeMinutes(shift, row.checkIn, row.checkOut, Number(contractor.minOvertimeMinutes ?? 0))
-      : { workedMinutes: 0, overtimeMinutes: 0 };
-    overtimeMinutes += t.overtimeMinutes;
-    ops.push({
-      updateOne: {
-        filter: { businessId: ctx.businessId, workerId: worker._id, date },
-        update: {
-          $set: {
-            contractorId: contractor._id,
-            status: row.status,
-            checkIn: working ? row.checkIn : "",
-            checkOut: working ? row.checkOut : "",
-            workedMinutes: t.workedMinutes,
-            overtimeMinutes: t.overtimeMinutes,
-            overtimeManual: false,
-            notes: row.notes,
-            updatedBy: ctx.userId,
-          },
-          $setOnInsert: { createdBy: ctx.userId },
-        },
-        upsert: true,
-      },
-    });
+    const day = labourDayOp(ctx, cal, worker, contractor, date, row);
+    overtimeMinutes += day.overtimeMinutes;
+    ops.push(day.op);
   }
   if (!opts.approved && ops.length > 0) {
     const byContractor = new Map<string, number>();

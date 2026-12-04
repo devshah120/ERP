@@ -443,6 +443,7 @@ const employees = master("hr-employees", "Employee Records", "Employee", {
         { name: "otherAllowance", label: "Other allowance", type: "money", defaultValue: "0" },
         { name: "monthlyTds", label: "TDS per month", type: "money", defaultValue: "0", hint: "Income tax to deduct each month" },
         { name: "pfApplicable", label: "Deduct Provident Fund (rates in HR Settings → PF Settings)", type: "checkbox", defaultValue: true },
+        { name: "epsApplicable", label: "Pension (EPS) member", type: "checkbox", defaultValue: true, hint: "Untick if not in the pension scheme: the PF return then puts the employer's whole share in EPF", showWhen: { field: "pfApplicable", values: ["true"] } },
         { name: "esiApplicable", label: "Deduct ESI (rates and gross limit in HR Settings → ESIC Settings)", type: "checkbox" },
         { name: "ptApplicable", label: "Deduct Professional Tax", type: "checkbox", defaultValue: true },
         {
@@ -614,6 +615,9 @@ const contractWorkers = master("hr-contract-workers", "Contract Workers", "Worke
       description: "Optional. A blank wage or overtime rate uses the contractor's terms.",
       fields: [
         { name: "gender", label: "Gender", type: "select", defaultValue: "", options: [{ value: "", label: "—" }, ...opts(GENDER_LABELS)] },
+        { name: "fatherOrSpouseName", label: "Father's / husband's name", type: "text", hint: "Printed in Form 12, the register of adult workers" },
+        { name: "dateOfBirth", label: "Date of birth", type: "date" },
+        { name: "address", label: "Residential address", type: "textarea", fullWidth: true },
         { name: "aadhaarNumber", label: "Aadhaar", type: "text", placeholder: "12 digits" },
         { name: "skillCategory", label: "Skill category", type: "select", defaultValue: "", options: [{ value: "", label: "—" }, ...opts(SKILL_LABELS)] },
         { name: "dateOfJoining", label: "Date of joining", type: "date" },
@@ -891,7 +895,74 @@ const payComponents = master("hr-pay-components", "Pay Components", "Pay compone
   ],
 });
 
+const LABOUR_PERIOD_LABELS: Record<string, string> = { MONTH: "Each month", CALENDAR_YEAR: "Calendar year (Jan–Dec)", FINANCIAL_YEAR: "Financial year (Apr–Mar)" };
+
 const MONTH_OPTIONS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].map((m, i) => ({ value: String(i + 1), label: m }));
+/** 0 and 13 are PAYOUT_SAME_MONTH and PAYOUT_NEXT_MONTH (src/models/contractLabour.ts). */
+const LABOUR_PAYOUT_OPTIONS = [{ value: "0", label: "The same month" }, { value: "13", label: "The next month" }, ...MONTH_OPTIONS];
+
+const labourIncentiveMatrices = master("hr-labour-incentive-matrices", "Labour Incentive Matrix", "Labour incentive matrix", {
+  help: "hr-labour-incentive-matrices",
+  columns: [
+    { key: "code", label: "Code", filterParam: "code", sortField: "code" },
+    { key: "name", label: "Matrix", filterParam: "name", sortField: "name" },
+    { key: "period", label: "Days counted over", type: "label", labels: LABOUR_PERIOD_LABELS },
+    { key: "basis", label: "Slabs on", type: "label", labels: { DAYS: "Days worked", PERCENT: "% of days in the period" } },
+    { key: "slabs", label: "Slabs", type: "count" },
+    { key: "contractorIds", label: "Contractors", type: "reference", reference: CONTRACTOR_REF },
+    { key: "payoutMonth", label: "Paid in", type: "label", labels: Object.fromEntries(LABOUR_PAYOUT_OPTIONS.map((o) => [o.value, o.label])) },
+    statusColumn,
+  ],
+  sections: [
+    {
+      label: "Matrix",
+      fields: [
+        { name: "name", label: "Name", type: "text", required: true, placeholder: "Full month incentive" },
+        { name: "code", label: "Code", type: "text", hint: "Leave blank to number automatically" },
+        { name: "period", label: "Count days over", type: "select", defaultValue: "MONTH", options: opts(LABOUR_PERIOD_LABELS) },
+        { name: "payoutMonth", label: "Add the money to the payroll of", type: "select", defaultValue: "0", options: LABOUR_PAYOUT_OPTIONS, hint: "Can be changed each time on Labour Incentive" },
+        statusField,
+      ],
+    },
+    {
+      label: "Slabs",
+      description: "The highest slab a worker reaches decides the extra wages, e.g. 30 days worked → 1 day's wage.",
+      fields: [
+        {
+          name: "basis",
+          label: "Slabs are",
+          type: "select",
+          defaultValue: "DAYS",
+          options: [
+            { value: "DAYS", label: "Days worked" },
+            { value: "PERCENT", label: "% of the days in the period (100 = every day, February included)" },
+          ],
+        },
+        {
+          name: "slabs",
+          label: "Slabs",
+          type: "lines",
+          addLabel: "Add slab",
+          defaultValue: [{ minValue: 30, incentiveDays: 1 }],
+          columns: [
+            { name: "minValue", label: "Worked at least (days or %)", type: "number", required: true },
+            { name: "incentiveDays", label: "Incentive (days' wages)", type: "number", required: true },
+          ],
+        },
+      ],
+    },
+    {
+      label: "Who and what counts",
+      description: "Present days always count, half days as half. Days are counted separately under each contractor the worker works for.",
+      fields: [
+        { name: "countWeeklyOff", label: "Count days marked Weekly off", type: "checkbox", defaultValue: false },
+        { name: "countHoliday", label: "Count days marked Holiday", type: "checkbox", defaultValue: false },
+        { name: "contractorIds", label: "Only these contractors", type: "multiReference", reference: CONTRACTOR_REF, fullWidth: true, hint: "Tick none to include every contractor" },
+        { name: "description", label: "Notes", type: "textarea", fullWidth: true },
+      ],
+    },
+  ],
+});
 
 const incentiveMatrices = master("hr-incentive-matrices", "Incentive Matrix", "Incentive matrix", {
   columns: [
@@ -1006,6 +1077,7 @@ export const HR_RESOURCE_UI: Record<string, ResourceUi> = {
   "hr-employees": employees,
   "hr-contractors": contractors,
   "hr-contract-workers": contractWorkers,
+  "hr-labour-incentive-matrices": labourIncentiveMatrices,
   "hr-job-openings": jobOpenings,
   "hr-candidates": candidates,
   "hr-assets": assets,

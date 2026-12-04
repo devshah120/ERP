@@ -91,6 +91,10 @@ export const ContractWorker = defineMasterModel(
     contractorIds: { type: [{ type: Schema.Types.ObjectId, ref: "Contractor" }], default: [] },
 
     gender: { type: String, enum: [...GENDERS_HR, ""], default: "" },
+    /** For the statutory registers (Form 12). */
+    fatherOrSpouseName: { type: String, trim: true },
+    dateOfBirth: { type: Date, default: null },
+    address: { type: String, trim: true },
     aadhaarNumber: { type: String, trim: true },
     skillCategory: { type: String, enum: [...SKILL_CATEGORIES, ""], default: "" },
     dateOfJoining: { type: Date, default: null },
@@ -139,3 +143,78 @@ const contractAttendanceSchema = new Schema(
 contractAttendanceSchema.index({ businessId: 1, workerId: 1, date: 1 }, { unique: true });
 contractAttendanceSchema.index({ businessId: 1, date: 1, contractorId: 1 });
 export const ContractAttendance = defineModel("ContractAttendance", contractAttendanceSchema);
+
+/* ------------------------------------------------------------------ */
+/* Labour incentive                                                    */
+/* ------------------------------------------------------------------ */
+
+export const LABOUR_INCENTIVE_PERIODS = ["MONTH", "CALENDAR_YEAR", "FINANCIAL_YEAR"] as const;
+export const LABOUR_INCENTIVE_BASES = ["DAYS", "PERCENT"] as const;
+/** `payoutMonth` besides 1–12: with the wages of the period's last month, or the month after it. */
+export const PAYOUT_SAME_MONTH = 0;
+export const PAYOUT_NEXT_MONTH = 13;
+
+/**
+ * The contract workers' incentive matrix: work this many days in a month (or
+ * year) and get this many extra days' wages, e.g. 30 days → 1 day. Paid with
+ * the labour wages of the payout month.
+ */
+export const LabourIncentiveMatrix = defineMasterModel(
+  "LabourIncentiveMatrix",
+  {
+    code: { type: String, required: true, trim: true, uppercase: true },
+    name: { type: String, required: true, trim: true },
+    period: { type: String, enum: LABOUR_INCENTIVE_PERIODS, default: "MONTH" },
+    /** DAYS: slabs are days worked. PERCENT: slabs are % of the days in the period (100 = every day, February too). */
+    basis: { type: String, enum: LABOUR_INCENTIVE_BASES, default: "DAYS" },
+    slabs: {
+      type: [
+        new Schema(
+          {
+            minValue: { type: Number, required: true, min: 0 },
+            /** Extra days' wages. */
+            incentiveDays: { type: Number, required: true, min: 0 },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
+    /** Only these contractors' workers; empty = every contractor. */
+    contractorIds: { type: [{ type: Schema.Types.ObjectId, ref: "Contractor" }], default: [] },
+    /** Present days always count, half days as half. */
+    countWeeklyOff: { type: Boolean, default: false },
+    countHoliday: { type: Boolean, default: false },
+    /** PAYOUT_SAME_MONTH, PAYOUT_NEXT_MONTH, or the calendar month (1–12) that comes next. */
+    payoutMonth: { type: Number, default: PAYOUT_SAME_MONTH, min: 0, max: 13 },
+    description: { type: String, trim: true },
+  },
+  { uniqueField: "code" }
+);
+
+/** One worker's incentive under one contractor for one period, added to the wages of `payYear`/`payMonth`. */
+const labourIncentiveSchema = new Schema(
+  {
+    businessId: { type: Schema.Types.ObjectId, ref: "Business", required: true },
+    matrixId: { type: Schema.Types.ObjectId, ref: "LabourIncentiveMatrix", required: true },
+    workerId: { type: Schema.Types.ObjectId, ref: "ContractWorker", required: true },
+    contractorId: { type: Schema.Types.ObjectId, ref: "Contractor", required: true },
+    /** The days that earned it (UTC midnight). */
+    periodStart: { type: Date, required: true },
+    periodEnd: { type: Date, required: true },
+    payYear: { type: Number, required: true },
+    payMonth: { type: Number, required: true, min: 1, max: 12 },
+    daysCounted: { type: Number, required: true },
+    incentiveDays: { type: Number, required: true },
+    dayWage: { type: Schema.Types.Decimal128, required: true },
+    amount: { type: Schema.Types.Decimal128, required: true },
+    note: { type: String, trim: true, default: "" },
+    createdBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    updatedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  },
+  { timestamps: true }
+);
+// A period is paid once per matrix: adding it again (even to another month) moves it.
+labourIncentiveSchema.index({ businessId: 1, matrixId: 1, periodStart: 1, workerId: 1, contractorId: 1 }, { unique: true });
+labourIncentiveSchema.index({ businessId: 1, payYear: 1, payMonth: 1 });
+export const LabourIncentive = defineModel("LabourIncentive", labourIncentiveSchema);

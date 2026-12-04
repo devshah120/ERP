@@ -121,7 +121,7 @@ export const hrPayrollSettingsSchema = z.object({
 const percent = (def: number) => z.coerce.number().min(0, "Can't be negative").max(100, "At most 100").default(def);
 const rupees = (def: number) => z.coerce.number().min(0, "Can't be negative").max(10_000_000).default(def);
 
-/** PF Settings: read by payroll (src/lib/hr/payrollSettings.ts → computePayslip). Defaults are the statutory 12% on wages up to ₹15,000. */
+/** PF Settings: read by payroll (src/lib/hr/payrollSettings.ts → computePayslip). Defaults are 12% on wages up to ₹15,000, the statutory ceiling until 16 September 2026 (₹25,000 since); raising it is left to the workspace. */
 export const hrPfSettingsSchema = z.object({
   pfApplicable: flag(true),
   employeeRate: percent(12),
@@ -362,7 +362,7 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSection> = {
       { name: "pfApplicable", label: "PF applicable", type: "checkbox", fullWidth: true, hint: "Off: no PF for anyone, whatever the employee record says" },
       { name: "employeeRate", label: "Employee contribution (%)", type: "number" },
       { name: "employerRate", label: "Employer contribution (%)", type: "number", hint: "EPF + EPS together" },
-      { name: "wageCeiling", label: "Wage ceiling (₹)", type: "number", hint: "Statutory ceiling ₹15,000" },
+      { name: "wageCeiling", label: "Wage ceiling (₹)", type: "number", hint: "By law ₹25,000 from 17 September 2026, ₹15,000 before" },
       { name: "capAtCeiling", label: "Deduct PF up to ceiling only", type: "checkbox", fullWidth: true, hint: "Off: PF on the whole earned basic" },
     ],
   },

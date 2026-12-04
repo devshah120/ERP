@@ -29,6 +29,8 @@ interface Row {
   overtimeHours: string;
   overtimeRate: string;
   overtimeAmount: string;
+  incentiveDays: string;
+  incentiveAmount: string;
   total: string;
 }
 
@@ -36,11 +38,11 @@ interface Report {
   year: number;
   month: number;
   rows: Row[];
-  contractorTotals: { contractorId: string; contractor: string; workers: number; overtimeHours: string; wages: string; overtimeAmount: string; total: string }[];
-  totals: { overtimeHours: string; wages: string; overtimeAmount: string; total: string };
+  contractorTotals: { contractorId: string; contractor: string; workers: number; overtimeHours: string; wages: string; overtimeAmount: string; incentiveAmount: string; total: string }[];
+  totals: { overtimeHours: string; wages: string; overtimeAmount: string; incentiveAmount: string; total: string };
 }
 
-/** Overtime Calculation: a month's days, wages and overtime per worker, by contractor. */
+/** Overtime Calculation: a month's labour wages (days, overtime and incentive) per worker, by contractor. */
 export default function OvertimePage() {
   const now = new Date();
   const [period, setPeriod] = useState({ year: now.getFullYear(), month: now.getMonth() + 1 });
@@ -85,11 +87,14 @@ export default function OvertimePage() {
     <>
       <PageHeader
         title="Overtime calculation"
-        description="Hours beyond the shift's full day, paid at the worker's own rate, else the contractor's fixed rate, else day wage ÷ shift hours × the contractor's multiple."
+        description="Hours beyond the shift's full day, paid at the worker's own rate, else the contractor's fixed rate, else day wage ÷ shift hours × the contractor's multiple. Incentive comes from Labour Incentive."
         actions={
           <>
             <Link href="/hr/contract-labour/attendance" className="button buttonSecondary">
               Labour attendance
+            </Link>
+            <Link href="/hr/contract-labour/incentive" className="button buttonSecondary">
+              Labour incentive
             </Link>
             <a className="button buttonSecondary" href={downloadHref("/api/hr/contract-labour/overtime", params, "xlsx")}>
               <IconDownload /> Excel
@@ -123,7 +128,8 @@ export default function OvertimePage() {
           <Kpi label="Overtime hours" value={report.totals.overtimeHours} sub={period_label} />
           <Kpi label="Overtime amount" value={formatMoney(report.totals.overtimeAmount)} />
           <Kpi label="Wages" value={formatMoney(report.totals.wages)} sub={`${report.rows.length} worker row${report.rows.length === 1 ? "" : "s"}`} />
-          <Kpi label="Wages + overtime" value={formatMoney(report.totals.total)} />
+          <Kpi label="Incentive" value={formatMoney(report.totals.incentiveAmount)} sub="Extra days' wages" />
+          <Kpi label="Total to pay" value={formatMoney(report.totals.total)} />
         </div>
       )}
 
@@ -137,6 +143,7 @@ export default function OvertimePage() {
                 <th className="numCell">OT hours</th>
                 <th className="numCell">Wages</th>
                 <th className="numCell">OT amount</th>
+                <th className="numCell">Incentive</th>
                 <th className="numCell">Total</th>
               </tr>
             </thead>
@@ -152,6 +159,7 @@ export default function OvertimePage() {
                   <td className="numCell">{c.overtimeHours}</td>
                   <td className="numCell">{formatMoney(c.wages)}</td>
                   <td className="numCell">{formatMoney(c.overtimeAmount)}</td>
+                  <td className="numCell">{formatMoney(c.incentiveAmount)}</td>
                   <td className="numCell">{formatMoney(c.total)}</td>
                 </tr>
               ))}
@@ -173,21 +181,22 @@ export default function OvertimePage() {
               <th className="numCell">OT hours</th>
               <th className="numCell">OT rate / hr</th>
               <th className="numCell">OT amount</th>
+              <th className="numCell" title="Extra days' wages added on Labour Incentive">Incentive</th>
               <th className="numCell">Total</th>
             </tr>
           </thead>
           <tbody>
-            {!report && !error && <SkeletonRows columns={10} rows={6} />}
+            {!report && !error && <SkeletonRows columns={11} rows={6} />}
             {error !== null && (
               <tr>
-                <td colSpan={10}>
+                <td colSpan={11}>
                   <ErrorState message={error instanceof ApiError ? error.message : "Could not work out overtime."} onRetry={load} />
                 </td>
               </tr>
             )}
             {report && rows.length === 0 && (
               <tr>
-                <td colSpan={10}>
+                <td colSpan={11}>
                   <EmptyState
                     title={report.rows.length === 0 ? `No labour attendance in ${period_label}` : "Nobody matches"}
                     description={report.rows.length === 0 ? "Mark days on Labour Attendance; overtime is worked out from them." : undefined}
@@ -213,6 +222,9 @@ export default function OvertimePage() {
                 <td className="numCell">{r.overtimeHours}</td>
                 <td className="numCell">{formatMoney(r.overtimeRate)}</td>
                 <td className="numCell">{formatMoney(r.overtimeAmount)}</td>
+                <td className="numCell" title={Number(r.incentiveDays) > 0 ? `${r.incentiveDays} extra day(s)` : undefined}>
+                  {Number(r.incentiveDays) > 0 ? formatMoney(r.incentiveAmount) : "—"}
+                </td>
                 <td className="numCell">
                   <strong>{formatMoney(r.total)}</strong>
                 </td>

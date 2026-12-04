@@ -1,6 +1,6 @@
 import type { SVGProps, ComponentType } from "react";
 import type { Product } from "@/lib/products";
-import { HR_REPORTS, INCENTIVE_REPORT_KEYS } from "@/lib/hr/reportCatalog";
+import { HR_REPORTS, INCENTIVE_REPORT_KEYS, STATUTORY_FORM_KEYS } from "@/lib/hr/reportCatalog";
 import { ANALYSIS_PERMISSIONS, analysisPermission, hrReportPermission, reportPermission } from "@/lib/auth/permissionCatalog";
 import {
   IconDashboard,
@@ -172,7 +172,9 @@ export const NAV_SECTIONS: NavSection[] = [
           { href: "/hr-contract-workers", label: "Workers", enabled: true, createHref: "/hr-contract-workers/new", keywords: "contract worker labour mazdoor bulk upload import excel" },
           { href: "/hr/contract-labour/attendance", label: "Labour Attendance", enabled: true, keywords: "contract worker attendance daily muster present absent in out overtime" },
           { href: "/hr/contract-labour/tree", label: "Contractor Tree", enabled: true, keywords: "contractor tree hierarchy sub contractor workers under" },
-          { href: "/hr/contract-labour/overtime", label: "Overtime Calculation", enabled: true, keywords: "overtime ot calculation hours rate wages contractor bill monthly" },
+          { href: "/hr/contract-labour/overtime", label: "Overtime Calculation", enabled: true, keywords: "overtime ot calculation hours rate wages contractor bill monthly labour payroll" },
+          { href: "/hr/contract-labour/incentive", label: "Labour Incentive", enabled: true, keywords: "labour contractor incentive 30 days extra day wage bonus payroll month add" },
+          { href: "/hr-labour-incentive-matrices", label: "Labour Incentive Matrix", enabled: true, createHref: "/hr-labour-incentive-matrices/new", keywords: "labour contractor incentive matrix setting slab days extra wage" },
         ],
       },
       {
@@ -208,11 +210,18 @@ export const NAV_SECTIONS: NavSection[] = [
         ],
       },
       {
+        key: "hr-statutory-forms",
+        label: "Statutory Forms",
+        keywords: "statutory forms register factories act form 10 form 12 form 15 form 16 compliance labour law",
+        icon: IconClipboard,
+        children: HR_REPORTS.filter((r) => STATUTORY_FORM_KEYS.has(r.key)).map((r) => ({ href: `/hr/reports/${r.key}`, label: r.label, enabled: true, keywords: r.keywords })),
+      },
+      {
         key: "hr-reports",
         label: "HR Reports",
         keywords: "hr report salary register pf esi statement headcount attendance bank transfer",
         icon: IconClipboard,
-        children: HR_REPORTS.filter((r) => !INCENTIVE_REPORT_KEYS.has(r.key)).map((r) => ({ href: `/hr/reports/${r.key}`, label: r.label, enabled: true, keywords: r.keywords })),
+        children: HR_REPORTS.filter((r) => !INCENTIVE_REPORT_KEYS.has(r.key) && !STATUTORY_FORM_KEYS.has(r.key)).map((r) => ({ href: `/hr/reports/${r.key}`, label: r.label, enabled: true, keywords: r.keywords })),
       },
       {
         key: "hr-settings",
@@ -223,7 +232,7 @@ export const NAV_SECTIONS: NavSection[] = [
           { href: "/hr/settings", label: "All HR Settings", enabled: true, keywords: "hr settings home setup guide help demo which module employee contractor daily wage worker" },
           { href: "/hr/settings/payroll", label: "Payroll Settings", enabled: true, keywords: "payroll settings ctc monthly annual salary amount restrict pf account pending leave employee defaults mandatory" },
           { href: "/hr-salary-structures", label: "Salary Structures", enabled: true, createHref: "/hr-salary-structures/new", keywords: "salary structure template basic hra conveyance special allowance percent gross ctc split" },
-          { href: "/hr/settings/pf", label: "PF Settings", enabled: true, keywords: "pf provident fund epf eps rate ceiling 15000 12 percent" },
+          { href: "/hr/settings/pf", label: "PF Settings", enabled: true, keywords: "pf provident fund epf eps rate ceiling 15000 25000 12 percent" },
           { href: "/hr/settings/esic", label: "ESIC Settings", enabled: true, keywords: "esi esic insurance rate 0.75 3.25 21000 limit" },
           { href: "/hr-pt-slabs", label: "PT Slabs", enabled: true, createHref: "/hr-pt-slabs/new", keywords: "professional tax pt slab state gujarat maharashtra february" },
           { href: "/hr-leave-types", label: "Leave Types", enabled: true, createHref: "/hr-leave-types/new", keywords: "casual sick earned leave policy" },
@@ -736,6 +745,8 @@ const ROUTE_PERMISSIONS: Record<string, string> = {
   "/hr/contract-labour/attendance": "hr-contract-attendance.view",
   "/hr/contract-labour/tree": "hr-contractor-tree.view",
   "/hr/contract-labour/overtime": "hr-labour-overtime.view",
+  "/hr/contract-labour/incentive": "hr-labour-incentive.view",
+  "/hr-labour-incentive-matrices": "hr-labour-incentive-matrices.view",
   "/hr-job-openings": "hr-job-openings.view",
   "/hr-candidates": "hr-candidates.view",
   "/hr-appraisals": "hr-appraisals.view",
@@ -810,6 +821,7 @@ const CREATE_PERMISSIONS: Record<string, string> = {
   "/hr/claims/new": "hr-claims.create",
   "/hr-contractors/new": "hr-contractors.create",
   "/hr-contract-workers/new": "hr-contract-workers.create",
+  "/hr-labour-incentive-matrices/new": "hr-labour-incentive-matrices.create",
   "/hr-job-openings/new": "hr-job-openings.create",
   "/hr-candidates/new": "hr-candidates.create",
   "/hr-appraisals/new": "hr-appraisals.create",

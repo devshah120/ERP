@@ -9,6 +9,9 @@ import { assertStatusChange } from "@/lib/hr/assets";
 import { shiftHours } from "@/lib/hr/shiftHours";
 import { incentiveDaysFor, eligibleDays, incentivePeriod, dayRate } from "@/lib/hr/incentive";
 import { dayOvertimeMinutes, shiftLengthMinutes, overtimeHourlyRate, overtimeAmount, hoursOf } from "@/lib/hr/contractLabour";
+import { ecrAmounts, ecrName, ecrText, epsAge, pensionableWages, statutoryPfCeiling } from "@/lib/hr/ecr";
+import { labourDaysCounted, labourIncentivePeriod, labourPayout } from "@/lib/hr/labourIncentive";
+import { ageOn, statutoryLeave } from "@/lib/hr/statutoryForms";
 
 describe("product gating", () => {
   it("assigns permissions and screens to products", () => {
@@ -472,5 +475,90 @@ describe("asset status on the register form", () => {
     expect(() => assertStatusChange({ assetStatus: "ALLOCATED" }, "ALLOCATED")).not.toThrow();
     expect(() => assertStatusChange({ assetStatus: "AVAILABLE" }, "ALLOCATED")).toThrow(/Asset Allocation/);
     expect(() => assertStatusChange({ assetStatus: "ALLOCATED" }, "AVAILABLE")).toThrow(/Return Assets/);
+  });
+});
+
+describe("PF return (ECR)", () => {
+  const D = (v: string | number) => new Decimal(v);
+  const full = (wage: string, ee: string, er = ee, over: Partial<{ epsMember: boolean; year: number; month: number }> = {}) => {
+    const a = ecrAmounts({ pfWages: D(wage), employee: D(ee), employer: D(er), epsMember: true, year: 2026, month: 10, ...over });
+    return Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v.toString()]));
+  };
+
+  it("uses the statutory ceiling of the wage month, split by days when it changes", () => {
+    expect(statutoryPfCeiling(toDay("2026-09-16")).toString()).toBe("15000");
+    expect(statutoryPfCeiling(toDay("2026-09-17")).toString()).toBe("25000");
+    expect(pensionableWages(D(40000), 2026, 8).toString()).toBe("15000");
+    expect(pensionableWages(D(40000), 2026, 10).toString()).toBe("25000");
+    // September 2026: 16 days at ₹15,000 and 14 at the new ceiling.
+    expect(pensionableWages(D(20000), 2026, 9).toFixed(0)).toBe("17333");
+    expect(pensionableWages(D(12000), 2026, 9).toFixed(2)).toBe("12000.00");
+  });
+
+  it("splits the employer's share into EPS and the rest", () => {
+    expect(full("18000", "2160")).toEqual({ epfWages: "18000", epsWages: "18000", edliWages: "18000", employee: "2160", eps: "1499", employer: "661" });
+    expect(full("30000", "3600")).toMatchObject({ epsWages: "25000", eps: "2083", employer: "1517" });
+    expect(full("18000", "2160", "2160", { month: 8 })).toMatchObject({ epsWages: "15000", eps: "1250", employer: "910" });
+    // Not in the pension scheme: everything to EPF, EDLI still counts the wages.
+    expect(full("18000", "2160", "2160", { epsMember: false })).toMatchObject({ epsWages: "0", edliWages: "18000", eps: "0", employer: "2160" });
+  });
+
+  it("never reports wages whose 12% is more than was deducted", () => {
+    // 12% of 10,004.10 is 1,200.49 → 1,200; rounding wages to 10,004 keeps it.
+    expect(full("10004.10", "1200")).toMatchObject({ epfWages: "10004", employee: "1200" });
+    // 12% of 12,504.50 = 1,500.54 → 1,501, as is 12% of 12,505.
+    expect(full("12504.50", "1501")).toMatchObject({ epfWages: "12505" });
+    // Only 1,500 was deducted, so the wages are rounded down.
+    expect(full("12504.60", "1500")).toMatchObject({ epfWages: "12504" });
+  });
+
+  it("ends EPS at 58", () => {
+    expect(epsAge(null, 2026, 10)).toBe("YES");
+    expect(epsAge(toDay("1968-10-01"), 2026, 10)).toBe("NO");
+    expect(epsAge(toDay("1968-10-15"), 2026, 10)).toBe("TURNING");
+    expect(epsAge(toDay("1968-11-01"), 2026, 10)).toBe("YES");
+  });
+
+  it("writes the portal's format", () => {
+    expect(ecrName("  Riyá  O'Menon-Nair (HR) 2 ")).toBe("RIYA O MENON NAIR HR");
+    const row = { uan: "100000000001", name: "RIYA MENON", grossWages: "36000", epfWages: "18000", epsWages: "18000", edliWages: "18000", eeShare: "2160", epsShare: "1499", erShare: "661", ncpDays: 0, refund: "0" };
+    expect(ecrText([row, { ...row, uan: "100000000002", ncpDays: 3 }])).toBe(
+      "100000000001#~#RIYA MENON#~#36000#~#18000#~#18000#~#18000#~#2160#~#1499#~#661#~#0#~#0\r\n" + "100000000002#~#RIYA MENON#~#36000#~#18000#~#18000#~#18000#~#2160#~#1499#~#661#~#3#~#0\r\n"
+    );
+  });
+});
+
+describe("labour incentive rules", () => {
+  it("counts the days the matrix says", () => {
+    const a = { present: 25, half: 1, weeklyOff: 4, holiday: 1 };
+    expect(labourDaysCounted(a, {})).toBe(25.5);
+    expect(labourDaysCounted(a, { countWeeklyOff: true })).toBe(29.5);
+    expect(labourDaysCounted(a, { countWeeklyOff: true, countHoliday: true })).toBe(30.5);
+  });
+
+  it("works out the period and the payroll month", () => {
+    const dec = labourIncentivePeriod("MONTH", 2026, 12);
+    expect([dayKey(dec.start), dayKey(dec.end), dec.label]).toEqual(["2026-12-01", "2026-12-31", "December 2026"]);
+    expect(labourPayout(0, dec.end)).toEqual({ year: 2026, month: 12 });
+    expect(labourPayout(13, dec.end)).toEqual({ year: 2027, month: 1 });
+    expect(labourPayout(3, dec.end)).toEqual({ year: 2027, month: 3 });
+    const fy = labourIncentivePeriod("FINANCIAL_YEAR", 2026, 1);
+    expect([dayKey(fy.start), dayKey(fy.end)]).toEqual(["2026-04-01", "2027-03-31"]);
+    expect(labourPayout(3, fy.end)).toEqual({ year: 2027, month: 3 });
+    expect(labourPayout(13, fy.end)).toEqual({ year: 2027, month: 4 });
+  });
+});
+
+describe("factory forms", () => {
+  it("works out age and leave with wages by law", () => {
+    expect(ageOn(toDay("2008-12-05"), toDay("2026-12-04"))).toBe(17);
+    expect(ageOn(toDay("2008-12-04"), toDay("2026-12-04"))).toBe(18);
+    expect(ageOn(null, toDay("2026-12-04"))).toBeNull();
+    const year = { daysFromJoining: 365, joinedDuringYear: false };
+    expect(statutoryLeave({ ...year, daysWorked: 290, daysCounted: 290 })).toEqual({ qualifies: true, days: 15 }); // 14.5 counts as 15
+    expect(statutoryLeave({ ...year, daysWorked: 230, daysCounted: 239 })).toEqual({ qualifies: false, days: 0 });
+    expect(statutoryLeave({ ...year, daysWorked: 230, daysCounted: 240 })).toEqual({ qualifies: true, days: 12 });
+    // Joined on 1 October: 92 days left, two-thirds is 62.
+    expect(statutoryLeave({ daysWorked: 70, daysCounted: 70, daysFromJoining: 92, joinedDuringYear: true })).toEqual({ qualifies: true, days: 4 });
   });
 });

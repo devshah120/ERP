@@ -66,6 +66,7 @@ const CATEGORIES: Category[] = [
       { href: "/hr-contractors", title: "Contractors", description: "Labour agencies, wage and overtime terms." },
       { href: "/hr-contract-workers", title: "Workers", description: "Daily-wage workers and their contractors." },
       { href: "/hr/shifts/assign/contractors", title: "Assign Shift to Contractors", description: "Shift timings that decide overtime." },
+      { href: "/hr-labour-incentive-matrices", title: "Labour Incentive Matrix", description: "Extra days' wages for days worked, e.g. 30 days → 1 day." },
     ],
   },
 ];

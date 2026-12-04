@@ -300,6 +300,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-contract-workers", "Contract workers"),
       m("hr-contract-attendance", "Labour attendance", ["view", "edit"]),
       m("hr-labour-overtime", "Overtime calculation", VIEW),
+      m("hr-labour-incentive", "Labour incentive", ["view", "process"], ["hr-labour-incentive-matrices.view", "hr-contractors.view"]),
+      m("hr-labour-incentive-matrices", "Labour incentive matrix"),
     ],
   },
   {

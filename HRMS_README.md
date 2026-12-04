@@ -180,7 +180,7 @@ Mistakes: a **draft** can be deleted; an **approved** run can be cancelled with 
 | **Mid-month revision** | Each component is weighted by the calendar days at each rate (a raise on the 16th of a 30-day month pays 15 days at each); PF/ESI/PT/TDS settings are those in force at month end. The salary used is saved on the payslip, and the payslip notes the revision date |
 | **Proration** | Each component × payable days ÷ calendar days in the month |
 | **Loss-of-pay days** | Absent days, unpaid leave, half of each half day without paid leave, and days before joining or after the last working day |
-| **PF** | 12% of earned basic on wages capped at ₹15,000; employer matches 12% (shown as employer contribution) |
+| **PF** | 12% of earned basic, on wages capped at the ceiling in *PF Settings* (₹15,000 until you change it; the statutory ceiling is ₹25,000 from 17 September 2026); employer matches 12% (shown as employer contribution). EPS, inside the employer share, is worked out on the PF statement |
 | **ESI** | Only when full-month gross is ₹21,000 or less: employee 0.75%, employer 3.25% of earned gross, each rounded up to the rupee |
 | **Professional tax** | Fixed monthly amount per employee (default ₹200) |
 | **TDS** | Fixed monthly amount per employee |
@@ -221,11 +221,26 @@ If the employee's email already has a login (for example the HR manager is also 
 | Attendance summary | Month | Present / absent / leave / late / LOP per employee |
 | Leave register | Year | Every leave request |
 | Salary register | Month | Earnings, deductions and net pay per employee |
-| PF statement (ECR) | Month | EPF/EPS/EDLI wages and contributions for EPFO upload |
+| Salary breakdown | Month | Every earning, deduction and employer contribution added up by department or by salary structure, with or without the employees |
+| PF statement (ECR) | Month | EPF/EPS/EDLI wages and contributions, challan estimate, and **ECR text file**: the `.txt` to upload on the EPFO portal. Missing, wrong or repeated UANs are listed and stop the file (or those members can be left out) |
 | ESI statement | Month | ESI wages and contributions |
 | Bank transfer sheet | Month | Account, IFSC and net pay for bank upload (bank-paid employees only) |
 | Loans outstanding | Current | Active loans with balance |
 | Exits / attrition | Year | Leavers with an approximate attrition rate |
+
+**Statutory Forms** — registers under the state Factories Rules, numbered as in the Delhi and Punjab / Haryana rules (other states number them differently; each screen's *How this works* says so).
+
+| Form | Period | What it is |
+|---|---|---|
+| Form 10 | Month | Overtime muster roll: who worked overtime, when, for how long and what it earns (employees and contract workers) |
+| Form 12 | Current | Register of adult workers: name, father's name, address, nature of work, shift |
+| Form 15 | Year | Register of leave with wages: days worked, leave earned, taken and left, wages for it |
+| Form 16 (leave book) | Year | The worker's own copy of Form 15, one account per employee |
+| Form 16 (income tax) | Financial year | Salary TDS certificate figures (Form 130 from tax year 2026-27) |
+
+### Labour incentive (contract workers)
+1. **Contract Labour → Labour Incentive Matrix**: slabs of days worked → extra days' wages (30 → 1), counted per month or year, the payroll month that pays it, whether weekly offs and holidays count, and which contractors it covers.
+2. **Contract Labour → Labour Incentive**: choose the matrix and month worked, check the list, change *Pay with* if needed, then **Add to wages**. The money shows as *Incentive* in that month's **Overtime Calculation**. Adding again replaces it; **Remove from wages** takes it out.
 
 ---
 
@@ -249,6 +264,9 @@ The HRMS follows the same architecture as the ERP (see `DEVELOPMENT_GUIDE.md`, s
 | `src/lib/hr/money.ts` | Loans and expense claims |
 | `src/lib/hr/people.ts` | Directory, profile, portal access, self-service profile |
 | `src/lib/hr/insights.ts` | HR dashboard and reports |
+| `src/lib/hr/ecr.ts` | PF return: ECR rules, checks, challan estimate and the text file |
+| `src/lib/hr/salaryBreakdown.ts`, `statutoryForms.ts` | Salary breakdown; Forms 10, 12, 15 and 16 |
+| `src/lib/hr/labourIncentive.ts` | Contract workers' incentive: days, slabs, adding it to a month's wages |
 | `src/lib/resources/hrRegistry.ts`, `ui/hrRegistry.ts` | HR masters on the generic resource framework |
 | `src/app/api/hr/**` | HR API routes (`/api/hr/self/**` for self-service) |
 | `src/app/api/superadmin/companies/**` | Account creation and subscription management |
@@ -279,7 +297,8 @@ The HRMS follows the same architecture as the ERP (see `DEVELOPMENT_GUIDE.md`, s
 | `GET /api/hr/payroll/:id/pdf` | Every salary slip of a payroll run in one PDF, a page each |
 | `GET/POST /api/hr/loans`, `POST /api/hr/loans/:id` | Loans; `repay`, `cancel` |
 | `GET/POST /api/hr/claims`, `POST /api/hr/claims/:id` | Claims; `approve`, `reject` |
-| `GET /api/hr/reports/:report?year=&month=[&format=xlsx\|csv]` | Reports |
+| `GET /api/hr/reports/:report?year=&month=[&format=xlsx\|csv]` | Reports; `pf-statement` also `format=txt[&skip=1]` (ECR file) |
+| `GET/POST /api/hr/contract-labour/incentive` | Labour incentive: calculate, add to or remove from a month's wages |
 | `/api/hr/self/**` | Self-service: profile, punch, attendance, leaves, payslips, claims, loans |
 | `/api/masters/hr-*` | HR masters (generic CRUD, export, import) |
 | `POST /api/superadmin/companies`, `PATCH /api/superadmin/companies/:id` | Create account / change subscription |
@@ -289,6 +308,7 @@ The HRMS follows the same architecture as the ERP (see `DEVELOPMENT_GUIDE.md`, s
 ```bash
 npm test                                  # whole suite
 npx vitest run test/hrms.unit.test.ts     # gating, payroll maths, attendance rules
+npx vitest run test/hrStatutory.integration.test.ts  # labour incentive, ECR file, salary breakdown, forms
 npx vitest run test/hrms.integration.test.ts  # provision → leave → payroll → self-service on a real replica set
 ```
 

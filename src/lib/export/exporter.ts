@@ -12,6 +12,7 @@ export interface ExportPayload {
   /** Sheet/file title, e.g. "Sales Register". */
   title: string;
   columns: ExportColumn[];
+  /** A row with `_bold: true` (a subtotal) is written in bold. */
   rows: Record<string, unknown>[];
   /** Optional footer totals keyed by column. */
   totals?: Record<string, string>;
@@ -121,6 +122,7 @@ export async function toXlsx(payload: ExportPayload): Promise<Buffer> {
       else if (col.type === "date") cell.numFmt = "dd/mm/yyyy";
       else if (col.type === "datetime") cell.numFmt = "dd/mm/yyyy hh:mm";
       if (NUMERIC_TYPES.has(col.type ?? "")) cell.alignment = { horizontal: "right" };
+      if (row._bold) cell.font = { bold: true };
     });
     cursor += 1;
   }

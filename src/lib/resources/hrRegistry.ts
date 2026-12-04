@@ -13,7 +13,7 @@ import { migrateLegacyGradeGroups, assertGradeGroupAllowed } from "@/lib/hr/leav
 import { assertContractorParent, assertWorkerContractors } from "@/lib/hr/contractLabour";
 import { prepareEmployeeSalary } from "@/lib/hr/payrollSettings";
 import { structureProblems, type StructureLine } from "@/lib/hr/salaryStructureMath";
-import { Contractor, ContractWorker, CONTRACT_STATUSES, SKILL_CATEGORIES, OVERTIME_RATE_TYPES } from "@/models/contractLabour";
+import { Contractor, ContractWorker, LabourIncentiveMatrix, CONTRACT_STATUSES, SKILL_CATEGORIES, OVERTIME_RATE_TYPES, LABOUR_INCENTIVE_PERIODS, LABOUR_INCENTIVE_BASES, PAYOUT_SAME_MONTH, PAYOUT_NEXT_MONTH } from "@/models/contractLabour";
 import {
   HrDepartment,
   Designation,
@@ -442,6 +442,8 @@ const employees = define("hr-employees", "Employee", {
     specialAllowance: money,
     otherAllowance: money,
     pfApplicable: z.coerce.boolean().default(true),
+    // No default here: the model's applies on create, and an edit that leaves it out must not turn it back on.
+    epsApplicable: z.coerce.boolean().optional(),
     esiApplicable: z.coerce.boolean().default(false),
     ptApplicable: z.coerce.boolean().default(true),
     professionalTax: moneyStringSchema.default("200"),
@@ -577,6 +579,9 @@ const contractWorkers = define("hr-contract-workers", "Contract worker", {
       .max(50)
       .transform((ids) => [...new Set(ids)]),
     gender: z.enum([...GENDERS_HR, ""]).default(""),
+    fatherOrSpouseName: optionalText(150),
+    dateOfBirth: optionalDate,
+    address: optionalText(500),
     aadhaarNumber: z.string().trim().regex(/^(\d{12})?$/, "Aadhaar is 12 digits").optional(),
     skillCategory: z.enum([...SKILL_CATEGORIES, ""]).default(""),
     dateOfJoining: optionalDate,
@@ -600,7 +605,7 @@ const contractWorkers = define("hr-contract-workers", "Contract worker", {
     money: ["dailyWage", "overtimeRatePerHour"],
     refs: ["shiftId"],
     refArrays: ["contractorIds"],
-    dates: ["dateOfJoining", "dateOfExit"],
+    dates: ["dateOfBirth", "dateOfJoining", "dateOfExit"],
   }),
 });
 
@@ -747,6 +752,55 @@ const incentiveSlab = z.object({
   incentiveDays: z.coerce.number().min(0, "Can't be negative").max(60, "At most 60 days"),
 });
 
+/** Slabs of an incentive matrix: each starts at its own value. */
+const incentiveSlabs = z
+  .array(incentiveSlab)
+  .min(1, "Add at least one slab")
+  .max(30)
+  .superRefine((rows, ctx) => {
+    const seen = new Set<number>();
+    rows.forEach((r, i) => {
+      if (seen.has(r.minValue)) ctx.addIssue({ code: "custom", path: [i, "minValue"], message: "Two slabs start at the same value" });
+      seen.add(r.minValue);
+    });
+  });
+
+/** Contract workers' incentive: days worked → extra days' wages, paid with the chosen month's labour wages. */
+const labourIncentiveMatrices = define("hr-labour-incentive-matrices", "Labour incentive matrix", {
+  model: LabourIncentiveMatrix,
+  autoCode: { field: "code", prefix: "LIM", entityType: "HR_LABOUR_INCENTIVE_MATRIX" },
+  fields: {
+    code: optionalCode,
+    name: z.string().trim().min(2).max(100),
+    period: z.enum(LABOUR_INCENTIVE_PERIODS).default("MONTH"),
+    basis: z.enum(LABOUR_INCENTIVE_BASES).default("DAYS"),
+    slabs: incentiveSlabs,
+    contractorIds: z
+      .array(z.string().trim().regex(objectIdString, "Choose a contractor"))
+      .max(200)
+      .default([])
+      .transform((ids) => [...new Set(ids)]),
+    countWeeklyOff: z.coerce.boolean().default(false),
+    countHoliday: z.coerce.boolean().default(false),
+    payoutMonth: z.coerce.number().int().min(PAYOUT_SAME_MONTH).max(PAYOUT_NEXT_MONTH).default(PAYOUT_SAME_MONTH),
+    description: optionalText(500),
+    status,
+  },
+  refine: (v, ctx) => {
+    const top = Math.max(0, ...((v.slabs as { minValue: number }[] | undefined) ?? []).map((r) => r.minValue));
+    if (v.basis === "PERCENT" && top > 100) ctx.addIssue({ code: "custom", path: ["slabs"], message: "Percentage slabs go up to 100" });
+    if (v.basis === "DAYS" && v.period === "MONTH" && top > 31) ctx.addIssue({ code: "custom", path: ["slabs"], message: "A month has at most 31 days" });
+  },
+  searchFields: ["code", "name"],
+  filterFields: { code: "code", name: "name" },
+  sortableFields: ["code", "name", "createdAt"],
+  defaultSort: "name",
+  defaultSortDir: "asc",
+  validateCreate: async (ctx, _side, input) => assertWorkerContractors(ctx.businessId, input.contractorIds),
+  validateUpdate: async (ctx, _side, _before, input) => assertWorkerContractors(ctx.businessId, input.contractorIds),
+  toDocument: documentConverter({ refArrays: ["contractorIds"] }),
+});
+
 /** Attendance incentive matrices, with their own permissions. */
 const incentiveMatrices: ResourceDefinition = {
   ...define("hr-incentive-matrices", "Incentive matrix", {
@@ -758,17 +812,7 @@ const incentiveMatrices: ResourceDefinition = {
       period: z.enum(INCENTIVE_PERIODS).default("CALENDAR_YEAR"),
       basis: z.enum(INCENTIVE_BASES).default("DAYS"),
       // Checked on the array itself so edits are held to it too (refine runs on create only).
-      slabs: z
-        .array(incentiveSlab)
-        .min(1, "Add at least one slab")
-        .max(30)
-        .superRefine((rows, ctx) => {
-          const seen = new Set<number>();
-          rows.forEach((r, i) => {
-            if (seen.has(r.minValue)) ctx.addIssue({ code: "custom", path: [i, "minValue"], message: "Two slabs start at the same value" });
-            seen.add(r.minValue);
-          });
-        }),
+      slabs: incentiveSlabs,
       countOnDuty: z.coerce.boolean().default(true),
       countUnmarked: z.coerce.boolean().default(true),
       countPaidLeave: z.coerce.boolean().default(false),
@@ -873,6 +917,7 @@ export const HR_RESOURCES: Record<string, ResourceDefinition> = {
   "hr-employees": employees,
   "hr-contractors": contractors,
   "hr-contract-workers": contractWorkers,
+  "hr-labour-incentive-matrices": labourIncentiveMatrices,
   "hr-job-openings": jobOpenings,
   "hr-candidates": candidates,
   "hr-assets": assets,

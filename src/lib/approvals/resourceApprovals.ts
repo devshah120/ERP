@@ -27,6 +27,7 @@ const ALL_OPS: Record<string, string> = {
   "hr-pt-slabs": "hr-payroll-setup",
   "hr-pay-components": "hr-payroll-setup",
   "hr-incentive-matrices": "hr-payroll-setup",
+  "hr-labour-incentive-matrices": "hr-payroll-setup",
   "hr-appraisals": "hr-appraisal",
 };
 /** Resource → document for adding records only (form or import). */

@@ -251,6 +251,8 @@ export const Employee = defineMasterModel(
     specialAllowance: money,
     otherAllowance: money,
     pfApplicable: { type: Boolean, default: true },
+    /** Member of the pension scheme; off = the employer's whole share goes to EPF in the ECR. */
+    epsApplicable: { type: Boolean, default: true },
     esiApplicable: { type: Boolean, default: false },
     ptApplicable: { type: Boolean, default: true },
     professionalTax: { type: Schema.Types.Decimal128, default: "200" },
@@ -942,6 +944,8 @@ const payslipSchema = new Schema(
       name: String,
       department: String,
       designation: String,
+      /** Salary structure the employee was on; "" = heads typed by hand. Missing on payslips made before it was kept. */
+      salaryStructure: String,
       dateOfJoining: Date,
       panNumber: String,
       uanNumber: String,

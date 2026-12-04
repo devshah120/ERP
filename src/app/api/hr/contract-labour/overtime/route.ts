@@ -21,7 +21,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     return buildExportResponse(
       {
         title: `Contract Labour Overtime ${monthLabel(month, year)}`,
-        filterNote: "Wages = day wage × payable days (a half day counts half). Overtime = hours × hourly overtime rate.",
+        filterNote: "Wages = day wage × payable days (a half day counts half). Overtime = hours × hourly overtime rate. Incentive = extra days' wages added on Labour Incentive.",
         columns: [
           { key: "contractor", label: "Contractor" },
           { key: "workerCode", label: "Worker code" },
@@ -36,10 +36,12 @@ export const GET = withApiHandler(async (req: NextRequest) => {
           { key: "overtimeHours", label: "OT hours", type: "number" },
           { key: "overtimeRate", label: "OT rate / hr", type: "money" },
           { key: "overtimeAmount", label: "OT amount", type: "money" },
+          { key: "incentiveDays", label: "Incentive days", type: "number" },
+          { key: "incentiveAmount", label: "Incentive", type: "money" },
           { key: "total", label: "Total", type: "money" },
         ],
         rows: report.rows as unknown as Record<string, unknown>[],
-        totals: { overtimeHours: report.totals.overtimeHours, wages: report.totals.wages, overtimeAmount: report.totals.overtimeAmount, total: report.totals.total },
+        totals: { overtimeHours: report.totals.overtimeHours, wages: report.totals.wages, overtimeAmount: report.totals.overtimeAmount, incentiveAmount: report.totals.incentiveAmount, total: report.totals.total },
         summary: [
           { label: "Workers", value: String(report.rows.length) },
           { label: "Overtime hours", value: report.totals.overtimeHours },

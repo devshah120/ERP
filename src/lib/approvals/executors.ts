@@ -16,6 +16,7 @@ import { createDayArrear, createDaArrears, dayArrearSchema, daArrearSchema } fro
 import { settleClaims, claimSettlementSchema, createLoan, loanCreateSchema, recordRepayment, repaymentSchema, adjustClaimsAgainstAdvance, adjustClaimsSchema } from "@/lib/hr/money";
 import { allocateAsset, allocateSchema, returnAsset, returnSchema } from "@/lib/hr/assets";
 import { saveLabourSheet, saveLabourSheetSchema } from "@/lib/hr/contractLabour";
+import { postLabourIncentive, labourIncentivePostSchema } from "@/lib/hr/labourIncentive";
 import { saveSettingsSection } from "./settingsApprovals";
 import { SETTINGS_SECTIONS } from "@/lib/settings/definitions";
 import { createPayment } from "@/lib/payments/service";
@@ -206,6 +207,10 @@ export const ACTION_EXECUTORS: Record<string, ActionRunner> = {
   "hr-labour-attendance": async (ctx, p) => {
     const r = done(await saveLabourSheet(ctx, saveLabourSheetSchema.parse(p), APPROVED));
     return `${"saved" in r ? r.saved : 0} worker(s) saved`;
+  },
+  "hr-labour-incentive": async (ctx, p) => {
+    const r = done(await postLabourIncentive(ctx, labourIncentivePostSchema.parse(p), APPROVED));
+    return "payout" in r ? (r.added > 0 ? `Added to ${r.payout} wages for ${r.added} worker(s)` : `Removed for ${r.removed} worker(s)`) : "Labour incentive updated";
   },
   "hr-job-opening": (ctx, p) => runResource(ctx, p),
   "hr-appraisal": (ctx, p) => runResource(ctx, p),

@@ -2,7 +2,7 @@ import mongoose, { Types, type ClientSession } from "mongoose";
 import Decimal from "decimal.js";
 import { z } from "zod";
 import { AppError } from "@/lib/errors/AppError";
-import { Attendance, PayrollRun, Payslip, EmployeeLoan, ExpenseClaim, Employee, PayrollHold, LeaveApplication } from "@/models/hr";
+import { Attendance, PayrollRun, Payslip, EmployeeLoan, ExpenseClaim, Employee, PayrollHold, LeaveApplication, SalaryStructure } from "@/models/hr";
 import { Business } from "@/models/Business";
 import { recordAudit } from "@/lib/services/auditService";
 import { toDecimal128 } from "@/lib/documents/decimal128";
@@ -129,6 +129,8 @@ async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSe
     monthVariables(ctx.businessId, run.year, run.month, ids, session),
   ]);
   const arrears = await pendingArrearLines(ctx.businessId, ids, session);
+  const structures = await SalaryStructure.find({ businessId: ctx.businessId, _id: { $in: emps.map((e) => e.salaryStructureId).filter(Boolean) } }, { name: 1 }).lean<AnyDoc[]>();
+  const structureName = new Map(structures.map((s) => [String(s._id), s.name as string]));
 
   let totalGross = new Decimal(0);
   let totalReimb = new Decimal(0);
@@ -187,6 +189,7 @@ async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSe
         name: e.name,
         department: label?.department ?? "",
         designation: label?.designation ?? "",
+        salaryStructure: e.salaryStructureId ? structureName.get(String(e.salaryStructureId)) ?? "" : "",
         dateOfJoining: e.dateOfJoining,
         panNumber: e.panNumber ?? "",
         uanNumber: e.uanNumber ?? "",

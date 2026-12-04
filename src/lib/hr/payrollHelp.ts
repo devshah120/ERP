@@ -17,7 +17,7 @@ export interface HelpTopic {
 
 export const PAYROLL_SETUP_STEPS: { key: string; label: string; href: string; detail: string }[] = [
   { key: "hr-payroll-settings", label: "Payroll Settings", href: "/hr/settings/payroll", detail: "Is the salary you type monthly or annual, and what is mandatory on an employee." },
-  { key: "hr-pf-settings", label: "PF Settings", href: "/hr/settings/pf", detail: "PF rates and the ₹15,000 wage ceiling." },
+  { key: "hr-pf-settings", label: "PF Settings", href: "/hr/settings/pf", detail: "PF rates and the wage ceiling." },
   { key: "hr-esic-settings", label: "ESIC Settings", href: "/hr/settings/esic", detail: "ESI rates and the ₹21,000 gross limit." },
   { key: "hr-pt-slabs", label: "PT Slabs", href: "/hr-pt-slabs", detail: "Professional tax by monthly gross, for your state." },
   { key: "hr-salary-structures", label: "Salary Structures", href: "/hr-salary-structures", detail: "How a gross splits into basic, HRA, conveyance and the rest." },
@@ -44,17 +44,19 @@ export const PAYROLL_HELP: Record<string, HelpTopic> = {
     steps: [
       "PF wages = earned basic (basic after loss-of-pay days), capped at the wage ceiling when “Deduct PF up to ceiling” is ticked.",
       "Employee share = PF wages × employee rate. Employer share = PF wages × employer rate (shown on the payslip and posted to accounts).",
+      "The statutory ceiling is ₹25,000 from 17 September 2026; it was ₹15,000 before. Set the ceiling you want payroll to use from now on: approved payslips are not changed, and a draft has to be generated again.",
       "Untick “PF applicable” to stop PF for the whole workspace without touching each employee.",
     ],
     example: {
-      title: "Basic ₹18,000, full month, defaults (12%, ceiling ₹15,000)",
+      title: "Basic ₹30,000, full month, 12%, ceiling ₹25,000",
       rows: [
-        ["PF wages", "₹15,000 (capped)"],
-        ["Employee PF (12%)", "₹1,800"],
-        ["Employer PF (12%)", "₹1,800"],
+        ["PF wages", "₹25,000 (capped)"],
+        ["Employee PF (12%)", "₹3,000"],
+        ["Employer PF (12%)", "₹3,000"],
       ],
-      note: "With the cap off, PF would be 12% of ₹18,000 = ₹2,160 each.",
+      note: "With the cap off, PF would be 12% of ₹30,000 = ₹3,600 each.",
     },
+    tips: ["The monthly return is on HR Reports → PF statement (ECR): download the ECR text file and upload it on the EPFO employer portal."],
   },
   "hr-esic-settings": {
     title: "ESIC Settings",
@@ -129,6 +131,83 @@ export const PAYROLL_HELP: Record<string, HelpTopic> = {
       "Untick “Counts towards ESI wages” for items ESI does not cover, such as an annual bonus.",
     ],
   },
+  "hr-labour-incentive-matrices": {
+    title: "Labour Incentive",
+    purpose: "Contract workers who work enough days get extra days' wages, e.g. 30 days' work → 1 extra day's wage.",
+    steps: [
+      "Labour Incentive Matrix: add the slabs (days worked → incentive days), whether days are counted per month or per year, and the payroll month that pays it.",
+      "Labour Incentive: choose the matrix and the month worked. Days come from Labour Attendance; a half day counts half, weekly offs and holidays count only if the matrix says so.",
+      "The highest slab reached applies. Incentive = incentive days × the worker's day wage (their contractor's when the worker has none).",
+      "“Pay with” shows the matrix's payroll month; change it if you want another. Add to wages puts the money in that month's labour wages on Overtime Calculation.",
+    ],
+    example: {
+      title: "30 days worked in October, day wage ₹600, slab 30 → 1",
+      rows: [
+        ["Wages (30 × ₹600)", "₹18,000"],
+        ["Incentive (1 × ₹600)", "₹600"],
+        ["Total to pay", "₹18,600"],
+      ],
+      note: "With 29 days the slab is not reached. Add a second slab (e.g. 26 → 0.5) for a smaller reward.",
+    },
+    tips: ["Adding again replaces what was added for the same month worked, so it is never paid twice. A worker under two contractors is counted separately for each."],
+  },
+  "pf-statement": {
+    title: "PF return (ECR)",
+    purpose: "The month's PF contributions, and the ECR text file you upload on the EPFO employer portal.",
+    steps: [
+      "Approve the month's payroll, then open this report for that month and fix everything marked “To correct” (a missing or wrong UAN).",
+      "Download the ECR text file. It has one line per member: UAN, name, gross wages, EPF, EPS and EDLI wages, employee share, EPS share, employer's EPF share, NCP days and refund, separated by #~#.",
+      "On unifiedportal-emp.epfindia.gov.in open Payments → ECR/Return Filing, choose the wage month and upload the file. Check the portal's totals against this screen, then generate and pay the challan (due by the 15th of the next month).",
+    ],
+    tips: [
+      "NCP days are unpaid days while employed. EPS stops at age 58 and for employees with “Pension (EPS) member” unticked: the whole employer share then goes to EPF.",
+      "Upload the file as downloaded. Opening and saving it in Excel changes it.",
+    ],
+  },
+  "form-10": {
+    title: "Form 10",
+    purpose: "Overtime muster roll: the register of everyone who worked beyond normal hours and what they must be paid for it.",
+    steps: [
+      "A factory inspector checks it to see that overtime is recorded and paid at twice the ordinary rate (Factories Act, section 59).",
+      "Hours come from attendance (employees) and Labour Attendance (contract workers).",
+      "Compare “Overtime earnings” with “Paid in payroll”: enter employees' overtime in Variable Pay (component OT) to pay it.",
+    ],
+    tips: ["This is Form 10 of the Delhi and Punjab / Haryana Factories Rules. Other states number the same register differently (in Gujarat it is Form 13, and Form 10 there is for lifting machines), so write your state's number on the copy you keep."],
+  },
+  "form-12": {
+    title: "Form 12",
+    purpose: "Register of adult workers: the list of everyone aged 18 or over working in the factory.",
+    steps: [
+      "It shows the inspector who works here, in what work and in which shift (Factories Act, section 62). Nobody should work without being in it.",
+      "Father's / husband's name, address and date of birth come from the employee or contract worker record. “Remarks” says what is missing.",
+    ],
+    tips: ["This is Form 12 of the Delhi and Punjab / Haryana Factories Rules. In Gujarat the adult workers register is Form 15, and under the central Contract Labour Rules Form XII is the register of contractors."],
+  },
+  "form-15": {
+    title: "Form 15",
+    purpose: "Register of leave with wages: how many days each worker worked, the paid leave it earned, what was taken and what is left.",
+    steps: [
+      "The law gives one day of paid leave for every 20 days worked, to a worker who worked 240 days in the year (Factories Act, section 79). “By law” shows that figure next to what your leave policy grants.",
+      "Earned leave is every paid leave type that carries forward or can be encashed (and types called EL, PL or AL). Casual and sick leave are not in this register.",
+    ],
+    tips: ["This is Form 15 of the Delhi and Punjab / Haryana Factories Rules. In Gujarat leave with wages is Form 18, and Form 15 there is the adult workers register."],
+  },
+  "form-16-leave-book": {
+    title: "Form 16 (leave book)",
+    purpose: "The worker's own copy of Form 15: one leave account per worker, to be given to them.",
+    steps: ["Choose a year and an employee, download the book and hand it over; the worker signs against the leave taken.", "It starts with the balance from last year, adds the leave earned, and takes off every approved leave with its wages."],
+    tips: ["Not the income-tax Form 16: that one is the TDS certificate, under “Form 16 (Income tax, TDS)”."],
+  },
+  "form-16": {
+    title: "Form 16 (income tax)",
+    purpose: "The certificate an employer gives each employee for the tax deducted from their salary in a financial year.",
+    steps: [
+      "Part A shows the TDS deposited in each quarter; download the official one from TRACES after filing Form 24Q.",
+      "Part B shows how the taxable salary was worked out: gross salary, standard deduction, professional tax and other deductions.",
+      "The employee uses it to file their income-tax return. It is due by 15 June after the year ends.",
+    ],
+    tips: ["From tax year 2026-27 the same certificate is called Form 130 (Income-tax Rules, 2026). Use this report to prepare and check the figures."],
+  },
 };
 
 /** Which module to use for whom. Shown on the HR Settings page. */
@@ -151,7 +230,7 @@ export const WORKFORCE_GUIDE: { who: string; module: string; href: string; pay: 
     who: "Daily-wage workers (through a contractor, or your own casual hands)",
     module: "Contract Labour → Workers",
     href: "/hr-contract-workers",
-    pay: "Day wage × days worked, plus overtime hours × OT rate, from Labour Attendance. Contract Labour → Overtime Calculation works out the month's wages and OT.",
+    pay: "Day wage × days worked, plus overtime hours × OT rate, from Labour Attendance, plus any labour incentive. Contract Labour → Overtime Calculation works out the month's total.",
     setup: [
       "Create the contractor (for your own casual workers, one in-house contractor such as “Direct Labour”)",
       "Workers: day wage and contractor(s)",

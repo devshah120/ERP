@@ -4,7 +4,7 @@ import { z } from "zod";
 import { AppError } from "@/lib/errors/AppError";
 import { recordAudit } from "@/lib/services/auditService";
 import { Employee, Shift } from "@/models/hr";
-import { Contractor, ContractWorker, ContractAttendance, CONTRACT_ATTENDANCE_STATUSES } from "@/models/contractLabour";
+import { Contractor, ContractWorker, ContractAttendance, LabourIncentive, CONTRACT_ATTENDANCE_STATUSES } from "@/models/contractLabour";
 import type { AuthContext } from "@/lib/auth/context";
 import { toDay, dayKey, monthRange, minutesOf, loadCalendar, shiftFor, dayKind, holidaysFor, type HrCalendar, type ShiftRule } from "./calendar";
 import { computeTimes, type ApprovedRun } from "./attendance";
@@ -395,6 +395,11 @@ export interface OvertimeRow {
   overtimeHours: string;
   overtimeRate: string;
   overtimeAmount: string;
+  /** Hours in the worker's full day, as used for the overtime rate. */
+  fullDayHours: number;
+  /** Extra days' wages from a labour incentive matrix paid with this month. */
+  incentiveDays: string;
+  incentiveAmount: string;
   total: string;
 }
 
@@ -402,19 +407,26 @@ export interface OvertimeRow {
  * Days, wages and overtime per worker per contractor for a month. A worker who
  * worked for two contractors gets a row under each. Wages are day wage ×
  * payable days (a half day counts half); overtime is paid per hour at
- * `overtimeHourlyRate`.
+ * `overtimeHourlyRate`. Labour incentive added to the month (labourIncentive.ts)
+ * is paid on top, also to workers with no attendance in the month itself.
  */
 export async function overtimeReport(ctx: AuthContext, year: number, month: number, contractorId?: string) {
   const { start, end } = monthRange(year, month);
   const match: Record<string, unknown> = { businessId: ctx.businessId, date: { $gte: start, $lte: end } };
+  const paidNow: Record<string, unknown> = { businessId: ctx.businessId, payYear: year, payMonth: month };
   if (contractorId) {
     if (!Types.ObjectId.isValid(contractorId)) throw AppError.badRequest("Choose a valid contractor", "BAD_CONTRACTOR");
     match.contractorId = new Types.ObjectId(contractorId);
+    paidNow.contractorId = match.contractorId;
   }
-  const records = await ContractAttendance.find(match, { workerId: 1, contractorId: 1, status: 1, overtimeMinutes: 1 }).lean<AnyDoc[]>();
+  const [records, incentives] = await Promise.all([
+    ContractAttendance.find(match, { workerId: 1, contractorId: 1, status: 1, overtimeMinutes: 1 }).lean<AnyDoc[]>(),
+    LabourIncentive.find(paidNow, { workerId: 1, contractorId: 1, incentiveDays: 1, amount: 1 }).lean<AnyDoc[]>(),
+  ]);
+  const earned = [...records, ...incentives];
   const [workers, contractors, shifts] = await Promise.all([
-    ContractWorker.find({ businessId: ctx.businessId, _id: { $in: [...new Set(records.map((r) => String(r.workerId)))] } }).lean<AnyDoc[]>(),
-    Contractor.find({ businessId: ctx.businessId, _id: { $in: [...new Set(records.map((r) => String(r.contractorId)))] } }).lean<AnyDoc[]>(),
+    ContractWorker.find({ businessId: ctx.businessId, _id: { $in: [...new Set(earned.map((r) => String(r.workerId)))] } }).lean<AnyDoc[]>(),
+    Contractor.find({ businessId: ctx.businessId, _id: { $in: [...new Set(earned.map((r) => String(r.contractorId)))] } }).lean<AnyDoc[]>(),
     Shift.find({ businessId: ctx.businessId }, { startTime: 1, endTime: 1, fullDayHours: 1, isDefault: 1, status: 1, deletedAt: 1 }).lean<AnyDoc[]>(),
   ]);
   const wById = new Map(workers.map((w) => [String(w._id), w]));
@@ -424,11 +436,12 @@ export async function overtimeReport(ctx: AuthContext, year: number, month: numb
   const def = shifts.find((s) => s.isDefault && !s.deletedAt && s.status === "ACTIVE");
   const defaultHours = def ? hoursOfShift(def) : shiftHours("09:30", "18:30").fullDayHours;
 
-  type Acc = { present: number; half: number; absent: number; otDays: number; otMinutes: number };
+  type Acc = { present: number; half: number; absent: number; otDays: number; otMinutes: number; incentiveDays: Decimal; incentive: Decimal };
+  const blank = (): Acc => ({ present: 0, half: 0, absent: 0, otDays: 0, otMinutes: 0, incentiveDays: ZERO, incentive: ZERO });
   const groups = new Map<string, Acc>();
   for (const r of records) {
     const key = `${r.workerId}:${r.contractorId}`;
-    const a = groups.get(key) ?? { present: 0, half: 0, absent: 0, otDays: 0, otMinutes: 0 };
+    const a = groups.get(key) ?? blank();
     if (r.status === "PRESENT") a.present += 1;
     else if (r.status === "HALF_DAY") a.half += 1;
     else if (r.status === "ABSENT") a.absent += 1;
@@ -436,6 +449,13 @@ export async function overtimeReport(ctx: AuthContext, year: number, month: numb
       a.otDays += 1;
       a.otMinutes += r.overtimeMinutes;
     }
+    groups.set(key, a);
+  }
+  for (const r of incentives) {
+    const key = `${r.workerId}:${r.contractorId}`;
+    const a = groups.get(key) ?? blank();
+    a.incentiveDays = a.incentiveDays.plus(r.incentiveDays ?? 0);
+    a.incentive = a.incentive.plus(dec(r.amount));
     groups.set(key, a);
   }
 
@@ -476,18 +496,22 @@ export async function overtimeReport(ctx: AuthContext, year: number, month: numb
       overtimeHours: hoursOf(a.otMinutes),
       overtimeRate: rate.toFixed(2),
       overtimeAmount: ot.toFixed(2),
-      total: wages.plus(ot).toFixed(2),
+      fullDayHours,
+      incentiveDays: a.incentiveDays.toString(),
+      incentiveAmount: a.incentive.toFixed(2),
+      total: wages.plus(ot).plus(a.incentive).toFixed(2),
     });
   }
   rows.sort((x, y) => x.contractor.localeCompare(y.contractor) || x.workerCode.localeCompare(y.workerCode));
 
-  const byContractor = new Map<string, { contractorId: string; contractor: string; workers: number; overtimeMinutes: number; wages: Decimal; overtimeAmount: Decimal }>();
+  const byContractor = new Map<string, { contractorId: string; contractor: string; workers: number; overtimeMinutes: number; wages: Decimal; overtimeAmount: Decimal; incentiveAmount: Decimal }>();
   for (const r of rows) {
-    const t = byContractor.get(r.contractorId) ?? { contractorId: r.contractorId, contractor: r.contractor, workers: 0, overtimeMinutes: 0, wages: ZERO, overtimeAmount: ZERO };
+    const t = byContractor.get(r.contractorId) ?? { contractorId: r.contractorId, contractor: r.contractor, workers: 0, overtimeMinutes: 0, wages: ZERO, overtimeAmount: ZERO, incentiveAmount: ZERO };
     t.workers += 1;
     t.overtimeMinutes += r.overtimeMinutes;
     t.wages = t.wages.plus(r.wages);
     t.overtimeAmount = t.overtimeAmount.plus(r.overtimeAmount);
+    t.incentiveAmount = t.incentiveAmount.plus(r.incentiveAmount);
     byContractor.set(r.contractorId, t);
   }
   const contractorTotals = [...byContractor.values()].map((t) => ({
@@ -497,9 +521,10 @@ export async function overtimeReport(ctx: AuthContext, year: number, month: numb
     overtimeHours: hoursOf(t.overtimeMinutes),
     wages: t.wages.toFixed(2),
     overtimeAmount: t.overtimeAmount.toFixed(2),
-    total: t.wages.plus(t.overtimeAmount).toFixed(2),
+    incentiveAmount: t.incentiveAmount.toFixed(2),
+    total: t.wages.plus(t.overtimeAmount).plus(t.incentiveAmount).toFixed(2),
   }));
-  const sum = (k: "wages" | "overtimeAmount") => rows.reduce((s, r) => s.plus(r[k]), ZERO);
+  const sum = (k: "wages" | "overtimeAmount" | "incentiveAmount" | "total") => rows.reduce((s, r) => s.plus(r[k]), ZERO);
   const totalMinutes = rows.reduce((s, r) => s + r.overtimeMinutes, 0);
 
   return {
@@ -511,7 +536,8 @@ export async function overtimeReport(ctx: AuthContext, year: number, month: numb
       overtimeHours: hoursOf(totalMinutes),
       wages: sum("wages").toFixed(2),
       overtimeAmount: sum("overtimeAmount").toFixed(2),
-      total: sum("wages").plus(sum("overtimeAmount")).toFixed(2),
+      incentiveAmount: sum("incentiveAmount").toFixed(2),
+      total: sum("total").toFixed(2),
     },
   };
 }

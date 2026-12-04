@@ -1,3 +1,15 @@
+import type { ExportPayload } from "@/lib/export/exporter";
+
+/** An HR report as the API returns it: the table, plus what some report screens show around it. */
+export type HrReportPayload = ExportPayload & {
+  /** Problems to fix (error) or check (warning) before using the report. */
+  issues?: { level: "error" | "warning"; message: string }[];
+  /** PF statement: members that can and can't go in the ECR file. */
+  ecr?: { ready: number; failing: number };
+  /** Leave book: the employees to choose from. */
+  people?: { id: string; label: string }[];
+};
+
 /**
  * The HR reports, in sidebar order. Kept free of server imports so the
  * sidebar (navigation.ts) and the report screen can use it as well as the
@@ -48,13 +60,48 @@ export const HR_REPORTS = [
     keywords: "salary register payroll earnings deductions net pay",
   },
   {
-    key: "form-16",
-    label: "Form 16 (salary & TDS)",
-    needs: "fy",
-    description: "Each employee's salary, deductions and TDS for a financial year (Apr–Mar) from approved payrolls, with TDS by quarter for Part A and the salary break-up for Part B.",
-    keywords: "form 16 form16 tds income tax salary certificate part a part b quarterly 24q pan",
+    key: "salary-breakdown",
+    label: "Salary breakdown",
+    needs: "month",
+    description: "A month's basic, HRA, allowances, PF, ESI and every other salary component, added up by department or by salary structure, with or without the employees.",
+    keywords: "salary component breakdown break up department wise salary structure wise cost ctc basic hra pf esi",
   },
-  { key: "pf-statement", label: "PF statement (ECR)", needs: "month", description: "EPF/EPS wages and contributions in the EPFO ECR layout.", keywords: "pf epf eps ecr provident fund statement" },
+  {
+    key: "form-10",
+    label: "Form 10 (Overtime register)",
+    needs: "month",
+    description: "Overtime muster roll under the Factories Rules: who worked overtime, on which dates, for how long, and what it earns.",
+    keywords: "form 10 form10 overtime muster roll register factory factories act statutory",
+  },
+  {
+    key: "form-12",
+    label: "Form 12 (Adult workers)",
+    needs: "none",
+    description: "Register of adult workers under the Factories Rules: everyone working now, with father's name, address, nature of work and shift.",
+    keywords: "form 12 form12 register adult workers factory factories act statutory",
+  },
+  {
+    key: "form-15",
+    label: "Form 15 (Leave with wages)",
+    needs: "year",
+    description: "Register of leave with wages under the Factories Rules: days worked, leave earned, taken and left, and the wages for it.",
+    keywords: "form 15 form15 leave with wages register earned leave factory factories act statutory",
+  },
+  {
+    key: "form-16-leave-book",
+    label: "Form 16 (Leave book)",
+    needs: "year",
+    description: "Each worker's own leave account under the Factories Rules: balance brought forward, leave earned, every leave taken and what is left.",
+    keywords: "form 16 form16 leave book leave card earned leave factory factories act statutory",
+  },
+  {
+    key: "form-16",
+    label: "Form 16 (Income tax, TDS)",
+    needs: "fy",
+    description: "The salary TDS certificate: each employee's salary, deductions and TDS for a financial year (Apr–Mar) from approved payrolls, with TDS by quarter for Part A and the salary break-up for Part B. Called Form 130 from tax year 2026-27.",
+    keywords: "form 16 form16 tds income tax salary certificate part a part b quarterly 24q pan form 130",
+  },
+  { key: "pf-statement", label: "PF statement (ECR)", needs: "month", description: "EPF, EPS and EDLI wages and contributions per member, with the ECR text file to upload on the EPFO portal.", keywords: "pf epf eps ecr provident fund statement text txt file epfo portal upload challan return" },
   { key: "esi-statement", label: "ESI statement", needs: "month", description: "ESI wages and employee/employer contributions.", keywords: "esi esic statement contribution" },
   {
     key: "bank-transfer",
@@ -98,6 +145,9 @@ export type HrReportKey = (typeof HR_REPORTS)[number]["key"];
 
 /** Reports listed under "Incentive Reports" in the sidebar instead of "HR Reports". */
 export const INCENTIVE_REPORT_KEYS: ReadonlySet<string> = new Set(["yearly-attendance", "weekoff-working", "attendance-incentive"]);
+
+/** Reports listed under "Statutory Forms" in the sidebar. */
+export const STATUTORY_FORM_KEYS: ReadonlySet<string> = new Set(["form-10", "form-12", "form-15", "form-16-leave-book", "form-16"]);
 
 export function hrReport(key: string) {
   return HR_REPORTS.find((r) => r.key === key);

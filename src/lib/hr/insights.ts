@@ -18,13 +18,15 @@ import {
 } from "@/models/hr";
 import { Business } from "@/models/Business";
 import type { AuthContext } from "@/lib/auth/context";
-import type { ExportPayload } from "@/lib/export/exporter";
 import { toDay, dayKey, addDays, monthRange, todayIn } from "./calendar";
 import { monthlyRegister } from "./attendance";
 import { yearAttendance, attendanceIncentive, reportPeriod, restDayWorking } from "./incentive";
 import { assetRegister, listAllocations } from "./assets";
 import { activeAnnouncements } from "./people";
 import { monthLabel } from "./payroll";
+import { pfEcr } from "./ecr";
+import { salaryBreakdown } from "./salaryBreakdown";
+import { form10, form12, form15, form16LeaveBook } from "./statutoryForms";
 import { employeeLabels, businessTimeZone, type AnyDoc } from "./common";
 
 const d = (v: unknown) => new Decimal(v ? String(v) : "0");
@@ -142,7 +144,7 @@ export async function hrDashboard(ctx: AuthContext) {
 /* ------------------------------------------------------------------ */
 
 export { HR_REPORTS, type HrReportKey } from "./reportCatalog";
-import type { HrReportKey } from "./reportCatalog";
+import type { HrReportKey, HrReportPayload } from "./reportCatalog";
 
 const money = (v: unknown) => d(v).toFixed(2);
 const fmtDate = (v: unknown) => (v ? dayKey(toDay(v as Date)) : "");
@@ -162,7 +164,7 @@ function sumColumns(rows: Record<string, unknown>[], keys: string[]): Record<str
   return out;
 }
 
-export async function hrReport(ctx: AuthContext, key: string, params: { year?: number; month?: number; financial?: boolean }): Promise<ExportPayload> {
+export async function hrReport(ctx: AuthContext, key: string, params: { year?: number; month?: number; financial?: boolean; groupBy?: string; detail?: boolean; employeeId?: string }): Promise<HrReportPayload> {
   const now = new Date();
   const year = params.year ?? now.getUTCFullYear();
   const month = params.month ?? now.getUTCMonth() + 1;
@@ -521,7 +523,7 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
       return {
         title: `Form 16 ${p.label}`,
         filterNote:
-          "From approved and paid payrolls only. Part A: TDS by quarter (Q1 Apr–Jun, Q2 Jul–Sep, Q3 Oct–Dec, Q4 Jan–Mar). Part B: gross salary, standard deduction u/s 16(ia) and professional tax u/s 16(iii). HRA exemption u/s 10(13A), other Chapter VI-A deductions and income from other sources are not tracked here — add them from the employee's declarations before issuing the certificate. Employee PF is shown for 80C reference.",
+          "From approved and paid payrolls only. Part A: TDS by quarter (Q1 Apr–Jun, Q2 Jul–Sep, Q3 Oct–Dec, Q4 Jan–Mar). Part B: gross salary, standard deduction u/s 16(ia) and professional tax u/s 16(iii). HRA exemption u/s 10(13A), other Chapter VI-A deductions and income from other sources are not tracked here — add them from the employee's declarations before issuing the certificate. Employee PF is shown for 80C reference. From tax year 2026-27 the certificate is Form 130 under the Income-tax Rules, 2026, and the section numbers are those of the Income-tax Act, 2025.",
         columns: [
           { key: "employeeCode", label: "Emp. code" },
           { key: "name", label: "Name" },
@@ -554,32 +556,29 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
       };
     }
 
+    case "salary-breakdown":
+      return salaryBreakdown(ctx, { year, month, groupBy: params.groupBy === "STRUCTURE" ? "STRUCTURE" : "DEPARTMENT", detail: Boolean(params.detail) });
+
+    case "form-10":
+      return form10(ctx, year, month);
+
+    case "form-12":
+      return form12(ctx);
+
+    case "form-15":
+      return form15(ctx, year);
+
+    case "form-16-leave-book":
+      return form16LeaveBook(ctx, year, params.employeeId);
+
     case "pf-statement": {
-      const { slips } = await liveRun(ctx, year, month);
-      const rows = slips
-        .filter((s) => lineAmount(s.deductions, "PF").gt(0))
-        .map((s) => {
-          const epfWages = d(s.pfWages);
-          const epsWages = Decimal.min(epfWages, 15000);
-          const ee = lineAmount(s.deductions, "PF");
-          const eps = epsWages.times("0.0833").toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
-          return {
-            uan: s.employee?.uanNumber ?? "",
-            name: s.employee?.name ?? "",
-            grossWages: money(s.grossEarnings),
-            epfWages: money(epfWages),
-            epsWages: money(epsWages),
-            edliWages: money(epsWages),
-            eeShare: money(ee),
-            epsShare: money(eps),
-            erShare: money(ee.minus(eps)),
-            ncpDays: s.lopDays,
-          };
-        });
+      const r = await pfEcr(ctx, year, month);
+      const c = r.challan;
       return {
-        title: `PF Statement ${monthLabel(month, year)}`,
-        filterNote: "Columns follow the EPFO ECR upload: EPS is 8.33% of wages up to ₹15,000, the employer's EPF share is the rest of 12%.",
+        title: `PF Statement ${r.period}`,
+        filterNote: `${r.run.runNumber} · ${r.run.status.toLowerCase()}. Columns follow the EPFO ECR upload, in whole rupees: EPS is 8.33% of wages up to the statutory ceiling (₹${r.ceiling} at the month's end), the employer's EPF share is the rest of the employer contribution. Challan figures are an estimate with the usual charges (administration 0.5%, at least ₹500; EDLI 0.5%); the portal's own challan is final.`,
         columns: [
+          { key: "employeeCode", label: "Emp. code" },
           { key: "uan", label: "UAN" },
           { key: "name", label: "Member name" },
           { key: "grossWages", label: "Gross wages", type: "money" },
@@ -590,9 +589,21 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
           { key: "epsShare", label: "EPS contribution", type: "money" },
           { key: "erShare", label: "EPF diff (ER)", type: "money" },
           { key: "ncpDays", label: "NCP days", type: "number" },
+          { key: "refund", label: "Refund of advances", type: "money" },
+          { key: "problem", label: "To correct" },
         ],
-        rows,
-        totals: sumColumns(rows, ["grossWages", "epfWages", "epsWages", "edliWages", "eeShare", "epsShare", "erShare"]),
+        rows: r.rows.map((row) => ({ ...row })),
+        totals: sumColumns(r.rows as unknown as Record<string, unknown>[], ["grossWages", "epfWages", "epsWages", "edliWages", "eeShare", "epsShare", "erShare"]),
+        summary: [
+          { label: "Members", value: String(r.rows.length) },
+          { label: "A/c 1 EPF", value: c.account1.toFixed(2) },
+          { label: "A/c 10 EPS", value: c.account10.toFixed(2) },
+          { label: "A/c 2 Administration", value: c.account2.toFixed(2) },
+          { label: "A/c 21 EDLI", value: c.account21.toFixed(2) },
+          { label: "Challan total (estimate)", value: c.total.toFixed(2) },
+        ],
+        issues: r.issues,
+        ecr: { ready: r.ready, failing: r.failing },
       };
     }
 

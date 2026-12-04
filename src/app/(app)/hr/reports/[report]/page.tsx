@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { notFound, useParams } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api/client";
-import { hrReport } from "@/lib/hr/reportCatalog";
+import { hrReport, type HrReportPayload } from "@/lib/hr/reportCatalog";
+import HelpPanel from "@/components/hr/HelpPanel";
+import ConfirmDialog from "@/components/table/ConfirmDialog";
 import PageHeader from "@/components/ui/PageHeader";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
@@ -11,15 +13,6 @@ import { MonthPicker, downloadHref, fmtDate } from "@/components/hr/HrKit";
 import { formatMoney, formatQuantity } from "@/lib/format/number";
 import { IconDownload, IconRefresh } from "@/components/icons";
 import Select from "@/components/ui/Select";
-
-interface Report {
-  title: string;
-  columns: { key: string; label: string; type?: string }[];
-  rows: Record<string, unknown>[];
-  totals?: Record<string, string>;
-  summary?: { label: string; value: string }[];
-  filterNote?: string;
-}
 
 function lastMonth() {
   const d = new Date();
@@ -36,20 +29,30 @@ function cell(v: unknown, type?: string) {
   return String(v);
 }
 
-/** One HR report (each has its own entry under HR Reports in the sidebar). */
+/** One HR report (each has its own entry under HR Reports, Statutory Forms or Incentive Reports in the sidebar). */
 export default function HrReportPage() {
   const { report: key } = useParams<{ report: string }>();
   const def = hrReport(key);
   if (!def) notFound();
   const [period, setPeriod] = useState(lastMonth());
   const [financial, setFinancial] = useState(false);
-  const [report, setReport] = useState<Report | null>(null);
+  const [report, setReport] = useState<HrReportPayload | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
 
+  const [groupBy, setGroupBy] = useState("DEPARTMENT");
+  const [detail, setDetail] = useState(false);
+  const [employeeId, setEmployeeId] = useState("");
+  // Kept while the report reloads, so the chosen employee stays in the list.
+  const [people, setPeople] = useState<{ id: string; label: string }[]>([]);
+  const [confirmSkip, setConfirmSkip] = useState(false);
+
   const needs = def.needs;
-  const params: Record<string, number> =
+  const isBreakdown = key === "salary-breakdown";
+  const isLeaveBook = key === "form-16-leave-book";
+  const scope: Record<string, number> =
     needs === "month" ? { year: period.year, month: period.month } : needs === "year" ? { year: period.year } : needs === "period" ? { year: period.year, fy: financial ? 1 : 0 } : needs === "fy" ? { year: period.year, fy: 1 } : {};
+  const params: Record<string, string | number> = { ...scope, ...(isBreakdown ? { groupBy, detail: detail ? 1 : 0 } : {}), ...(isLeaveBook && employeeId ? { employeeId } : {}) };
   const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
 
   // Bumped by the refresh button to fetch the same report again.
@@ -62,9 +65,11 @@ export default function HrReportPage() {
     setLoading(true);
     setError(null);
     setReport(null);
-    apiFetch<Report>(`/api/hr/reports/${key}?${qs}`)
+    apiFetch<HrReportPayload>(`/api/hr/reports/${key}?${qs}`)
       .then((r) => {
-        if (!cancelled) setReport(r);
+        if (cancelled) return;
+        setReport(r);
+        if (r.people) setPeople(r.people);
       })
       .catch((err) => {
         if (!cancelled) setError(err);
@@ -76,6 +81,8 @@ export default function HrReportPage() {
       cancelled = true;
     };
   }, [key, qs, tick]);
+
+  const ecrHref = (skip: boolean) => `/api/hr/reports/pf-statement?${new URLSearchParams({ year: String(period.year), month: String(period.month), format: "txt", ...(skip ? { skip: "1" } : {}) }).toString()}`;
 
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
 
@@ -92,9 +99,22 @@ export default function HrReportPage() {
             <a href={downloadHref(`/api/hr/reports/${key}`, params, "csv")} className="button buttonSecondary">
               <IconDownload /> CSV
             </a>
+            {report?.ecr &&
+              report.ecr.ready > 0 &&
+              (report.ecr.failing === 0 ? (
+                <a href={ecrHref(false)} className="button buttonPrimary">
+                  <IconDownload /> ECR text file
+                </a>
+              ) : (
+                <button type="button" className="button buttonPrimary" onClick={() => setConfirmSkip(true)}>
+                  <IconDownload /> ECR text file
+                </button>
+              ))}
           </>
         }
       />
+
+      <HelpPanel key={key} topic={key} />
 
       <div className="toolbar">
         {needs === "none" && <span className="hrMuted">As of today</span>}
@@ -132,6 +152,28 @@ export default function HrReportPage() {
             ))}
           </Select>
         )}
+        {isBreakdown && (
+          <>
+            <Select className="select" style={{ width: "auto" }} value={groupBy} onChange={(e) => setGroupBy(e.target.value)} aria-label="Add up by">
+              <option value="DEPARTMENT">Department wise</option>
+              <option value="STRUCTURE">Salary structure wise</option>
+            </Select>
+            <label className="checkboxRow">
+              <input type="checkbox" checked={detail} onChange={(e) => setDetail(e.target.checked)} />
+              Show employees
+            </label>
+          </>
+        )}
+        {isLeaveBook && (
+          <Select className="select" style={{ width: "auto", maxWidth: "18rem" }} value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} aria-label="Employee">
+            <option value="">All employees</option>
+            {people.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </Select>
+        )}
         <div className="toolbarRight">
           <button type="button" className="button buttonSecondary buttonIcon" onClick={load} disabled={loading} aria-label="Refresh">
             {loading ? <span className="spinner" /> : <IconRefresh />}
@@ -149,6 +191,11 @@ export default function HrReportPage() {
           ))}
         </div>
       )}
+      {report?.issues?.map((i) => (
+        <div key={i.message} className={`banner ${i.level === "error" ? "bannerError" : "bannerWarning"}`} style={{ marginBottom: "0.75rem" }}>
+          <span>{i.message}</span>
+        </div>
+      ))}
       {report?.filterNote && <p className="hrMuted">{report.filterNote}</p>}
 
       {error !== null && !isForbidden(error) && (
@@ -177,7 +224,7 @@ export default function HrReportPage() {
                 </tr>
               )}
               {report?.rows.map((r, i) => (
-                <tr key={i}>
+                <tr key={i} style={r._bold ? { fontWeight: 600 } : undefined}>
                   {report.columns.map((c) => (
                     <td key={c.key} className={c.type === "money" || c.type === "number" ? "numCell" : undefined}>
                       {cell(r[c.key], c.type)}
@@ -189,7 +236,7 @@ export default function HrReportPage() {
                 <tr>
                   {report.columns.map((c, i) => (
                     <td key={c.key} className={c.type === "money" || c.type === "number" ? "numCell" : undefined}>
-                      <strong>{i === 0 ? "Total" : report.totals?.[c.key] !== undefined ? formatMoney(report.totals[c.key]) : ""}</strong>
+                      <strong>{i === 0 ? "Total" : report.totals?.[c.key] !== undefined ? cell(report.totals[c.key], c.type ?? "money") : ""}</strong>
                     </td>
                   ))}
                 </tr>
@@ -197,6 +244,21 @@ export default function HrReportPage() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {confirmSkip && report?.ecr && (
+        <ConfirmDialog
+          title={`Leave out ${report.ecr.failing} member${report.ecr.failing === 1 ? "" : "s"}?`}
+          message={`The portal would refuse their lines (see “To correct”), so the file will have only the other ${report.ecr.ready}. Correct the employee records first to file everyone together, or file the rest later as a supplementary return.`}
+          confirmLabel="Download without them"
+          cancelLabel="Back"
+          tone="primary"
+          onConfirm={() => {
+            window.location.assign(ecrHref(true));
+            setConfirmSkip(false);
+          }}
+          onCancel={() => setConfirmSkip(false)}
+        />
       )}
     </>
   );

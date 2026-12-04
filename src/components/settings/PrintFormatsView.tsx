@@ -230,6 +230,7 @@ export default function PrintFormatsView({ initialType }: { initialType?: string
       {preview && (
         <Modal
           title={PRINT_LAYOUTS[preview].name}
+          saveKey={false}
           subtitle={`${type.label} · sample data with your business details`}
           onClose={() => setPreview(null)}
           width={PAPER_SIZES[PRINT_LAYOUTS[preview].size].thermal ? "28rem" : "56rem"}

@@ -23,13 +23,17 @@ const config: SimpleListConfig = {
     </Link>
   ),
   columns: [
-    { key: "orderNumber", label: "Bill No", link: true },
+    { key: "orderNumber", label: "Bill No", link: true, filter: true },
     { key: "orderDate", label: "Time", type: "datetime" },
-    { key: "customerName", label: "Customer" },
+    { key: "customerName", label: "Customer", filter: true },
     { key: "itemCount", label: "Qty", type: "number" },
-    { key: "paymentModes", label: "Paid by" },
-    { key: "totals.grandTotal", label: "Total", type: "money" },
-    { key: "refundedAmount", label: "Refunded", type: "money" },
+    { key: "paymentModes", label: "Paid by", filter: [
+        { value: "CASH", label: "Cash" },
+        { value: "CARD", label: "Card" },
+        { value: "UPI", label: "UPI" },
+      ] },
+    { key: "totals.grandTotal", label: "Total", type: "money", filter: true },
+    { key: "refundedAmount", label: "Refunded", type: "money", filter: true },
     { key: "status", label: "Status", type: "status" },
   ],
   summary: (r) => (

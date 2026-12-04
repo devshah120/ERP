@@ -1,6 +1,7 @@
 import mongoose, { Types } from "mongoose";
 import Decimal from "decimal.js";
 import { z } from "zod";
+import { addColumnFilters, refName } from "@/lib/table/serverFilters";
 import { AppError } from "@/lib/errors/AppError";
 import { Business } from "@/models/Business";
 import { FinancialYear } from "@/models/FinancialYear";
@@ -594,6 +595,17 @@ export async function listStockDocuments(
     }
     filter.documentDate = range;
   }
+  await addColumnFilters(filter, searchParams, {
+    documentNumber: {},
+    documentDate: { type: "date" },
+    warehouseName: { where: refName(Warehouse, ctx.businessId, "warehouseId") },
+    fromWarehouseName: { where: refName(Warehouse, ctx.businessId, "fromWarehouseId") },
+    toWarehouseName: { where: refName(Warehouse, ctx.businessId, "toWarehouseId") },
+    reason: {},
+    totalValueChange: { type: "money" },
+    totalQuantity: { type: "number" },
+    status: {},
+  });
 
   const skip = (parsed.page - 1) * pageSize;
   const [docs, total] = await Promise.all([

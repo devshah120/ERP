@@ -213,7 +213,7 @@ export default function ShiftAssignView({ target }: { target: "employees" | "con
                   ))}
                 <option value="default">{defaultLabel}</option>
               </Select>
-              <button type="button" className="button buttonPrimary" onClick={assign} disabled={saving || selected.size === 0 || !assignTo}>
+              <button type="button" data-save className="button buttonPrimary" onClick={assign} disabled={saving || selected.size === 0 || !assignTo}>
                 {saving && <span className="spinner" />} Assign
               </button>
               {selected.size > 0 && (

@@ -12,7 +12,7 @@ export interface ExportPayload {
   /** Sheet/file title, e.g. "Sales Register". */
   title: string;
   columns: ExportColumn[];
-  /** A row with `_bold: true` (a subtotal) is written in bold. */
+  /** A row with `_bold: true` (a subtotal or closing line) is written in bold. */
   rows: Record<string, unknown>[];
   /** Optional footer totals keyed by column. */
   totals?: Record<string, string>;

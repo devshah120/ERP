@@ -195,7 +195,7 @@ export default function LabourMonthAttendancePage() {
     }
   }
 
-  useShortcutScope({ onSave: canEdit ? () => void save() : undefined, onRefresh: load });
+  useShortcutScope({ onRefresh: load });
 
   const options = useMemo(() => (sheet?.workers ?? []).map((w) => ({ value: w.id, label: w.name, detail: w.code })), [sheet]);
   const contractorById = useMemo(() => new Map((worker?.contractors ?? []).map((c) => [c.id, c])), [worker]);
@@ -230,7 +230,7 @@ export default function LabourMonthAttendancePage() {
               </Link>
             )}
             {canEdit && (
-              <button type="button" className="button buttonPrimary" onClick={save} disabled={saving || dirty.size === 0} title="Save (Ctrl + S)">
+              <button type="button" data-save className="button buttonPrimary" onClick={save} disabled={saving || dirty.size === 0} title="Save (Ctrl + S)">
                 {saving ? <span className="spinner" /> : <IconSave />} Save {dirty.size > 0 ? `(${dirty.size})` : ""}
               </button>
             )}

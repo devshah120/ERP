@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { useAuth } from "../AuthProvider";
+import { FilterRow, NoMatches, TableTools, useTableView, type ViewColumn } from "@/components/table/TableView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
@@ -178,6 +179,29 @@ export default function InventoryOverviewPage() {
 
   const maxWhValue = Math.max(1, ...byWarehouse.map((w) => w.value));
 
+  const toolbar = (
+    <>
+      <SearchBox value={query} onChange={setQuery} placeholder="Search item, code or SKU…" width="18rem" />
+      <Select className="select" value={warehouse} onChange={(e) => setWarehouse(e.target.value)} aria-label="Warehouse">
+        <option value="">All warehouses</option>
+        {warehouses.map((w) => (
+          <option key={w} value={w}>
+            {w}
+          </option>
+        ))}
+      </Select>
+      <label className="checkboxRow" style={{ marginLeft: "0.25rem" }}>
+        <input type="checkbox" checked={onlyAttention} onChange={(e) => setOnlyAttention(e.target.checked)} />
+        Only low or out of stock
+      </label>
+    </>
+  );
+  const reportLink = (
+    <Link href="/reports/stock-summary" className="textLink" style={{ fontSize: "0.8125rem" }}>
+      Full stock summary report <IconArrowRight style={{ verticalAlign: "-2px" }} />
+    </Link>
+  );
+
   return (
     <>
       <PageHeader
@@ -232,44 +256,34 @@ export default function InventoryOverviewPage() {
         ))}
       </div>
 
-      {tab !== "movements" && (
-        <div className="toolbar">
-          <SearchBox value={query} onChange={setQuery} placeholder="Search item, code or SKU…" width="18rem" />
-          <Select className="select" value={warehouse} onChange={(e) => setWarehouse(e.target.value)} aria-label="Warehouse">
-            <option value="">All warehouses</option>
-            {warehouses.map((w) => (
-              <option key={w} value={w}>
-                {w}
-              </option>
-            ))}
-          </Select>
-          <label className="checkboxRow" style={{ marginLeft: "0.25rem" }}>
-            <input type="checkbox" checked={onlyAttention} onChange={(e) => setOnlyAttention(e.target.checked)} />
-            Only low or out of stock
-          </label>
-          <div className="toolbarRight">
-            <Link href="/reports/stock-summary" className="textLink" style={{ fontSize: "0.8125rem" }}>
-              Full stock summary report <IconArrowRight style={{ verticalAlign: "-2px" }} />
-            </Link>
-          </div>
-        </div>
-      )}
-
       {tab === "item" && (
-        <div className="tableWrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Item</th>
-                <th>Code</th>
-                <th className="numCell">Variants</th>
-                <th className="numCell">Warehouses</th>
-                <th className="numCell">On hand</th>
-                <th className="numCell">Value</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
+        <StockTable
+          id="inventory-item"
+          toolbar={toolbar}
+          tools={reportLink}
+          columns={[
+            { key: "name", label: "Item" },
+            { key: "code", label: "Code" },
+            { key: "variants", label: "Variants", type: "number", value: (r) => r.variants.size },
+            { key: "whs", label: "Warehouses", type: "number", value: (r) => r.whs.size },
+            { key: "qty", label: "On hand", type: "number" },
+            { key: "value", label: "Value", type: "money" },
+            { key: "status", label: "Status", value: (r) => itemStatus(r.qty, r.worst).label },
+          ]}
+          rows={byItem}
+          head={
+            <tr>
+              <th>Item</th>
+              <th>Code</th>
+              <th className="numCell">Variants</th>
+              <th className="numCell">Warehouses</th>
+              <th className="numCell">On hand</th>
+              <th className="numCell">Value</th>
+              <th>Status</th>
+            </tr>
+          }
+          states={
+            <>
               {!stock && <SkeletonRows columns={7} />}
               {stock && byItem.length === 0 && (
                 <tr>
@@ -278,38 +292,50 @@ export default function InventoryOverviewPage() {
                   </td>
                 </tr>
               )}
-              {byItem.map((i) => (
-                <tr key={i.code}>
-                  <td>{i.href ? <Link href={i.href} className="cellPrimary">{i.name}</Link> : <span className="cellPrimary">{i.name}</span>}</td>
-                  <td className="cellMono cellMuted">{i.code}</td>
-                  <td className="numCell">{i.variants.size || "—"}</td>
-                  <td className="numCell">{i.whs.size}</td>
-                  <td className="numCell">{formatQuantity(i.qty)}</td>
-                  <td className="numCell">₹{formatMoney(i.value)}</td>
-                  <td>
-                    <ItemStatus qty={i.qty} worst={i.worst} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            </>
+          }
+          row={(i) => (
+            <tr key={i.code}>
+              <td>{i.href ? <Link href={i.href} className="cellPrimary">{i.name}</Link> : <span className="cellPrimary">{i.name}</span>}</td>
+              <td className="cellMono cellMuted">{i.code}</td>
+              <td className="numCell">{i.variants.size || "—"}</td>
+              <td className="numCell">{i.whs.size}</td>
+              <td className="numCell">{formatQuantity(i.qty)}</td>
+              <td className="numCell">₹{formatMoney(i.value)}</td>
+              <td>
+                <ItemStatus qty={i.qty} worst={i.worst} />
+              </td>
+            </tr>
+          )}
+        />
       )}
 
       {tab === "warehouse" && (
-        <div className="tableWrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Warehouse</th>
-                <th className="numCell">Stock lines</th>
-                <th className="numCell">On hand</th>
-                <th className="numCell">Value</th>
-                <th style={{ width: "28%" }}>Share of value</th>
-                <th className="numCell">Need attention</th>
-              </tr>
-            </thead>
-            <tbody>
+        <StockTable
+          id="inventory-warehouse"
+          toolbar={toolbar}
+          tools={reportLink}
+          columns={[
+            { key: "name", label: "Warehouse" },
+            { key: "lines", label: "Stock lines", type: "number" },
+            { key: "qty", label: "On hand", type: "number" },
+            { key: "value", label: "Value", type: "money" },
+            { key: "share", label: "Share of value", noFilter: true },
+            { key: "attention", label: "Need attention", type: "number" },
+          ]}
+          rows={byWarehouse}
+          head={
+            <tr>
+              <th>Warehouse</th>
+              <th className="numCell">Stock lines</th>
+              <th className="numCell">On hand</th>
+              <th className="numCell">Value</th>
+              <th style={{ width: "28%" }}>Share of value</th>
+              <th className="numCell">Need attention</th>
+            </tr>
+          }
+          states={
+            <>
               {!stock && <SkeletonRows columns={6} />}
               {stock && byWarehouse.length === 0 && (
                 <tr>
@@ -318,49 +344,64 @@ export default function InventoryOverviewPage() {
                   </td>
                 </tr>
               )}
-              {byWarehouse.map((w) => (
-                <tr key={w.name}>
-                  <td className="cellPrimary">{w.name}</td>
-                  <td className="numCell">{w.lines}</td>
-                  <td className="numCell">{formatQuantity(w.qty)}</td>
-                  <td className="numCell">₹{formatMoney(w.value)}</td>
-                  <td>
-                    <span className="stockLevel" style={{ width: "100%" }}>
-                      <span className="stockLevelTrack">
-                        <span className="stockLevelFill" style={{ width: `${Math.max(2, (w.value / maxWhValue) * 100)}%` }} />
-                      </span>
-                      <span className="cellMuted tabular" style={{ minWidth: "3rem", textAlign: "right" }}>
-                        {totals.value > 0 ? `${((w.value / totals.value) * 100).toFixed(0)}%` : "—"}
-                      </span>
-                    </span>
-                  </td>
-                  <td className="numCell">
-                    {w.attention > 0 ? <span className="badge badgeWarning">{w.attention}</span> : <span className="cellMuted">0</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            </>
+          }
+          row={(w) => (
+            <tr key={w.name}>
+              <td className="cellPrimary">{w.name}</td>
+              <td className="numCell">{w.lines}</td>
+              <td className="numCell">{formatQuantity(w.qty)}</td>
+              <td className="numCell">₹{formatMoney(w.value)}</td>
+              <td>
+                <span className="stockLevel" style={{ width: "100%" }}>
+                  <span className="stockLevelTrack">
+                    <span className="stockLevelFill" style={{ width: `${Math.max(2, (w.value / maxWhValue) * 100)}%` }} />
+                  </span>
+                  <span className="cellMuted tabular" style={{ minWidth: "3rem", textAlign: "right" }}>
+                    {totals.value > 0 ? `${((w.value / totals.value) * 100).toFixed(0)}%` : "—"}
+                  </span>
+                </span>
+              </td>
+              <td className="numCell">
+                {w.attention > 0 ? <span className="badge badgeWarning">{w.attention}</span> : <span className="cellMuted">0</span>}
+              </td>
+            </tr>
+          )}
+        />
       )}
 
       {tab === "variant" && (
-        <div className="tableWrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Item</th>
-                <th>SKU</th>
-                <th>Colour</th>
-                <th>Size</th>
-                <th>Warehouse</th>
-                <th className="numCell">On hand</th>
-                <th className="numCell">Available</th>
-                <th className="numCell">Reorder at</th>
-                <th>Level</th>
-              </tr>
-            </thead>
-            <tbody>
+        <StockTable
+          id="inventory-variant"
+          toolbar={toolbar}
+          tools={reportLink}
+          columns={[
+            { key: "itemName", label: "Item" },
+            { key: "variantSku", label: "SKU" },
+            { key: "color", label: "Colour", value: (r) => variantMap.get(r.variantSku)?.color ?? "" },
+            { key: "size", label: "Size", value: (r) => variantMap.get(r.variantSku)?.size ?? "" },
+            { key: "warehouse", label: "Warehouse" },
+            { key: "quantity", label: "On hand", type: "number" },
+            { key: "available", label: "Available", type: "number" },
+            { key: "reorderLevel", label: "Reorder at", type: "number" },
+            { key: "level", label: "Level", value: (r) => LEVEL_BADGE[levelOf(r.quantity, r.reorderLevel)].label },
+          ]}
+          rows={filtered}
+          head={
+            <tr>
+              <th>Item</th>
+              <th>SKU</th>
+              <th>Colour</th>
+              <th>Size</th>
+              <th>Warehouse</th>
+              <th className="numCell">On hand</th>
+              <th className="numCell">Available</th>
+              <th className="numCell">Reorder at</th>
+              <th>Level</th>
+            </tr>
+          }
+          states={
+            <>
               {!stock && <SkeletonRows columns={9} />}
               {stock && filtered.length === 0 && (
                 <tr>
@@ -369,50 +410,60 @@ export default function InventoryOverviewPage() {
                   </td>
                 </tr>
               )}
-              {filtered.map((r, idx) => {
-                const v = variantMap.get(r.variantSku);
-                const lv = levelOf(r.quantity, r.reorderLevel);
-                const pct = r.reorderLevel > 0 ? Math.min(100, (r.quantity / (r.reorderLevel * 2)) * 100) : r.quantity > 0 ? 100 : 0;
-                return (
-                  <tr key={`${r.itemCode}-${r.variantSku}-${r.warehouse}-${idx}`}>
-                    <td>{r.itemNameHref ? <Link href={r.itemNameHref} className="cellPrimary">{r.itemName}</Link> : r.itemName}</td>
-                    <td className="cellMono cellMuted">{r.variantSku}</td>
-                    <td>{v?.color || <span className="cellMuted">—</span>}</td>
-                    <td>{v?.size || <span className="cellMuted">—</span>}</td>
-                    <td className="cellMuted">{r.warehouse}</td>
-                    <td className="numCell">{formatQuantity(r.quantity)}</td>
-                    <td className="numCell">{formatQuantity(r.available)}</td>
-                    <td className="numCell cellMuted">{r.reorderLevel > 0 ? formatQuantity(r.reorderLevel) : "—"}</td>
-                    <td>
-                      <span className="stockLevel" title={LEVEL_BADGE[lv].label}>
-                        <span className="stockLevelTrack">
-                          <span className={`stockLevelFill ${lv === "low" ? "low" : lv === "ok" ? "" : "out"}`} style={{ width: `${Math.max(3, pct)}%` }} />
-                        </span>
-                        <span className={`badge ${LEVEL_BADGE[lv].cls}`}>{LEVEL_BADGE[lv].label}</span>
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+            </>
+          }
+          row={(r, idx) => {
+            const v = variantMap.get(r.variantSku);
+            const lv = levelOf(r.quantity, r.reorderLevel);
+            const pct = r.reorderLevel > 0 ? Math.min(100, (r.quantity / (r.reorderLevel * 2)) * 100) : r.quantity > 0 ? 100 : 0;
+            return (
+              <tr key={`${r.itemCode}-${r.variantSku}-${r.warehouse}-${idx}`}>
+                <td>{r.itemNameHref ? <Link href={r.itemNameHref} className="cellPrimary">{r.itemName}</Link> : r.itemName}</td>
+                <td className="cellMono cellMuted">{r.variantSku}</td>
+                <td>{v?.color || <span className="cellMuted">—</span>}</td>
+                <td>{v?.size || <span className="cellMuted">—</span>}</td>
+                <td className="cellMuted">{r.warehouse}</td>
+                <td className="numCell">{formatQuantity(r.quantity)}</td>
+                <td className="numCell">{formatQuantity(r.available)}</td>
+                <td className="numCell cellMuted">{r.reorderLevel > 0 ? formatQuantity(r.reorderLevel) : "—"}</td>
+                <td>
+                  <span className="stockLevel" title={LEVEL_BADGE[lv].label}>
+                    <span className="stockLevelTrack">
+                      <span className={`stockLevelFill ${lv === "low" ? "low" : lv === "ok" ? "" : "out"}`} style={{ width: `${Math.max(3, pct)}%` }} />
+                    </span>
+                    <span className={`badge ${LEVEL_BADGE[lv].cls}`}>{LEVEL_BADGE[lv].label}</span>
+                  </span>
+                </td>
+              </tr>
+            );
+          }}
+        />
       )}
 
       {tab === "movements" && (
-        <div className="tableWrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>When</th>
-                <th>Item</th>
-                <th>SKU</th>
-                <th>Movement</th>
-                <th className="numCell">Quantity</th>
-                <th>Document</th>
-              </tr>
-            </thead>
-            <tbody>
+        <StockTable
+          id="inventory-movements"
+          columns={[
+            { key: "date", label: "When", type: "datetime" },
+            { key: "itemName", label: "Item" },
+            { key: "variantSku", label: "SKU" },
+            { key: "movementType", label: "Movement", value: (r) => humanizeStatus(r.movementType) },
+            { key: "quantity", label: "Quantity", type: "number" },
+            { key: "documentNumber", label: "Document" },
+          ]}
+          rows={ledger}
+          head={
+            <tr>
+              <th>When</th>
+              <th>Item</th>
+              <th>SKU</th>
+              <th>Movement</th>
+              <th className="numCell">Quantity</th>
+              <th>Document</th>
+            </tr>
+          }
+          states={
+            <>
               {!ledger && <SkeletonRows columns={6} />}
               {ledger && ledger.length === 0 && (
                 <tr>
@@ -421,41 +472,93 @@ export default function InventoryOverviewPage() {
                   </td>
                 </tr>
               )}
-              {ledger?.map((m, i) => (
-                <tr key={i}>
-                  <td className="cellMuted">
-                    {new Date(m.date).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
-                  </td>
-                  <td>{m.itemNameHref ? <Link href={m.itemNameHref} className="cellPrimary">{m.itemName}</Link> : m.itemName}</td>
-                  <td className="cellMono cellMuted">{m.variantSku}</td>
-                  <td>
-                    <span className={`badge badgePlain ${m.quantity >= 0 ? "badgeSuccess" : "badgeNeutral"}`}>{humanizeStatus(m.movementType)}</span>
-                  </td>
-                  <td className={`numCell ${m.quantity >= 0 ? "stockGain" : "stockLoss"}`}>
-                    {m.quantity > 0 ? "+" : ""}
-                    {formatQuantity(m.quantity)}
-                  </td>
-                  <td>
-                    {m.documentNumberHref ? (
-                      <Link href={m.documentNumberHref} className="cellLink cellMono">
-                        {m.documentNumber}
-                      </Link>
-                    ) : (
-                      m.documentNumber
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+            </>
+          }
+          row={(m, i) => (
+            <tr key={i}>
+              <td className="cellMuted">
+                {new Date(m.date).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
+              </td>
+              <td>{m.itemNameHref ? <Link href={m.itemNameHref} className="cellPrimary">{m.itemName}</Link> : m.itemName}</td>
+              <td className="cellMono cellMuted">{m.variantSku}</td>
+              <td>
+                <span className={`badge badgePlain ${m.quantity >= 0 ? "badgeSuccess" : "badgeNeutral"}`}>{humanizeStatus(m.movementType)}</span>
+              </td>
+              <td className={`numCell ${m.quantity >= 0 ? "stockGain" : "stockLoss"}`}>
+                {m.quantity > 0 ? "+" : ""}
+                {formatQuantity(m.quantity)}
+              </td>
+              <td>
+                {m.documentNumberHref ? (
+                  <Link href={m.documentNumberHref} className="cellLink cellMono">
+                    {m.documentNumber}
+                  </Link>
+                ) : (
+                  m.documentNumber
+                )}
+              </td>
+            </tr>
+          )}
+          footer={
           <div className="tableFooter">
             <span>Latest 15 movements</span>
             <Link href="/stock-ledger" className="textLink">
               Full stock ledger <IconArrowRight style={{ verticalAlign: "-2px" }} />
             </Link>
           </div>
-        </div>
+          }
+        />
       )}
+    </>
+  );
+}
+
+/** One tab's table with its own column filters and column choice. Only the open tab is mounted, so the keys act on it. */
+function StockTable<T>({
+  id,
+  columns,
+  rows,
+  toolbar,
+  tools,
+  head,
+  states,
+  row,
+  footer,
+}: {
+  id: string;
+  columns: ViewColumn<T>[];
+  rows: readonly T[] | null;
+  toolbar?: ReactNode;
+  tools?: ReactNode;
+  head: ReactNode;
+  states: ReactNode;
+  row: (row: T, index: number) => ReactNode;
+  footer?: ReactNode;
+}) {
+  const view = useTableView<T>(id, columns, rows);
+  return (
+    <>
+      <div className="toolbar">
+        {toolbar}
+        <div className="toolbarRight">
+          {tools}
+          <TableTools view={view} />
+        </div>
+      </div>
+      <div className="tableWrap">
+        <table className="table" {...view.tableProps}>
+          <thead>
+            {head}
+            <FilterRow view={view} />
+          </thead>
+          <tbody>
+            {states}
+            <NoMatches view={view} />
+            {view.rows.map(row)}
+          </tbody>
+        </table>
+        {footer}
+      </div>
     </>
   );
 }
@@ -465,14 +568,18 @@ export default function InventoryOverviewPage() {
  * warehouse is "partly out", not "out of stock" — the line-level detail is
  * on the size & colour tab.
  */
+function itemStatus(qty: number, worst: string): { cls: string; label: string; title?: string } {
+  if (qty <= 0) return { cls: "badgeDanger", label: qty < 0 ? "Negative" : "Out of stock" };
+  if (worst === "out" || worst === "negative") return { cls: "badgeWarning", label: "Partly out", title: "At least one variant or warehouse has nothing on hand" };
+  if (worst === "low") return { cls: "badgeWarning", label: "Low" };
+  return { cls: "badgeSuccess", label: "In stock" };
+}
+
 function ItemStatus({ qty, worst }: { qty: number; worst: string }) {
-  if (qty <= 0) return <span className="badge badgeDanger">{qty < 0 ? "Negative" : "Out of stock"}</span>;
-  if (worst === "out" || worst === "negative")
-    return (
-      <span className="badge badgeWarning" title="At least one variant or warehouse has nothing on hand">
-        Partly out
-      </span>
-    );
-  if (worst === "low") return <span className="badge badgeWarning">Low</span>;
-  return <span className="badge badgeSuccess">In stock</span>;
+  const s = itemStatus(qty, worst);
+  return (
+    <span className={`badge ${s.cls}`} title={s.title}>
+      {s.label}
+    </span>
+  );
 }

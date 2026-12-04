@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch, ApiError } from "@/lib/api/client";
+import { FilterRow, TableTools, useServerTableView } from "@/components/table/TableView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import SearchBox from "@/components/ui/SearchBox";
 import Pagination from "@/components/ui/Pagination";
@@ -96,11 +97,26 @@ export default function CorrectionRequests({
     return () => clearTimeout(t);
   }, [query]);
 
+  const tv = useServerTableView(
+    "hr-corrections",
+    [
+      { key: "requestNumber", label: "Request", server: true },
+      { key: "employeeName", label: "Employee", server: true },
+      { key: "date", label: "Day", type: "date", server: true },
+      { key: "change", label: "Change", server: true, options: Object.entries(DAY_LABELS).slice(0, 4).map(([value, label]) => ({ value, label: `→ ${label}` })) },
+      { key: "reason", label: "Reason", server: true },
+      { key: "status", label: "Status" },
+      { key: "actions", label: "Actions", fixed: true },
+    ],
+    () => setPage(1)
+  );
+  const columnFilters = tv.params;
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+      const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize), ...columnFilters });
       if (status) p.set("status", status);
       if (applied) p.set("query", applied);
       const r = await apiFetch<{ items: CorrectionRow[] } & CorrectionSummary>(`${listUrl}?${p.toString()}`);
@@ -111,7 +127,7 @@ export default function CorrectionRequests({
     } finally {
       setLoading(false);
     }
-  }, [listUrl, page, pageSize, status, applied, onSummary]);
+  }, [listUrl, page, pageSize, status, applied, onSummary, columnFilters]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -151,6 +167,7 @@ export default function CorrectionRequests({
           <option value="CANCELLED">Withdrawn</option>
         </Select>
         <div className="toolbarRight">
+          <TableTools view={tv} />
           <button type="button" className="button buttonSecondary buttonIcon" onClick={load} disabled={loading} aria-label="Refresh">
             {loading ? <span className="spinner" /> : <IconRefresh />}
           </button>
@@ -158,7 +175,7 @@ export default function CorrectionRequests({
       </div>
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Request</th>
@@ -169,6 +186,7 @@ export default function CorrectionRequests({
               <th>Status</th>
               <th />
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!result && !error && <SkeletonRows columns={7} rows={4} />}
@@ -182,7 +200,7 @@ export default function CorrectionRequests({
             {result && result.items.length === 0 && (
               <tr>
                 <td colSpan={7}>
-                  <EmptyState variant={applied ? "search" : undefined} title={status === "PENDING" ? "Nothing waiting for a decision" : "No correction requests"} />
+                  <EmptyState variant={applied || tv.activeCount > 0 ? "search" : undefined} title={status === "PENDING" ? "Nothing waiting for a decision" : "No correction requests"} />
                 </td>
               </tr>
             )}

@@ -203,7 +203,7 @@ export default function PaymentListView({ config }: { config: PaymentUi }) {
             href={`${config.basePath}/new`}
             className={`button buttonPrimary ${canCreate ? "" : "buttonDisabledLink"}`}
             aria-disabled={!canCreate}
-            title={canCreate ? "Record a new entry (Ctrl + N)" : "You do not have create permission"}
+            title={canCreate ? "Record a new entry (Alt + N)" : "You do not have create permission"}
           >
             <IconPlus /> New {config.singular}
           </Link>

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useAuth } from "../AuthProvider";
 import { apiFetch, ApiError } from "@/lib/api/client";
+import { FilterRow, TableTools, useServerTableView } from "@/components/table/TableView";
+import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
 import Pagination from "@/components/ui/Pagination";
@@ -75,11 +77,26 @@ export default function StoragePage() {
     return () => clearTimeout(t);
   }, [query]);
 
+  const tv = useServerTableView(
+    "storage",
+    [
+      { key: "no", label: "#", fixed: true },
+      { key: "name", label: "Document name", server: true },
+      { key: "file", label: "File", server: true },
+      { key: "createdByName", label: "Uploaded by", server: true },
+      { key: "createdAt", label: "Uploaded on", type: "datetime", server: true },
+      { key: "remarks", label: "Remarks", server: true },
+      { key: "actions", label: "", fixed: true },
+    ],
+    () => setPage(1)
+  );
+  const columnFilters = tv.params;
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+      const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize), ...columnFilters });
       if (debounced) params.set("query", debounced);
       setData(await apiFetch<ListResult>(`/api/storage?${params.toString()}`));
     } catch (err) {
@@ -87,7 +104,7 @@ export default function StoragePage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, debounced]);
+  }, [page, pageSize, debounced, columnFilters]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -109,6 +126,8 @@ export default function StoragePage() {
       setDeleting(false);
     }
   }
+
+  useShortcutScope({ onNew: canUpload ? () => setUploadOpen(true) : undefined, onRefresh: load });
 
   if (!hasPermission("storage.view")) return <AccessDenied detail="Opening Storage needs the Storage · view permission." />;
 
@@ -132,6 +151,9 @@ export default function StoragePage() {
 
       <div className="toolbar">
         <SearchBox value={query} onChange={setQuery} placeholder="Search name, file or remarks…" width="20rem" />
+        <div className="toolbarRight">
+          <TableTools view={tv} />
+        </div>
       </div>
 
       {error && (
@@ -142,7 +164,7 @@ export default function StoragePage() {
 
       <div className="tableWrap">
         {loading && data && <div className="loadingBar" />}
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th style={{ width: "3rem" }}>#</th>
@@ -155,14 +177,15 @@ export default function StoragePage() {
                 <span className="srOnly">Actions</span>
               </th>
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {loading && !data && <SkeletonRows columns={7} />}
             {!loading && rows.length === 0 && (
               <tr>
                 <td colSpan={7}>
-                  {debounced ? (
-                    <EmptyState variant="search" title="No matching documents" description={`Nothing matches “${debounced}”.`} />
+                  {debounced || tv.activeCount > 0 ? (
+                    <EmptyState variant="search" title="No matching documents" description={debounced ? `Nothing matches “${debounced}”.` : undefined} />
                   ) : (
                     <EmptyState
                       title="No documents yet"

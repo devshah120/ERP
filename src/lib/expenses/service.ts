@@ -1,6 +1,7 @@
 import mongoose, { Types } from "mongoose";
 import Decimal from "decimal.js";
 import { z } from "zod";
+import { addColumnFilters } from "@/lib/table/serverFilters";
 import { AppError } from "@/lib/errors/AppError";
 import { Account } from "@/models/Account";
 import { Expense } from "@/models/Expense";
@@ -239,6 +240,14 @@ export async function listExpenses(params: URLSearchParams, ctx: AuthContext) {
   }
   const range = dayRange(q.fromDate, q.toDate);
   if (range) filter.expenseDate = range;
+  await addColumnFilters(filter, params, {
+    expenseNumber: {},
+    expenseAccountName: {},
+    payee: {},
+    paidFromAccountName: {},
+    paymentMode: {},
+    totalAmount: { type: "money" },
+  });
 
   const [docs, total, sum] = await Promise.all([
     Expense.find(filter).sort({ expenseDate: -1, createdAt: -1 }).skip((q.page - 1) * q.pageSize).limit(q.pageSize).lean(),

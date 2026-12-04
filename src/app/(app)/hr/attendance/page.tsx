@@ -5,6 +5,7 @@ import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/table/TableView";
 import { useShortcutScope, useUnsavedChangesWarning } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
@@ -134,12 +135,33 @@ export default function DailyAttendancePage() {
     }
   }
 
-  useShortcutScope({ onSave: canEdit ? () => void save() : undefined, onRefresh: load });
+  useShortcutScope({ onRefresh: load });
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (sheet?.rows ?? []).filter((r) => !q || r.name.toLowerCase().includes(q) || r.employeeCode.toLowerCase().includes(q) || r.department.toLowerCase().includes(q));
   }, [sheet, query]);
+
+  const tv = useTableView<SheetRow>(
+    "hr-attendance-daily",
+    [
+      { key: "employee", label: "Employee", value: (r) => `${r.name} ${r.employeeCode} ${r.department ?? ""}` },
+      { key: "shift", label: "Shift", value: (r) => `${r.shift.startTime}–${r.shift.endTime}` },
+      {
+        key: "status",
+        label: "Status",
+        options: [...STATUSES, { value: "LEAVE", label: "On leave" }, { value: "UNMARKED", label: "Not saved yet" }],
+        // The day as saved, so a row doesn't disappear while it is being changed.
+        value: (r) => (r.record ? (r.record.fromLeave ? "LEAVE" : r.record.status) : "UNMARKED"),
+      },
+      { key: "checkIn", label: "In", noFilter: true },
+      { key: "checkOut", label: "Out", noFilter: true },
+      { key: "worked", label: "Worked", noFilter: true },
+      { key: "late", label: "Late", options: [{ value: "Late", label: "Late" }, { value: "On time", label: "On time" }], value: (r) => (r.record?.lateMinutes ? "Late" : r.record?.checkIn ? "On time" : "") },
+      { key: "notes", label: "Note", value: (r) => r.record?.notes ?? "" },
+    ],
+    rows
+  );
 
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
 
@@ -163,7 +185,7 @@ export default function DailyAttendancePage() {
               Monthly register
             </Link>
             {canEdit && (
-              <button type="button" className="button buttonPrimary" onClick={save} disabled={saving || dirty.size === 0} title="Save (Ctrl + S)">
+              <button type="button" data-save className="button buttonPrimary" onClick={save} disabled={saving || dirty.size === 0} title="Save (Ctrl + S)">
                 {saving ? <span className="spinner" /> : <IconSave />} Save {dirty.size > 0 ? `(${dirty.size})` : ""}
               </button>
             )}
@@ -184,6 +206,7 @@ export default function DailyAttendancePage() {
         </button>
         <SearchBox value={query} onChange={setQuery} placeholder="Filter by name, code, department…" width="16rem" />
         <div className="toolbarRight">
+          <TableTools view={tv} />
           {canEdit && sheet && sheet.unmarked > 0 && (
             <button type="button" className="button buttonSecondary" onClick={markUnmarked}>
               <IconCheck /> Mark the rest present
@@ -199,7 +222,7 @@ export default function DailyAttendancePage() {
       )}
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Employee</th>
@@ -211,6 +234,7 @@ export default function DailyAttendancePage() {
               <th>Late</th>
               <th>Note</th>
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!sheet && !error && <SkeletonRows columns={8} rows={6} />}
@@ -228,7 +252,8 @@ export default function DailyAttendancePage() {
                 </td>
               </tr>
             )}
-            {rows.map((r) => {
+            <NoMatches view={tv} />
+            {tv.rows.map((r) => {
               const d = drafts[r.employeeId];
               if (!d) return null;
               const leave = r.record?.fromLeave;

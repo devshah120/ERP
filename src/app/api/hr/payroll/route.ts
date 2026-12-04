@@ -12,7 +12,7 @@ const listSchema = z.object({ status: z.string().trim().max(20).optional(), year
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
   requireAnyPermission(ctx, ["hr-payroll.view", "hr-payroll-approve.view", "hr-payroll-disburse.view", "hr-payroll-rollback.view"]);
-  return ok(await listRuns(ctx, listSchema.parse(Object.fromEntries(req.nextUrl.searchParams))));
+  return ok(await listRuns(ctx, listSchema.parse(Object.fromEntries(req.nextUrl.searchParams)), req.nextUrl.searchParams));
 });
 
 export const POST = withApiHandler(async (req: NextRequest) => {

@@ -2,6 +2,7 @@ import { Types } from "mongoose";
 import { z } from "zod";
 import { User } from "@/models/User";
 import { Role } from "@/models/Role";
+import { addColumnFilters, refName } from "@/lib/table/serverFilters";
 import { upgradeBusinessRoles } from "@/lib/auth/roleUpgrade";
 import { AuditLog, AUDIT_ACTIONS } from "@/models/AuditLog";
 
@@ -68,7 +69,7 @@ export const auditQuerySchema = z.object({
 });
 export type AuditQuery = z.infer<typeof auditQuerySchema>;
 
-export async function listAuditLogs(businessId: Types.ObjectId, q: AuditQuery) {
+export async function listAuditLogs(businessId: Types.ObjectId, q: AuditQuery, columns?: URLSearchParams) {
   const filter: Record<string, unknown> = { businessId };
   if (q.module) filter.module = q.module;
   if (q.action) filter.action = q.action;
@@ -79,6 +80,18 @@ export async function listAuditLogs(businessId: Types.ObjectId, q: AuditQuery) {
     if (q.toDate) range.$lte = new Date(`${q.toDate}T23:59:59.999`);
     filter.createdAt = range;
   }
+  await addColumnFilters(filter, columns, {
+    user: { where: refName(User, businessId, "userId") },
+    // Stored as "SalesInvoice", shown as "Sales invoice".
+    documentType: {
+      where: (m) => {
+        const rx = (m as { $regex?: string }).$regex;
+        return { documentType: rx ? { $regex: rx.replace(/\s+/g, "[ _-]*"), $options: "i" } : m };
+      },
+    },
+    reason: {},
+    ip: {},
+  });
 
   const [rows, total, modules] = await Promise.all([
     AuditLog.find(filter)

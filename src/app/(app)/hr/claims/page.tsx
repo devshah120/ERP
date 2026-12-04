@@ -1,10 +1,11 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, TableTools, useServerTableView } from "@/components/table/TableView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
@@ -51,6 +52,7 @@ function Claims() {
   const toast = useToast();
   const [status, setStatus] = useState(params.get("status") ?? "");
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [applied, setApplied] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -69,11 +71,27 @@ function Claims() {
     return () => clearTimeout(t);
   }, [query]);
 
+  const tv = useServerTableView(
+    "hr-claims",
+    [
+      { key: "claimNumber", label: "Claim", server: true },
+      { key: "employeeName", label: "Employee", server: true },
+      { key: "claimDate", label: "Date", type: "date", server: true },
+      { key: "category", label: "Category", server: true, options: Object.entries(CLAIM_CATEGORY_LABELS).map(([value, label]) => ({ value, label })) },
+      { key: "description", label: "Description", server: true },
+      { key: "amount", label: "Amount", type: "money", server: true },
+      { key: "status", label: "Status" },
+      { key: "actions", label: "Actions", fixed: true },
+    ],
+    () => setPage(1)
+  );
+  const columnFilters = tv.params;
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+      const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize), ...columnFilters });
       if (status) p.set("status", status);
       if (applied) p.set("query", applied);
       setResult(await apiFetch(`/api/hr/claims?${p.toString()}`));
@@ -82,7 +100,7 @@ function Claims() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, status, applied]);
+  }, [page, pageSize, status, applied, columnFilters]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -91,7 +109,7 @@ function Claims() {
 
   const canCreate = hasPermission("hr-claims.create");
   const canDecide = hasPermission("hr-claims.approve");
-  useShortcutScope({ onNew: canCreate ? () => router.push("/hr/claims/new") : undefined, onRefresh: load });
+  useShortcutScope({ onSearch: () => searchRef.current?.focus(), onNew: canCreate ? () => router.push("/hr/claims/new") : undefined, onRefresh: load });
 
   async function act(reason?: string) {
     if (!pending) return;
@@ -128,7 +146,7 @@ function Claims() {
       />
 
       <div className="toolbar">
-        <SearchBox value={query} onChange={setQuery} placeholder="Search employee or claim no…" width="18rem" />
+        <SearchBox inputRef={searchRef} value={query} onChange={setQuery} placeholder="Search employee or claim no…" width="18rem" />
         <Select className="select" style={{ width: "auto" }} value={status} onChange={(e) => (setStatus(e.target.value), setPage(1))} aria-label="Status">
           <option value="">Status: All</option>
           <option value="PENDING">Pending</option>
@@ -138,6 +156,7 @@ function Claims() {
           <option value="CANCELLED">Withdrawn</option>
         </Select>
         <div className="toolbarRight">
+          <TableTools view={tv} />
           <button type="button" className="button buttonSecondary buttonIcon" onClick={load} disabled={loading} aria-label="Refresh">
             {loading ? <span className="spinner" /> : <IconRefresh />}
           </button>
@@ -145,7 +164,7 @@ function Claims() {
       </div>
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Claim</th>
@@ -157,6 +176,7 @@ function Claims() {
               <th>Status</th>
               <th />
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!result && !error && <SkeletonRows columns={8} rows={5} />}
@@ -170,7 +190,7 @@ function Claims() {
             {result && result.items.length === 0 && (
               <tr>
                 <td colSpan={8}>
-                  <EmptyState variant={applied || status ? "search" : undefined} title="No claims" />
+                  <EmptyState variant={applied || tv.activeCount > 0 || status ? "search" : undefined} title="No claims" />
                 </td>
               </tr>
             )}

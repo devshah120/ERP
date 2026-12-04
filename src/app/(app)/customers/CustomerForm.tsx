@@ -357,7 +357,7 @@ export default function CustomerForm({
         />
       </div>
 
-      <button type="submit" className="button buttonPrimary" disabled={submitting}>
+      <button type="submit" data-save className="button buttonPrimary" disabled={submitting}>
         {submitting ? "Saving..." : submitLabel}
       </button>
     </form>

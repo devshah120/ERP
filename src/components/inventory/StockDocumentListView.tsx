@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api/client";
+import { FilterRow, TableTools, useServerTableView } from "@/components/table/TableView";
 import { useAuth } from "@/app/(app)/AuthProvider";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import { formatMoney, formatQuantity } from "@/lib/format/number";
@@ -52,6 +53,36 @@ export default function StockDocumentListView({ kind }: { kind: StockKind }) {
   const [error, setError] = useState<string | null>(null);
 
   const searchRef = useRef<HTMLInputElement>(null);
+  const view = useServerTableView(
+    kind,
+    [
+      { key: "no", label: "#", fixed: true },
+      { key: "documentNumber", label: "Document No", server: true },
+      { key: "documentDate", label: "Date", type: "date", server: true },
+      ...(isAdjustment
+        ? ([
+            { key: "warehouseName", label: "Warehouse", server: true },
+            { key: "reason", label: "Reason", server: true },
+            { key: "lineCount", label: "Items", type: "number" },
+            { key: "totalValueChange", label: "Value Effect", type: "money", server: true },
+          ] as const)
+        : ([
+            { key: "fromWarehouseName", label: "From", server: true },
+            { key: "toWarehouseName", label: "To", server: true },
+            { key: "lineCount", label: "Items", type: "number" },
+            { key: "totalQuantity", label: "Quantity", type: "number", server: true },
+          ] as const)),
+      {
+        key: "status",
+        label: "Status",
+        server: true,
+        options: [{ value: "DRAFT", label: "Draft" }, isAdjustment ? { value: "POSTED", label: "Posted" } : { value: "COMPLETED", label: "Completed" }, { value: "CANCELLED", label: "Cancelled" }],
+      },
+      { key: "actions", label: "Actions", fixed: true },
+    ],
+    () => setPage(1)
+  );
+  const columnFilters = view.params;
   const canCreate = hasPermission(`${kind}.create`);
 
   useEffect(() => {
@@ -66,7 +97,7 @@ export default function StockDocumentListView({ kind }: { kind: StockKind }) {
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+      const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize), ...columnFilters });
       if (applied) params.set("query", applied);
       setResult(await apiFetch<ListResult>(`/api/stock/${kind}?${params.toString()}`));
     } catch (err) {
@@ -74,7 +105,7 @@ export default function StockDocumentListView({ kind }: { kind: StockKind }) {
     } finally {
       setLoading(false);
     }
-  }, [kind, title, page, pageSize, applied]);
+  }, [kind, title, page, pageSize, applied, columnFilters]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -114,7 +145,7 @@ export default function StockDocumentListView({ kind }: { kind: StockKind }) {
             href={`${basePath}/new`}
             className={`button buttonPrimary ${canCreate ? "" : "buttonDisabledLink"}`}
             aria-disabled={!canCreate}
-            title={canCreate ? `New ${singular.toLowerCase()} (Ctrl + N)` : "You do not have create permission"}
+            title={canCreate ? `New ${singular.toLowerCase()} (Alt + N)` : "You do not have create permission"}
           >
             <IconPlus /> New {singular}
           </Link>
@@ -133,13 +164,14 @@ export default function StockDocumentListView({ kind }: { kind: StockKind }) {
               placeholder="Search document number…"
               width="18rem"
             />
+          <TableTools view={view} />
         </div>
       </div>
 
       {error && <div className="banner bannerError" style={{ marginBottom: "1rem" }}>{error}</div>}
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...view.tableProps}>
           <thead>
             <tr>
               <th style={{ width: "3rem" }}>#</th>
@@ -165,13 +197,14 @@ export default function StockDocumentListView({ kind }: { kind: StockKind }) {
                 <span className="srOnly">Actions</span>
               </th>
             </tr>
+            <FilterRow view={view} />
           </thead>
           <tbody>
             {!loading && rows.length === 0 && (
               <tr>
                 <td colSpan={9}>
                   <div className="tableEmpty">
-                    {applied ? "No records match this search." : `No ${title.toLowerCase()} recorded yet.`}
+                    {applied || view.activeCount > 0 ? "No records match this search or these filters." : `No ${title.toLowerCase()} recorded yet.`}
                   </div>
                 </td>
               </tr>

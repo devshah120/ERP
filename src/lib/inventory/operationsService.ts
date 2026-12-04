@@ -1,6 +1,7 @@
 import mongoose, { Types } from "mongoose";
 import Decimal from "decimal.js";
 import { z } from "zod";
+import { addColumnFilters, refName } from "@/lib/table/serverFilters";
 import { AppError } from "@/lib/errors/AppError";
 import { Warehouse } from "@/models/Warehouse";
 import { StockTransferRequest, ProductionEntry } from "@/models/operations";
@@ -514,6 +515,13 @@ export async function listTransferRequests(params: URLSearchParams, ctx: AuthCon
   if (q.query) filter.requestNumber = { $regex: escapeRegex(q.query), $options: "i" };
   const range = dayRange(q.fromDate, q.toDate);
   if (range) filter.requestDate = range;
+  await addColumnFilters(filter, params, {
+    requestNumber: {},
+    toWarehouseName: { where: refName(Warehouse, ctx.businessId, "toWarehouseId") },
+    fromWarehouseName: { where: refName(Warehouse, ctx.businessId, "fromWarehouseId") },
+    requiredBy: { type: "date" },
+    transferNumber: {},
+  });
   const [docs, total] = await Promise.all([
     StockTransferRequest.find(filter).sort({ requestDate: -1, createdAt: -1 }).skip((q.page - 1) * q.pageSize).limit(q.pageSize).lean<AnyDoc[]>(),
     StockTransferRequest.countDocuments(filter),
@@ -548,6 +556,16 @@ export async function listProductionEntries(kind: "CREATION" | "CONSUMPTION", pa
   }
   const range = dayRange(q.fromDate, q.toDate);
   if (range) filter.entryDate = range;
+  await addColumnFilters(filter, params, {
+    entryNumber: {},
+    warehouseName: { where: refName(Warehouse, ctx.businessId, "warehouseId") },
+    purpose: {},
+    "output.itemName": {},
+    "output.variantSku": {},
+    "output.quantity": { type: "number" },
+    formulaName: {},
+    totalValue: { type: "money" },
+  });
   const [docs, total] = await Promise.all([
     ProductionEntry.find(filter).sort({ entryDate: -1, createdAt: -1 }).skip((q.page - 1) * q.pageSize).limit(q.pageSize).lean<AnyDoc[]>(),
     ProductionEntry.countDocuments(filter),

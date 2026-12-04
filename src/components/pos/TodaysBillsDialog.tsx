@@ -138,6 +138,7 @@ export default function TodaysBillsDialog({
   return (
     <Modal
       title={viewing && model ? `Bill ${model.number}` : "Today's bills"}
+      saveKey={false}
       subtitle={
         viewing && model
           ? `${new Date(model.date).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })} · ${model.party?.name ?? ""}`

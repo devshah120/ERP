@@ -1,6 +1,7 @@
 import mongoose, { Types } from "mongoose";
 import Decimal from "decimal.js";
 import { z } from "zod";
+import { addColumnFilters, refName } from "@/lib/table/serverFilters";
 import { AppError } from "@/lib/errors/AppError";
 import { Item } from "@/models/Item";
 import { Customer } from "@/models/Customer";
@@ -212,6 +213,13 @@ export async function listRegisters(params: URLSearchParams, ctx: AuthContext) {
   }
   const range = dayRange(q.fromDate, q.toDate);
   if (range) filter.openedAt = range;
+  await addColumnFilters(filter, params, {
+    registerNumber: {},
+    counterName: {},
+    openedByName: { where: refName(User, ctx.businessId, "openedBy") },
+    closedAt: { type: "datetime" },
+    cashDifference: { type: "money", where: (match) => ({ status: "CLOSED", cashDifference: match }) },
+  });
   const [docs, total] = await Promise.all([
     PosRegister.find(filter).sort({ openedAt: -1 }).skip((q.page - 1) * q.pageSize).limit(q.pageSize).lean<AnyDoc[]>(),
     PosRegister.countDocuments(filter),
@@ -732,6 +740,13 @@ export async function listOrders(params: URLSearchParams, ctx: AuthContext) {
   }
   const range = dayRange(q.fromDate, q.toDate);
   if (range) filter.orderDate = range;
+  await addColumnFilters(filter, params, {
+    orderNumber: {},
+    customerName: {},
+    paymentModes: { path: "payments.mode" },
+    "totals.grandTotal": { type: "money" },
+    refundedAmount: { type: "money" },
+  });
   const [docs, total, sum] = await Promise.all([
     PosOrder.find(filter).sort({ orderDate: -1 }).skip((q.page - 1) * q.pageSize).limit(q.pageSize).lean<AnyDoc[]>(),
     PosOrder.countDocuments(filter),
@@ -974,6 +989,7 @@ export async function listCreditNotes(params: URLSearchParams, ctx: AuthContext)
   }
   const range = dayRange(q.fromDate, q.toDate);
   if (range) filter.creditNoteDate = range;
+  await addColumnFilters(filter, params, { creditNoteNumber: {}, orderNumber: {}, customerName: {}, refundMode: {}, "totals.grandTotal": { type: "money" } });
   const [docs, total] = await Promise.all([
     PosCreditNote.find(filter).sort({ creditNoteDate: -1 }).skip((q.page - 1) * q.pageSize).limit(q.pageSize).lean<AnyDoc[]>(),
     PosCreditNote.countDocuments(filter),

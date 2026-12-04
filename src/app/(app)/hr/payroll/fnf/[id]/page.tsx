@@ -328,6 +328,7 @@ export default function FnfDetailPage() {
       {dialog === "pay" && (
         <Modal
           title="Mark settlement paid"
+          saveKey={false}
           subtitle={`${formatMoney(f.netPayable)} to ${f.employeeName}.`}
           onClose={() => setDialog(null)}
           busy={busy}

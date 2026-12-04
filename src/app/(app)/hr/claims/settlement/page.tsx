@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, TableTools, useServerTableView } from "@/components/table/TableView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
@@ -61,6 +62,7 @@ export default function ClaimSettlementPage() {
   const toast = useToast();
   const [view, setView] = useState<"APPROVED" | "REIMBURSED">("APPROVED");
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [applied, setApplied] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
@@ -86,11 +88,27 @@ export default function ClaimSettlementPage() {
     return () => clearTimeout(t);
   }, [query]);
 
+  const tv = useServerTableView(
+    "hr-claim-settlement",
+    [
+      view === "APPROVED" && canSettle && { key: "select", label: "", fixed: true },
+      { key: "claimNumber", label: "Claim", server: true },
+      { key: "employeeName", label: "Employee", server: true },
+      { key: "claimDate", label: "Date", type: "date", server: true },
+      { key: "category", label: "Category", server: true, options: Object.entries(CLAIM_CATEGORY_LABELS).map(([value, label]) => ({ value, label })) },
+      { key: "description", label: "Description", server: true },
+      { key: "amount", label: "Amount", type: "money", server: true },
+      { key: "paid", label: "Payment" },
+    ],
+    () => setPage(1)
+  );
+  const columnFilters = tv.params;
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize), status: view });
+      const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize), status: view, ...columnFilters });
       if (applied) p.set("query", applied);
       setResult(await apiFetch<Result>(`/api/hr/claims?${p.toString()}`));
       setSelected(new Set());
@@ -99,14 +117,14 @@ export default function ClaimSettlementPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, view, applied]);
+  }, [page, pageSize, view, applied, columnFilters]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
 
-  useShortcutScope({ onRefresh: load });
+  useShortcutScope({ onSearch: () => searchRef.current?.focus(), onRefresh: load });
 
   const rows = useMemo(() => result?.items ?? [], [result]);
   const picked = rows.filter((r) => selected.has(r.id));
@@ -189,8 +207,9 @@ export default function ClaimSettlementPage() {
       </div>
 
       <div className="toolbar">
-        <SearchBox value={query} onChange={setQuery} placeholder="Search employee or claim no…" width="18rem" />
+        <SearchBox inputRef={searchRef} value={query} onChange={setQuery} placeholder="Search employee or claim no…" width="18rem" />
         <div className="toolbarRight">
+          <TableTools view={tv} />
           <button type="button" className="button buttonSecondary buttonIcon" onClick={load} disabled={loading} aria-label="Refresh">
             {loading ? <span className="spinner" /> : <IconRefresh />}
           </button>
@@ -198,7 +217,7 @@ export default function ClaimSettlementPage() {
       </div>
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               {selectable && (
@@ -214,6 +233,7 @@ export default function ClaimSettlementPage() {
               <th className="numCell">Amount</th>
               <th>{view === "APPROVED" ? "To be paid in" : "Paid"}</th>
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!result && !error && <SkeletonRows columns={cols} rows={5} />}
@@ -228,7 +248,7 @@ export default function ClaimSettlementPage() {
               <tr>
                 <td colSpan={cols}>
                   <EmptyState
-                    variant={applied ? "search" : undefined}
+                    variant={applied || tv.activeCount > 0 ? "search" : undefined}
                     title={view === "APPROVED" ? "Nothing waiting to be paid" : "No settled claims"}
                     description={view === "APPROVED" ? "Approve claims on Claim Requests first." : undefined}
                   />

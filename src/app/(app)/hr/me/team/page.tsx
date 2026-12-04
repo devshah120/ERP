@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, TableTools, useServerTableView } from "@/components/table/TableView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import CorrectionRequests, { type CorrectionSummary } from "@/components/hr/CorrectionRequests";
@@ -101,11 +102,27 @@ function TeamLeave({ onSummary }: { onSummary: (s: CorrectionSummary) => void })
     return () => clearTimeout(t);
   }, [query]);
 
+  const tv = useServerTableView(
+    "hr-team-leaves",
+    [
+      { key: "leaveNumber", label: "Request", server: true },
+      { key: "employeeName", label: "Employee", server: true },
+      { key: "leaveType", label: "Type", server: true },
+      { key: "dates", label: "Dates", type: "date", server: true },
+      { key: "days", label: "Days", type: "number", server: true },
+      { key: "reason", label: "Reason", server: true },
+      { key: "status", label: "Status" },
+      { key: "actions", label: "Actions", fixed: true },
+    ],
+    () => setPage(1)
+  );
+  const columnFilters = tv.params;
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+      const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize), ...columnFilters });
       if (status) p.set("status", status);
       if (applied) p.set("query", applied);
       const r = await apiFetch<{ items: Row[]; total: number; pending: number; teamSize: number }>(`/api/hr/self/team/leaves?${p.toString()}`);
@@ -116,7 +133,7 @@ function TeamLeave({ onSummary }: { onSummary: (s: CorrectionSummary) => void })
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, status, applied, onSummary]);
+  }, [page, pageSize, status, applied, onSummary, columnFilters]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -156,6 +173,7 @@ function TeamLeave({ onSummary }: { onSummary: (s: CorrectionSummary) => void })
           <option value="CANCELLED">Cancelled</option>
         </Select>
         <div className="toolbarRight">
+          <TableTools view={tv} />
           <button type="button" className="button buttonSecondary buttonIcon" onClick={load} disabled={loading} aria-label="Refresh">
             {loading ? <span className="spinner" /> : <IconRefresh />}
           </button>
@@ -163,7 +181,7 @@ function TeamLeave({ onSummary }: { onSummary: (s: CorrectionSummary) => void })
       </div>
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Request</th>
@@ -175,6 +193,7 @@ function TeamLeave({ onSummary }: { onSummary: (s: CorrectionSummary) => void })
               <th>Status</th>
               <th />
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!result && !error && <SkeletonRows columns={8} rows={4} />}
@@ -188,7 +207,7 @@ function TeamLeave({ onSummary }: { onSummary: (s: CorrectionSummary) => void })
             {result && result.items.length === 0 && (
               <tr>
                 <td colSpan={8}>
-                  <EmptyState variant={applied ? "search" : undefined} title={status === "PENDING" ? "Nothing waiting for you" : "No leave requests"} />
+                  <EmptyState variant={applied || tv.activeCount > 0 ? "search" : undefined} title={status === "PENDING" ? "Nothing waiting for you" : "No leave requests"} />
                 </td>
               </tr>
             )}

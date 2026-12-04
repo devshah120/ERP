@@ -9,7 +9,7 @@ import { listLoans, loanListSchema, createLoan, loanCreateSchema } from "@/lib/h
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
   requireAnyPermission(ctx, ["hr-loans.view", "hr-loan-requests.view"]);
-  return ok(await listLoans(ctx, loanListSchema.parse(Object.fromEntries(req.nextUrl.searchParams))));
+  return ok(await listLoans(ctx, loanListSchema.parse(Object.fromEntries(req.nextUrl.searchParams)), { columns: req.nextUrl.searchParams }));
 });
 
 export const POST = withApiHandler(async (req: NextRequest) => {

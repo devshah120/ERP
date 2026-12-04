@@ -4,7 +4,6 @@ import { AppError } from "@/lib/errors/AppError";
 import { Attendance, Employee, LeaveApplication, LeaveType, PayrollRun, Payslip, WORKING_STATUSES } from "@/models/hr";
 import { Contractor, ContractAttendance, ContractWorker } from "@/models/contractLabour";
 import type { AuthContext } from "@/lib/auth/context";
-import type { ExportPayload } from "@/lib/export/exporter";
 import type { HrReportPayload } from "./reportCatalog";
 import { dayKey, loadCalendar, monthRange, shiftFor, toDay, todayIn } from "./calendar";
 import { overtimeReport } from "./contractLabour";
@@ -63,7 +62,7 @@ export function statutoryLeave(input: { daysWorked: number; daysCounted: number;
 /* Form 10: overtime muster roll                                       */
 /* ------------------------------------------------------------------ */
 
-export async function form10(ctx: AuthContext, year: number, month: number): Promise<ExportPayload> {
+export async function form10(ctx: AuthContext, year: number, month: number): Promise<HrReportPayload> {
   const { start, end } = monthRange(year, month);
   const [empOt, labourOt, labour, run] = await Promise.all([
     Attendance.find({ businessId: ctx.businessId, date: { $gte: start, $lte: end }, overtimeMinutes: { $gt: 0 } }, { employeeId: 1, date: 1, overtimeMinutes: 1 }).sort({ date: 1 }).lean<AnyDoc[]>(),
@@ -177,9 +176,9 @@ export async function form10(ctx: AuthContext, year: number, month: number): Pro
     rows: rows.map((r, i) => ({ sr: i + 1, ...r })),
     totals: { totalHours: sum("totalHours"), normalEarnings: sum("normalEarnings"), overtimeEarnings: sum("overtimeEarnings"), total: sum("total"), paidInPayroll: sum("paidInPayroll") },
     summary: [
-      { label: "Workers with overtime", value: String(rows.length) },
-      { label: "Overtime earnings", value: sum("overtimeEarnings") },
-      { label: "Paid in payroll", value: sum("paidInPayroll") },
+      { label: "Workers with overtime", value: String(rows.length), of: "count" },
+      { label: "Overtime earnings", value: sum("overtimeEarnings"), of: "sum:overtimeEarnings" },
+      { label: "Paid in payroll", value: sum("paidInPayroll"), of: "sum:paidInPayroll" },
     ],
   };
 }
@@ -188,7 +187,7 @@ export async function form10(ctx: AuthContext, year: number, month: number): Pro
 /* Form 12: register of adult workers                                  */
 /* ------------------------------------------------------------------ */
 
-export async function form12(ctx: AuthContext): Promise<ExportPayload> {
+export async function form12(ctx: AuthContext): Promise<HrReportPayload> {
   const today = todayIn(await businessTimeZone(ctx.businessId));
   const [emps, workers, contractors, cal] = await Promise.all([
     Employee.find({ businessId: ctx.businessId, deletedAt: null, employmentStatus: { $in: WORKING_STATUSES }, dateOfJoining: { $lte: today } }).sort({ employeeCode: 1 }).lean<AnyDoc[]>(),
@@ -265,10 +264,10 @@ export async function form12(ctx: AuthContext): Promise<ExportPayload> {
     ],
     rows,
     summary: [
-      { label: "Workers", value: String(rows.length) },
+      { label: "Workers", value: String(rows.length), of: "count" },
       { label: "Employees", value: String(emps.length) },
       { label: "Contract workers", value: String(workers.length) },
-      { label: "Details missing", value: String(rows.filter((r) => r.remarks).length) },
+      { label: "Details missing", value: String(rows.filter((r) => r.remarks).length), of: "count:remarks" },
     ],
   };
 }
@@ -359,7 +358,7 @@ const leaveDates = (l: AnyDoc) => (fmt(l.fromDate) === fmt(l.toDate) ? dayMonth(
 const upTo = (end: Date) => dayKey(end).split("-").reverse().join("/");
 const noLeaveType = "No leave type is set up as earned leave. Tick “Carry forward” or “Encashable” on your earned / privilege leave type. ";
 
-export async function form15(ctx: AuthContext, year: number): Promise<ExportPayload> {
+export async function form15(ctx: AuthContext, year: number): Promise<HrReportPayload> {
   const { rows: people, codes, end, running } = await leaveYear(ctx, year);
   const rows = people.map((p, i) => ({
     sr: i + 1,
@@ -420,9 +419,9 @@ export async function form15(ctx: AuthContext, year: number): Promise<ExportPayl
     rows,
     totals: { leaveWages },
     summary: [
-      { label: "Workers", value: String(rows.length) },
-      { label: "Leave days enjoyed", value: people.reduce((t, p) => t.plus(p.enjoyed), ZERO).toString() },
-      { label: "Wages for leave", value: leaveWages },
+      { label: "Workers", value: String(rows.length), of: "count" },
+      { label: "Leave days enjoyed", value: people.reduce((t, p) => t.plus(p.enjoyed), ZERO).toString(), of: "sum:leaveEnjoyed" },
+      { label: "Wages for leave", value: leaveWages, of: "sum:leaveWages" },
     ],
   };
 }
@@ -463,7 +462,7 @@ export async function form16LeaveBook(ctx: AuthContext, year: number, employeeId
       { key: "signature", label: "Worker's signature" },
     ],
     rows,
-    summary: [{ label: "Workers", value: String(people.length) }],
+    summary: [{ label: "Workers", value: String(people.length), of: "distinct:code" }],
     people: everyone,
   };
 }

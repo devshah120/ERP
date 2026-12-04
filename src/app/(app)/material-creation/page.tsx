@@ -22,13 +22,13 @@ const config: SimpleListConfig = {
     </Link>
   ),
   columns: [
-    { key: "entryNumber", label: "Entry No", link: true },
+    { key: "entryNumber", label: "Entry No", link: true, filter: true },
     { key: "entryDate", label: "Date", type: "date" },
-    { key: "output.itemName", label: "Product made" },
-    { key: "output.variantSku", label: "Variant", type: "mono" },
-    { key: "output.quantity", label: "Quantity", type: "number" },
-    { key: "formulaName", label: "Formula" },
-    { key: "totalValue", label: "Cost", type: "money" },
+    { key: "output.itemName", label: "Product made", filter: true },
+    { key: "output.variantSku", label: "Variant", type: "mono", filter: true },
+    { key: "output.quantity", label: "Quantity", type: "number", filter: true },
+    { key: "formulaName", label: "Formula", filter: true },
+    { key: "totalValue", label: "Cost", type: "money", filter: true },
     { key: "status", label: "Status", type: "status" },
   ],
 };

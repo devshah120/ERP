@@ -11,7 +11,9 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
-import { QUICK_NAV } from "./registry";
+import { useAuth } from "@/app/(app)/AuthProvider";
+import { quickNavTarget } from "./registry";
+import { clickSave, topLayer } from "./saveTarget";
 
 /**
  * Actions a screen can offer to the keyboard. A screen registers only what
@@ -20,7 +22,11 @@ import { QUICK_NAV } from "./registry";
  */
 export interface ShortcutScope {
   onNew?: () => void;
-  onSave?: () => void;
+  /**
+   * Ctrl + S. Return the save's promise so a second press waits for the first
+   * one (no duplicate records), or false when there is nothing to save.
+   */
+  onSave?: () => unknown;
   onSearch?: () => void;
   onPrint?: () => void;
   onExport?: () => void;
@@ -48,6 +54,12 @@ interface ShortcutContextValue {
 
 const ShortcutContext = createContext<ShortcutContextValue | null>(null);
 
+/** The screen's first visible search box, for screens that register no onSearch. */
+function pageSearch(): (() => void) | undefined {
+  const box = [...document.querySelectorAll<HTMLInputElement>("input[data-search]")].find((el) => el.offsetParent !== null);
+  return box ? () => (box.focus(), box.select()) : undefined;
+}
+
 /**
  * Typing must never trigger a global action. Save and the help dialog are
  * the deliberate exceptions — Ctrl+S mid-form is exactly when you want it.
@@ -65,9 +77,13 @@ function isTypingTarget(target: EventTarget | null): boolean {
 
 export function ShortcutProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
-  // A ref, not state: the keydown listener must see the current scope
-  // without being torn down and rebuilt on every screen change.
-  const scopeRef = useRef<ShortcutScope>({});
+  const { canReach, hasProduct } = useAuth();
+  // A ref, not state: the keydown listener must see the current scopes
+  // without being torn down and rebuilt on every screen change. A screen and
+  // the parts inside it (a table's filters, a tab) each register their own;
+  // the last one that offers an action gets the key.
+  const scopes = useRef<ShortcutScope[]>([]);
+  const saving = useRef(false);
   const escapeStack = useRef<(() => void)[]>([]);
   const [helpOpen, setHelpOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -81,11 +97,9 @@ export function ShortcutProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const register = useCallback((scope: ShortcutScope) => {
-    scopeRef.current = scope;
+    scopes.current = [...scopes.current, scope];
     return () => {
-      // Only clear if this scope is still the active one — a screen
-      // unmounting after its replacement registered must not blank it.
-      if (scopeRef.current === scope) scopeRef.current = {};
+      scopes.current = scopes.current.filter((s) => s !== scope);
     };
   }, []);
 
@@ -105,8 +119,15 @@ export function ShortcutProvider({ children }: { children: ReactNode }) {
     function onKeyDown(event: KeyboardEvent) {
       const mod = event.ctrlKey || event.metaKey;
       const typing = isTypingTarget(event.target);
-      const scope = scopeRef.current;
-      const key = event.key.toLowerCase();
+      // Alt + letter types a symbol on a Mac, so the physical key decides there.
+      const key = event.altKey && /^Key[A-Z]$/.test(event.code) ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
+      const action = <K extends keyof ShortcutScope>(name: K): ShortcutScope[K] => {
+        for (let i = scopes.current.length - 1; i >= 0; i--) {
+          const handler = scopes.current[i][name];
+          if (handler) return handler;
+        }
+        return undefined;
+      };
 
       // --- Escape: close the topmost dialog ---------------------------
       if (event.key === "Escape") {
@@ -151,33 +172,84 @@ export function ShortcutProvider({ children }: { children: ReactNode }) {
 
       // --- save: deliberately works while typing ----------------------
       if (mod && key === "s" && !event.shiftKey && !event.altKey) {
-        if (scope.onSave) {
-          event.preventDefault();
-          scope.onSave();
+        // Never the browser's "Save page as" dialog, even with nothing to save.
+        event.preventDefault();
+        if (event.repeat || saving.current) return;
+        // An open dialog has the keyboard: its own save button, never the form
+        // behind it. A screen either registers onSave or marks its save button.
+        const layer = topLayer();
+        const onSave = layer ? undefined : action("onSave");
+        if (!onSave) {
+          const result = clickSave(layer ?? document);
+          flash(result === "clicked" ? "Saving…" : result === "none" ? "Nothing to save here" : layer ? "Fill in the required details first" : "Nothing new to save yet");
+          return;
+        }
+        const result = onSave();
+        if (result === false) {
+          flash("No changes to save");
+        } else {
           flash("Saving…");
+          if (result instanceof Promise) {
+            saving.current = true;
+            void result.catch(() => undefined).finally(() => {
+              saving.current = false;
+            });
+          }
         }
         return;
       }
 
+      // With a dialog open the screen behind it must not react.
+      if (topLayer()) return;
+
       // --- print ------------------------------------------------------
       if (mod && key === "p" && !event.shiftKey) {
-        if (scope.onPrint) {
+        const onPrint = action("onPrint");
+        if (onPrint) {
           event.preventDefault();
-          scope.onPrint();
+          onPrint();
         }
         return;
       }
 
       // --- add document line ------------------------------------------
-      if (mod && event.key === "Enter" && scope.onAddLine) {
-        event.preventDefault();
-        scope.onAddLine();
-        flash("Line added");
+      if (mod && event.key === "Enter") {
+        const onAddLine = action("onAddLine");
+        if (onAddLine) {
+          event.preventDefault();
+          onAddLine();
+          flash("Line added");
+        }
         return;
       }
 
-      // Everything below is a global action, so it must not fire while the
-      // user is typing into a field.
+      const run = (handler: (() => void) | undefined, message?: string) => {
+        if (!handler) return;
+        event.preventDefault();
+        if (event.repeat) return;
+        handler();
+        if (message) flash(message);
+      };
+
+      // --- new record -------------------------------------------------
+      // Browsers keep Ctrl + N for a new window in a normal tab, so Alt + N
+      // always works; Ctrl + N does in the installed app.
+      if (key === "n" && !event.shiftKey && (event.altKey ? !mod : mod && !typing)) {
+        run(action("onNew"));
+        return;
+      }
+
+      // --- list tools: these combinations type nothing, so they work from
+      // the search box and the filter boxes too ------------------------
+      if (mod && !event.altKey) {
+        if (key === "f") return run(event.shiftKey ? action("onToggleFilters") : (action("onSearch") ?? pageSearch()));
+        if (key === "k" && event.shiftKey) return run(action("onToggleColumns"));
+        if (key === "e" && !event.shiftKey) return run(action("onExport"));
+        if (key === "i" && !event.shiftKey) return run(action("onImport"));
+      }
+
+      // Everything below leaves or reloads the screen, so it must not fire
+      // while the user is typing into a field.
       if (typing) return;
 
       // --- navigation history -----------------------------------------
@@ -190,71 +262,27 @@ export function ShortcutProvider({ children }: { children: ReactNode }) {
 
       // --- Alt quick-create / quick-go --------------------------------
       if (event.altKey && !mod && !event.shiftKey) {
-        const target = QUICK_NAV[key];
+        const target = quickNavTarget(key, !hasProduct("ERP"));
         if (target) {
           event.preventDefault();
-          router.push(target.href);
-          flash(target.label);
+          if (canReach(target.href)) {
+            router.push(target.href);
+            flash(target.label);
+          } else {
+            flash(`${target.label} is not part of this workspace`);
+          }
         }
         return;
       }
 
-      if (!mod) return;
-
-      switch (key) {
-        case "n":
-          if (scope.onNew) {
-            event.preventDefault();
-            scope.onNew();
-          }
-          break;
-        case "f":
-          if (event.shiftKey) {
-            if (scope.onToggleFilters) {
-              event.preventDefault();
-              scope.onToggleFilters();
-            }
-          } else if (scope.onSearch) {
-            event.preventDefault();
-            scope.onSearch();
-          }
-          break;
-        case "e":
-          if (scope.onExport) {
-            event.preventDefault();
-            scope.onExport();
-          }
-          break;
-        case "i":
-          if (scope.onImport) {
-            event.preventDefault();
-            scope.onImport();
-          }
-          break;
-        case "k":
-          // Plain Ctrl + K is the command palette (handled above).
-          if (event.shiftKey && scope.onToggleColumns) {
-            event.preventDefault();
-            scope.onToggleColumns();
-          }
-          break;
-        case "r":
-          // Only steal the browser's reload when there is something better
-          // to do with it; otherwise let the page reload as normal.
-          if (scope.onRefresh) {
-            event.preventDefault();
-            scope.onRefresh();
-            flash("Refreshed");
-          }
-          break;
-        default:
-          break;
-      }
+      // Only steal the browser's reload when there is something better to do
+      // with it; otherwise let the page reload as normal.
+      if (mod && key === "r" && !event.shiftKey) run(action("onRefresh"), "Refreshed");
     }
 
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [router, flash, helpOpen, paletteOpen]);
+  }, [router, flash, helpOpen, paletteOpen, canReach, hasProduct]);
 
   const value = useMemo(
     () => ({ register, pushEscape, openHelp, helpOpen, closeHelp, openPalette, paletteOpen, closePalette, toast }),
@@ -270,6 +298,8 @@ export function useShortcuts(): ShortcutContextValue {
   return ctx;
 }
 
+const ACTIONS: (keyof ShortcutScope)[] = ["onNew", "onSave", "onSearch", "onPrint", "onExport", "onImport", "onRefresh", "onToggleFilters", "onToggleColumns", "onAddLine"];
+
 /**
  * Declares what the current screen can do from the keyboard.
  *
@@ -277,7 +307,8 @@ export function useShortcuts(): ShortcutContextValue {
  * fresh closures on every render without re-binding the global listener.
  */
 export function useShortcutScope(scope: ShortcutScope) {
-  const { register } = useShortcuts();
+  // Missing outside the app shell (the super admin portal), where shared tables simply have no keys.
+  const register = useContext(ShortcutContext)?.register;
   const latest = useRef(scope);
 
   // Written after render, not during it: the keypress handler reads this ref,
@@ -287,23 +318,13 @@ export function useShortcutScope(scope: ShortcutScope) {
   });
 
   useEffect(() => {
-    // Register a stable proxy that always calls the newest handlers.
-    return register({
-      onNew: () => latest.current.onNew?.(),
-      onSave: latest.current.onSave ? () => latest.current.onSave?.() : undefined,
-      onSearch: () => latest.current.onSearch?.(),
-      onPrint: latest.current.onPrint ? () => latest.current.onPrint?.() : undefined,
-      onExport: () => latest.current.onExport?.(),
-      onImport: latest.current.onImport ? () => latest.current.onImport?.() : undefined,
-      onRefresh: () => latest.current.onRefresh?.(),
-      onToggleFilters: latest.current.onToggleFilters ? () => latest.current.onToggleFilters?.() : undefined,
-      onToggleColumns: () => latest.current.onToggleColumns?.(),
-      onAddLine: latest.current.onAddLine ? () => latest.current.onAddLine?.() : undefined,
-    });
-    // Intentionally registers once per mount: the proxy above keeps the
-    // handlers current, so re-registering on every render would only churn.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (!register) return;
+    // Registered once per mount, read live: an action offered only after the
+    // record or the permissions load (or withdrawn later) is seen at keypress.
+    const live: ShortcutScope = {};
+    for (const name of ACTIONS) Object.defineProperty(live, name, { get: () => latest.current[name] });
+    return register(live);
+  }, [register]);
 }
 
 /**

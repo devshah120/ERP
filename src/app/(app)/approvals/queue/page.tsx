@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, TableTools, useServerTableView } from "@/components/table/TableView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import Pagination from "@/components/ui/Pagination";
@@ -82,11 +83,27 @@ export default function ApprovalManagementPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
 
+  const tv = useServerTableView(
+    "approval-queue",
+    [
+      { key: "request", label: "Request", server: true },
+      { key: "requestedBy", label: "Requested by", server: true },
+      { key: "requestedAt", label: "Submitted", type: "datetime", server: true },
+      { key: "amount", label: "Amount", type: "money", server: true },
+      { key: "stage", label: "Stage", type: "number", server: true },
+      { key: "waitingFor", label: "Pending with" },
+      { key: "status", label: "Status" },
+      { key: "actions", label: "Actions", fixed: true },
+    ],
+    () => setPage(1)
+  );
+  const columnFilters = tv.params;
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const p = new URLSearchParams({ scope, page: String(page), pageSize: String(pageSize) });
+      const p = new URLSearchParams({ scope, page: String(page), pageSize: String(pageSize), ...columnFilters });
       if (scope !== "mine" && status) p.set("status", status);
       if (group) p.set("group", group);
       if (document) p.set("document", document);
@@ -99,7 +116,7 @@ export default function ApprovalManagementPage() {
     } finally {
       setLoading(false);
     }
-  }, [scope, status, group, document, query, page, pageSize]);
+  }, [scope, status, group, document, query, page, pageSize, columnFilters]);
 
   useEffect(() => {
     const t = setTimeout(load, query ? 250 : 0);
@@ -228,10 +245,13 @@ export default function ApprovalManagementPage() {
             ))}
           </Select>
         )}
+        <div className="toolbarRight">
+          <TableTools view={tv} />
+        </div>
       </div>
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Request</th>
@@ -243,6 +263,7 @@ export default function ApprovalManagementPage() {
               <th>Status</th>
               <th style={{ textAlign: "right" }}>Actions</th>
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!result && !error && <SkeletonRows columns={8} rows={6} />}
@@ -256,7 +277,7 @@ export default function ApprovalManagementPage() {
             {result && result.items.length === 0 && (
               <tr>
                 <td colSpan={8}>
-                  <EmptyState title={query || group || document || status ? "No requests match these filters" : tab.empty} description={query || group || document || status ? undefined : tab.hint} />
+                  <EmptyState title={tv.activeCount > 0 || query || group || document || status ? "No requests match these filters" : tab.empty} description={query || group || document || status ? undefined : tab.hint} />
                 </td>
               </tr>
             )}

@@ -15,13 +15,17 @@ const config: SimpleListConfig = {
   ],
   emptyText: "No returns yet. Start a return from the POS order.",
   columns: [
-    { key: "creditNoteNumber", label: "Credit Note", link: true },
+    { key: "creditNoteNumber", label: "Credit Note", link: true, filter: true },
     { key: "creditNoteDate", label: "Date", type: "datetime" },
-    { key: "orderNumber", label: "Against bill", type: "mono" },
-    { key: "customerName", label: "Customer" },
+    { key: "orderNumber", label: "Against bill", type: "mono", filter: true },
+    { key: "customerName", label: "Customer", filter: true },
     { key: "lines", label: "Items", type: "count" },
-    { key: "refundMode", label: "Refund by" },
-    { key: "totals.grandTotal", label: "Refund", type: "money" },
+    { key: "refundMode", label: "Refund by", filter: [
+        { value: "CASH", label: "Cash" },
+        { value: "CARD", label: "Card" },
+        { value: "UPI", label: "UPI" },
+      ] },
+    { key: "totals.grandTotal", label: "Refund", type: "money", filter: true },
     { key: "status", label: "Status", type: "status" },
   ],
 };

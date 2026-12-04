@@ -18,7 +18,7 @@ export function useColumnVisibility(moduleKey: string) {
     try {
       const raw = window.localStorage.getItem(STORAGE_PREFIX + moduleKey);
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (raw) setHidden(JSON.parse(raw));
+      setHidden(raw ? JSON.parse(raw) : []);
     } catch {
       // Corrupt or unavailable storage (private mode, cleared site data)
       // simply means "show every column" — never a reason to break the page.

@@ -2,6 +2,7 @@ import mongoose, { Types } from "mongoose";
 import { createHash } from "crypto";
 import Decimal from "decimal.js";
 import { z } from "zod";
+import { addColumnFilters } from "@/lib/table/serverFilters";
 import { AppError } from "@/lib/errors/AppError";
 import { ApprovalScheme, ApprovalUserGroup, ApprovalRequest, Notification } from "@/models/approval";
 import { User } from "@/models/User";
@@ -1240,7 +1241,7 @@ async function rowOut(ctx: AuthContext, r: AnyDoc) {
   };
 }
 
-export async function approvalQueue(ctx: AuthContext, params: z.infer<typeof queueSchema>, canSeeAll: boolean) {
+export async function approvalQueue(ctx: AuthContext, params: z.infer<typeof queueSchema>, canSeeAll: boolean, columns?: URLSearchParams) {
   const allowed = allowedDocs(ctx);
   let docs = allowed;
   if (params.group) docs = docs.filter((k) => approvalDocument(k)?.group === params.group);
@@ -1282,6 +1283,13 @@ export async function approvalQueue(ctx: AuthContext, params: z.infer<typeof que
     and.push({ $or: [{ requestNo: rx }, { recordNumber: rx }, { requestedByName: rx }, { summary: rx }, { departmentName: rx }] });
   }
   if (and.length) filter.$and = and;
+  await addColumnFilters(filter, columns, {
+    request: { where: (m) => ({ $or: [{ requestNo: m }, { recordNumber: m }, { summary: m }] }) },
+    requestedBy: { where: (m) => ({ $or: [{ requestedByName: m }, { departmentName: m }] }) },
+    requestedAt: { path: "createdAt", type: "datetime" },
+    amount: { type: "money" },
+    stage: { path: "currentStage", type: "number" },
+  });
 
   const [rows, total] = await Promise.all([
     ApprovalRequest.find(filter, { payload: 0 }).sort({ createdAt: -1 }).skip((params.page - 1) * params.pageSize).limit(params.pageSize).lean<AnyDoc[]>(),

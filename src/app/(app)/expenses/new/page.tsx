@@ -7,7 +7,7 @@ import Decimal from "decimal.js";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { formatMoney } from "@/lib/format/number";
-import { useShortcutScope, useUnsavedChangesWarning } from "@/lib/shortcuts/ShortcutProvider";
+import { useUnsavedChangesWarning } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
 import { IconAlertCircle, IconArrowLeft } from "@/components/icons";
@@ -103,7 +103,6 @@ export default function NewExpensePage() {
     }
   }
 
-  useShortcutScope({ onSave: () => void submit() });
 
   const noAccounts = opts && opts.expenseAccounts.length === 0;
 
@@ -228,7 +227,7 @@ export default function NewExpensePage() {
             <span className="hideMobile"> · Ctrl + S to save</span>
           </span>
           <Link href="/expenses" className="button buttonSecondary">Cancel</Link>
-          <button type="submit" className="button buttonPrimary" disabled={saving || Boolean(noAccounts)}>
+          <button type="submit" data-save className="button buttonPrimary" disabled={saving || Boolean(noAccounts)}>
             {saving && <span className="spinner" />}
             {saving ? "Recording…" : "Record expense"}
           </button>

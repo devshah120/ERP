@@ -5,6 +5,8 @@ import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/table/TableView";
+import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import Modal from "@/components/ui/Modal";
 import ConfirmDialog from "@/components/table/ConfirmDialog";
@@ -89,6 +91,19 @@ export default function PayrollHoldsPage() {
     }
   }
 
+  const tv = useTableView<Holds["items"][number]>(
+    "hr-payroll-holds",
+    [
+      { key: "employee", label: "Employee", value: (r) => `${r.employeeName} ${r.employeeCode} ${r.department ?? ""}` },
+      { key: "reason", label: "Reason" },
+      { key: "createdAt", label: "Blocked on", type: "datetime" },
+      { key: "actions", label: "", fixed: true },
+    ],
+    data?.items
+  );
+
+  useShortcutScope({ onNew: canManage ? () => (setActionError(null), setBlocking(true)) : undefined, onRefresh: load });
+
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
 
   return (
@@ -107,6 +122,9 @@ export default function PayrollHoldsPage() {
       />
       <div className="toolbar">
         <MonthPicker year={period.year} month={period.month} onChange={setPeriod} />
+        <div className="toolbarRight">
+          <TableTools view={tv} />
+        </div>
       </div>
 
       {data?.locked && (
@@ -127,7 +145,7 @@ export default function PayrollHoldsPage() {
       )}
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Employee</th>
@@ -135,6 +153,7 @@ export default function PayrollHoldsPage() {
               <th>Blocked on</th>
               <th />
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!data && !error && <SkeletonRows columns={4} rows={3} />}
@@ -152,7 +171,8 @@ export default function PayrollHoldsPage() {
                 </td>
               </tr>
             )}
-            {data?.items.map((h) => (
+            <NoMatches view={tv} />
+            {tv.rows.map((h) => (
               <tr key={h.id}>
                 <td>
                   <Link href={`/hr/employees/${h.employeeId}`} className="cellLink">

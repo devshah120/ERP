@@ -9,5 +9,5 @@ import { listAllCorrections, correctionListSchema } from "@/lib/hr/corrections";
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
   requirePermission(ctx, "hr-attendance-corrections.view");
-  return ok(await listAllCorrections(ctx, correctionListSchema.parse(Object.fromEntries(req.nextUrl.searchParams))));
+  return ok(await listAllCorrections(ctx, correctionListSchema.parse(Object.fromEntries(req.nextUrl.searchParams)), req.nextUrl.searchParams));
 });

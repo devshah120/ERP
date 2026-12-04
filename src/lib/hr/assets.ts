@@ -5,10 +5,11 @@ import { AppError } from "@/lib/errors/AppError";
 import { recordAudit } from "@/lib/services/auditService";
 import { toDecimal128 } from "@/lib/documents/decimal128";
 import { moneyStringSchema } from "@/lib/validation/money";
+import { addColumnFilters, refName } from "@/lib/table/serverFilters";
 import { AssetAllocation, Employee, HrAsset, ASSET_CONDITIONS, ASSET_RETURN_OUTCOMES, WORKING_STATUSES } from "@/models/hr";
 import type { AuthContext } from "@/lib/auth/context";
 import { toDay, dayKey, todayIn } from "./calendar";
-import { nextHrNumber, employeeLabels, escapeRegex, objectId, pageQuery, businessTimeZone, type AnyDoc } from "./common";
+import { nextHrNumber, employeeLabels, employeeWhere, escapeRegex, objectId, pageQuery, businessTimeZone, type AnyDoc } from "./common";
 import { holdForApproval } from "@/lib/approvals/service";
 import type { ApprovedRun } from "./attendance";
 
@@ -245,7 +246,7 @@ export const allocationListSchema = z.object({
 });
 
 /** Allocations with the asset and employee, days held and whether they are overdue. */
-export async function listAllocations(ctx: AuthContext, params: z.infer<typeof allocationListSchema>, opts: { all?: boolean } = {}) {
+export async function listAllocations(ctx: AuthContext, params: z.infer<typeof allocationListSchema>, opts: { all?: boolean; columns?: URLSearchParams } = {}) {
   await syncLegacyAssets(ctx.businessId);
   const filter: Record<string, unknown> = { businessId: ctx.businessId };
   if (params.status) filter.status = params.status;
@@ -267,6 +268,14 @@ export async function listAllocations(ctx: AuthContext, params: z.infer<typeof a
     else filter.$or = search;
     if (filter.$and) delete filter.$or;
   }
+  await addColumnFilters(filter, opts.columns, {
+    asset: { where: refName(HrAsset, ctx.businessId, "assetId", ["assetTag", "name", "category", "serialNumber"]) },
+    employeeName: { where: employeeWhere(ctx.businessId) },
+    allocatedOn: { type: "date" },
+    expectedReturnDate: { type: "date" },
+    conditionAtIssue: {},
+    returnedOn: { type: "date" },
+  });
   const q = AssetAllocation.find(filter).sort(params.status === "RETURNED" ? { returnedOn: -1 } : { allocatedOn: -1 });
   const [rows, total] = await Promise.all([
     (opts.all ? q : q.skip((params.page - 1) * params.pageSize).limit(params.pageSize)).lean<AnyDoc[]>(),

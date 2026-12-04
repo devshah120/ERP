@@ -16,12 +16,12 @@ const config: SimpleListConfig = {
   ],
   emptyText: "No materials issued yet",
   columns: [
-    { key: "entryNumber", label: "Entry No", link: true },
+    { key: "entryNumber", label: "Entry No", link: true, filter: true },
     { key: "entryDate", label: "Date", type: "date" },
-    { key: "warehouseName", label: "Warehouse" },
-    { key: "purpose", label: "Purpose" },
+    { key: "warehouseName", label: "Warehouse", filter: true },
+    { key: "purpose", label: "Purpose", filter: true },
     { key: "components", label: "Items", type: "count" },
-    { key: "totalValue", label: "Value", type: "money" },
+    { key: "totalValue", label: "Value", type: "money", filter: true },
     { key: "status", label: "Status", type: "status" },
   ],
 };

@@ -6,13 +6,15 @@ import "@/models";
 import { hrReportPermission } from "@/lib/auth/permissionCatalog";
 import { hrReport } from "@/lib/hr/insights";
 import { pfEcrFile } from "@/lib/hr/ecr";
+import { applyReportView, parseReportView } from "@/lib/hr/reportView";
 import { monthQuery } from "@/lib/hr/common";
 import { buildExportResponse } from "@/lib/export/exporter";
 
 /**
  * ?year=&month= scope the report (the salary breakdown also takes
  * groupBy=DEPARTMENT|STRUCTURE and detail=1, the leave book employeeId);
- * ?format=xlsx|csv downloads it instead of returning JSON. The PF statement's
+ * ?format=xlsx|csv downloads it instead of returning JSON, narrowed to what
+ * the screen shows by f.<column>=, q= and columns= (see reportView.ts). The PF statement's
  * ?format=txt is the ECR upload file; skip=1 leaves out members whose line
  * the portal would refuse.
  */
@@ -37,6 +39,6 @@ export const GET = withApiHandler(async (req: NextRequest, { params }) => {
     detail: sp.get("detail") === "1",
     employeeId: sp.get("employeeId") || undefined,
   });
-  if (format === "xlsx" || format === "csv") return buildExportResponse(payload, format);
+  if (format === "xlsx" || format === "csv") return buildExportResponse(applyReportView(payload, parseReportView(sp)), format);
   return ok(payload);
 });

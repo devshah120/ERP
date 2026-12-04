@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/table/TableView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
@@ -59,6 +60,7 @@ export default function LabourIncentivePage() {
   const [pay, setPay] = useState<Period | null>(null);
   const [contractorId, setContractorId] = useState("");
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [onlyPayable, setOnlyPayable] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -95,7 +97,7 @@ export default function LabourIncentivePage() {
     load();
   }, [load]);
 
-  useShortcutScope({ onRefresh: load });
+  useShortcutScope({ onSearch: () => searchRef.current?.focus(), onRefresh: load });
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -124,6 +126,24 @@ export default function LabourIncentivePage() {
       setBusy(false);
     }
   }
+
+  const tv = useTableView<Row>(
+    "hr-labour-incentive",
+    [
+      { key: "worker", label: "Worker", value: (r) => `${r.name} ${r.workerCode}` },
+      { key: "contractor", label: "Contractor" },
+      { key: "presentDays", label: "Present", type: "number" },
+      { key: "halfDays", label: "Half days", type: "number" },
+      { key: "weeklyOffs", label: "Week offs", type: "number" },
+      { key: "holidays", label: "Holidays", type: "number" },
+      { key: "daysCounted", label: "Counted", type: "number" },
+      { key: "incentiveDays", label: "Incentive days", type: "number" },
+      { key: "dayWage", label: "Day wage", type: "money" },
+      { key: "amount", label: "Incentive", type: "money" },
+      { key: "posted", label: "In wages", type: "money", value: (r) => r.posted?.amount ?? "" },
+    ],
+    rows
+  );
 
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
 
@@ -206,12 +226,13 @@ export default function LabourIncentivePage() {
             </option>
           ))}
         </Select>
-        <SearchBox value={query} onChange={setQuery} placeholder="Filter by worker or contractor…" width="14rem" />
+        <SearchBox inputRef={searchRef} value={query} onChange={setQuery} placeholder="Filter by worker or contractor…" width="14rem" />
         <label className="checkboxRow">
           <input type="checkbox" checked={onlyPayable} onChange={(e) => setOnlyPayable(e.target.checked)} />
           Only those getting an incentive
         </label>
         <div className="toolbarRight">
+          <TableTools view={tv} />
           <button type="button" className="button buttonSecondary buttonIcon" onClick={load} disabled={loading} aria-label="Refresh">
             {loading ? <span className="spinner" /> : <IconRefresh />}
           </button>
@@ -240,7 +261,7 @@ export default function LabourIncentivePage() {
       )}
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Worker</th>
@@ -255,6 +276,7 @@ export default function LabourIncentivePage() {
               <th className="numCell">Incentive</th>
               <th>In wages</th>
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!result && !error && (matrices === null || activeMatrix) && <SkeletonRows columns={11} rows={6} />}
@@ -275,7 +297,8 @@ export default function LabourIncentivePage() {
                 </td>
               </tr>
             )}
-            {rows.map((r) => (
+            <NoMatches view={tv} />
+            {tv.rows.map((r) => (
               <tr key={`${r.workerId}:${r.contractorId}`}>
                 <td>
                   <Link href={`/hr-contract-workers/${r.workerId}`} className="cellLink">

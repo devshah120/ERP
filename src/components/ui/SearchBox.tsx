@@ -45,6 +45,8 @@ export default function SearchBox({
         },
       }}
       slotProps={{
+        // Ctrl + F finds it here on screens that register no search of their own.
+        htmlInput: { "data-search": "" },
         input: {
           startAdornment: (
             <InputAdornment position="start" sx={{ color: "text.secondary", mr: 0.75 }}>

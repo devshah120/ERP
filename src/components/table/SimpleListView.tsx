@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api/client";
+import { FilterRow, TableTools, useServerTableView } from "@/components/table/TableView";
 import { useAuth } from "@/app/(app)/AuthProvider";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import { getPath } from "@/lib/resources/ui/paths";
@@ -23,6 +24,8 @@ export interface SimpleColumn {
   type?: "text" | "mono" | "date" | "datetime" | "money" | "number" | "status" | "count";
   /** Links the cell to the row's detail page. */
   link?: boolean;
+  /** The API filters this column (addColumnFilters, same key); a list makes it a dropdown. */
+  filter?: true | { value: string; label: string }[];
 }
 
 export interface SimpleListConfig {
@@ -94,6 +97,18 @@ export default function SimpleListView({ config }: { config: SimpleListConfig })
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const view = useServerTableView(
+    config.apiPath.replace(/^\/api\//, "").replace(/\//g, "-"),
+    config.columns.map((c) => ({
+      key: c.key,
+      label: c.label,
+      type: c.type === "date" || c.type === "datetime" || c.type === "money" || c.type === "number" ? c.type : undefined,
+      server: Boolean(c.filter),
+      options: Array.isArray(c.filter) ? c.filter : undefined,
+    })),
+    () => setPage(1)
+  );
+  const columnFilters = view.params;
   const canCreate = config.create ? hasPermission(config.create.permission) : false;
 
   useEffect(() => {
@@ -109,6 +124,7 @@ export default function SimpleListView({ config }: { config: SimpleListConfig })
     setError(null);
     try {
       const params = new URLSearchParams(fixedKey);
+      for (const [k, v] of Object.entries(columnFilters)) params.set(k, v);
       params.set("page", String(page));
       params.set("pageSize", String(pageSize));
       if (applied) params.set("query", applied);
@@ -121,7 +137,7 @@ export default function SimpleListView({ config }: { config: SimpleListConfig })
     } finally {
       setLoading(false);
     }
-  }, [config.apiPath, fixedKey, page, pageSize, applied, status, fromDate, toDate]);
+  }, [config.apiPath, fixedKey, page, pageSize, applied, status, fromDate, toDate, columnFilters]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -137,7 +153,7 @@ export default function SimpleListView({ config }: { config: SimpleListConfig })
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
 
   const rows = result?.items ?? [];
-  const filtering = Boolean(applied || status || fromDate || toDate);
+  const filtering = Boolean(applied || status || fromDate || toDate || view.activeCount > 0);
 
   return (
     <>
@@ -149,7 +165,7 @@ export default function SimpleListView({ config }: { config: SimpleListConfig })
           <>
             {config.headerActions}
             {config.create && canCreate && (
-              <Link href={config.create.href} className="button buttonPrimary" title={`${config.create.label} (Ctrl + N)`}>
+              <Link href={config.create.href} className="button buttonPrimary" title={`${config.create.label} (Alt + N)`}>
                 <IconPlus /> {config.create.label}
               </Link>
             )}
@@ -176,6 +192,7 @@ export default function SimpleListView({ config }: { config: SimpleListConfig })
           </>
         )}
         <div className="toolbarRight">
+          <TableTools view={view} />
           <button type="button" className="button buttonSecondary buttonIcon" onClick={load} disabled={loading} aria-label="Refresh" title="Refresh (Ctrl + R)">
             {loading ? <span className="spinner" /> : <IconRefresh />}
           </button>
@@ -185,7 +202,7 @@ export default function SimpleListView({ config }: { config: SimpleListConfig })
       {result && config.summary && <div style={{ marginBottom: "0.75rem" }}>{config.summary(result)}</div>}
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...view.tableProps}>
           <thead>
             <tr>
               {config.columns.map((c) => (
@@ -194,6 +211,7 @@ export default function SimpleListView({ config }: { config: SimpleListConfig })
                 </th>
               ))}
             </tr>
+            <FilterRow view={view} />
           </thead>
           <tbody>
             {!result && !error && <SkeletonRows columns={config.columns.length} rows={5} />}

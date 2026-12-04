@@ -128,7 +128,7 @@ export default function ClaimForm({
             Cancel
           </button>
         )}
-        <button type="submit" className="button buttonPrimary" disabled={saving || (isHr && !form.employeeId)}>
+        <button type="submit" data-save className="button buttonPrimary" disabled={saving || (isHr && !form.employeeId)}>
           {saving && <span className="spinner" />} {isHr ? "Save claim" : "Submit claim"}
         </button>
       </div>

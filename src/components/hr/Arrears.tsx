@@ -5,6 +5,8 @@ import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/table/TableView";
+import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import StatusBadge from "@/components/ui/StatusBadge";
 import ConfirmDialog from "@/components/table/ConfirmDialog";
@@ -111,6 +113,21 @@ export default function Arrears({ tab }: { tab: ArrearTab }) {
     }
   }
 
+  const tv = useTableView<Arrear>(
+    `hr-arrears-${tab}`,
+    [
+      { key: "employee", label: "Employee", value: (r) => `${r.employeeName} ${r.employeeCode}` },
+      { key: "for", label: "For", value: (r) => `${monthLabel(r.from)} – ${monthLabel(r.to)}` },
+      { key: "detail", label: "Detail", value: (r) => `${r.reason} ${r.days ?? ""} ${r.percent ?? ""}` },
+      { key: "amount", label: "Amount", type: "money" },
+      { key: "status", label: "Status", value: (r) => r.paidIn?.runNumber ?? "" },
+      { key: "actions", label: "", fixed: true },
+    ],
+    data?.items
+  );
+
+  useShortcutScope({ onRefresh: load });
+
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
   const t = TITLES[tab];
 
@@ -148,10 +165,13 @@ export default function Arrears({ tab }: { tab: ArrearTab }) {
             {data.pendingCount} pending · {formatMoney(data.pendingTotal)}
           </span>
         )}
+        <div className="toolbarRight">
+          <TableTools view={tv} />
+        </div>
       </div>
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Employee</th>
@@ -161,6 +181,7 @@ export default function Arrears({ tab }: { tab: ArrearTab }) {
               <th>Status</th>
               <th />
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!data && !error && <SkeletonRows columns={6} rows={4} />}
@@ -178,7 +199,8 @@ export default function Arrears({ tab }: { tab: ArrearTab }) {
                 </td>
               </tr>
             )}
-            {data?.items.map((a) => (
+            <NoMatches view={tv} />
+            {tv.rows.map((a) => (
               <tr key={a.id}>
                 <td>
                   <Link href={`/hr/employees/${a.employeeId}`} className="cellLink">
@@ -297,7 +319,7 @@ function DayArrearForm({ onDone }: { onDone: () => void }) {
         </div>
       </div>
       <div style={{ marginTop: "0.75rem" }}>
-        <button type="button" className="button buttonPrimary" onClick={submit} disabled={busy || !form.employeeId || !form.days || form.reason.trim().length < 3}>
+        <button type="button" data-save className="button buttonPrimary" onClick={submit} disabled={busy || !form.employeeId || !form.days || form.reason.trim().length < 3}>
           {busy && <span className="spinner" />} Add day arrear
         </button>
       </div>
@@ -385,7 +407,7 @@ function DaArrearForm({ onDone }: { onDone: () => void }) {
         <button type="button" className="button buttonSecondary" onClick={() => send(false)} disabled={busy || !ready}>
           {busy && !preview && <span className="spinner" />} Preview
         </button>
-        <button type="button" className="button buttonPrimary" onClick={() => send(true)} disabled={busy || !preview || preview.rows.every((r) => r.skipped)}>
+        <button type="button" data-save className="button buttonPrimary" onClick={() => send(true)} disabled={busy || !preview || preview.rows.every((r) => r.skipped)}>
           Add {preview ? formatMoney(preview.total) : ""} to the next payroll
         </button>
       </div>

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, TableTools, useServerTableView } from "@/components/table/TableView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import Pagination from "@/components/ui/Pagination";
@@ -104,11 +105,28 @@ export default function PayrollRuns({ view }: { view: PayrollView }) {
   const [busy, setBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
+  const tv = useServerTableView(
+    `hr-payroll-${view}`,
+    [
+      { key: "runNumber", label: "Run", server: true },
+      { key: "month", label: "Month", server: true, options: MONTH_NAMES.map((label, i) => ({ value: String(i + 1), label })) },
+      { key: "employeeCount", label: "Employees", type: "number", server: true },
+      { key: "totalGross", label: "Gross", type: "money", server: true },
+      { key: "totalDeductions", label: "Deductions", type: "money", server: true },
+      { key: "totalNet", label: "Net pay", type: "money", server: true },
+      { key: "totalEmployerContribution", label: "Employer cost", type: "money", server: true },
+      { key: "status", label: "Status" },
+      { key: "actions", label: "", fixed: true },
+    ],
+    () => setPage(1)
+  );
+  const columnFilters = tv.params;
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+      const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize), ...columnFilters });
       if (status) p.set("status", status);
       setResult(await apiFetch(`/api/hr/payroll?${p.toString()}`));
     } catch (err) {
@@ -116,7 +134,7 @@ export default function PayrollRuns({ view }: { view: PayrollView }) {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, status]);
+  }, [page, pageSize, status, columnFilters]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -170,7 +188,7 @@ export default function PayrollRuns({ view }: { view: PayrollView }) {
               Salary reports
             </Link>
             {canProcess && (
-              <button type="button" className="button buttonPrimary" onClick={() => setCreating(true)} title="Run payroll (Ctrl + N)">
+              <button type="button" className="button buttonPrimary" onClick={() => setCreating(true)} title="Run payroll (Alt + N)">
                 <IconPlus /> Run payroll
               </button>
             )}
@@ -189,6 +207,7 @@ export default function PayrollRuns({ view }: { view: PayrollView }) {
           </Select>
         )}
         <div className="toolbarRight">
+          <TableTools view={tv} />
           <button type="button" className="button buttonSecondary buttonIcon" onClick={load} disabled={loading} aria-label="Refresh">
             {loading ? <span className="spinner" /> : <IconRefresh />}
           </button>
@@ -196,7 +215,7 @@ export default function PayrollRuns({ view }: { view: PayrollView }) {
       </div>
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Run</th>
@@ -209,6 +228,7 @@ export default function PayrollRuns({ view }: { view: PayrollView }) {
               <th>Status</th>
               <th />
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!result && !error && <SkeletonRows columns={9} rows={4} />}
@@ -223,7 +243,7 @@ export default function PayrollRuns({ view }: { view: PayrollView }) {
               <tr>
                 <td colSpan={9}>
                   <EmptyState
-                    title={view === "all" ? "No payroll yet" : view === "approve" ? "Nothing waiting for approval" : "Nothing waiting here"}
+                    title={tv.activeCount > 0 ? "No payroll matches these filters" : view === "all" ? "No payroll yet" : view === "approve" ? "Nothing waiting for approval" : "Nothing waiting here"}
                     description={view === "all" ? "Make sure every employee has a salary structure, then run payroll for a month." : "Payroll runs appear here when they reach this step."}
                     actions={
                       canProcess ? (

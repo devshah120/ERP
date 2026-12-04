@@ -1,7 +1,16 @@
 import type { ExportPayload } from "@/lib/export/exporter";
 
 /** An HR report as the API returns it: the table, plus what some report screens show around it. */
-export type HrReportPayload = ExportPayload & {
+export type HrReportPayload = Omit<ExportPayload, "summary"> & {
+  /**
+   * Headline figures. `of` says how to work one out again when the reader
+   * filters the report: "count" (rows), "count:key" (rows with a value),
+   * "count:key=value", "distinct:key" or "sum:key". Without it the figure is
+   * left out of a filtered report.
+   */
+  summary?: { label: string; value: string; of?: string }[];
+  /** Extra dropdowns over a row field (which may not be a column); `values` fixes their order. */
+  filters?: { key: string; label: string; values?: string[] }[];
   /** Problems to fix (error) or check (warning) before using the report. */
   issues?: { level: "error" | "warning"; message: string }[];
   /** PF statement: members that can and can't go in the ECR file. */

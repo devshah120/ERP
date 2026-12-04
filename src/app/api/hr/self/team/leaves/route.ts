@@ -9,5 +9,5 @@ import { listTeamLeaves, leaveListSchema } from "@/lib/hr/leave";
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
   requirePermission(ctx, "hr-self-team.view");
-  return ok(await listTeamLeaves(ctx, leaveListSchema.parse(Object.fromEntries(req.nextUrl.searchParams))));
+  return ok(await listTeamLeaves(ctx, leaveListSchema.parse(Object.fromEntries(req.nextUrl.searchParams)), req.nextUrl.searchParams));
 });

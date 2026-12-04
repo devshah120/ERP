@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/table/TableView";
+import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import StatusBadge from "@/components/ui/StatusBadge";
 import Modal from "@/components/ui/Modal";
@@ -69,6 +71,21 @@ export default function FnfListPage() {
     }
   }
 
+  const tv = useTableView<Row>(
+    "hr-fnf",
+    [
+      { key: "settlementNumber", label: "Settlement" },
+      { key: "employee", label: "Employee", value: (r) => `${r.employeeName} ${r.employeeCode} ${r.department ?? ""}` },
+      { key: "separationType", label: "Separation", options: Object.entries(SEPARATION_LABELS).map(([value, label]) => ({ value, label })) },
+      { key: "lastWorkingDay", label: "Last working day", type: "date" },
+      { key: "netPayable", label: "Net payable", type: "money" },
+      { key: "status", label: "Status", options: [{ value: "DRAFT", label: "Draft" }, { value: "APPROVED", label: "Approved" }, { value: "PAID", label: "Paid" }, { value: "CANCELLED", label: "Cancelled" }] },
+    ],
+    data?.items
+  );
+
+  useShortcutScope({ onNew: hasPermission("hr-fnf.process") ? () => (setCreateError(null), setCreating(true)) : undefined, onRefresh: load });
+
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
   const canCreate = hasPermission("hr-fnf.process");
 
@@ -99,10 +116,13 @@ export default function FnfListPage() {
           <option value="PAID">Paid</option>
           <option value="CANCELLED">Cancelled</option>
         </Select>
+        <div className="toolbarRight">
+          <TableTools view={tv} />
+        </div>
       </div>
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Settlement</th>
@@ -112,6 +132,7 @@ export default function FnfListPage() {
               <th className="numCell">Net payable</th>
               <th>Status</th>
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!data && !error && <SkeletonRows columns={6} rows={4} />}
@@ -129,7 +150,8 @@ export default function FnfListPage() {
                 </td>
               </tr>
             )}
-            {data?.items.map((r) => (
+            <NoMatches view={tv} />
+            {tv.rows.map((r) => (
               <tr key={r.id}>
                 <td>
                   <Link href={`/hr/payroll/fnf/${r.id}`} className="cellLink cellMono">

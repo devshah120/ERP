@@ -187,7 +187,7 @@ export default function LeaveForm({
             Cancel
           </button>
         )}
-        <button type="submit" className="button buttonPrimary" disabled={saving || !form.leaveTypeId || (isHr && !employeeId) || days === 0}>
+        <button type="submit" data-save className="button buttonPrimary" disabled={saving || !form.leaveTypeId || (isHr && !employeeId) || days === 0}>
           {saving && <span className="spinner" />}
           {isHr ? "File request" : "Apply"}
         </button>

@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/table/TableView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
@@ -65,6 +66,7 @@ export default function AttendanceIncentivePage() {
   const [year, setYear] = useState(new Date().getFullYear());
   const [departmentId, setDepartmentId] = useState("");
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [onlyPayable, setOnlyPayable] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -97,7 +99,7 @@ export default function AttendanceIncentivePage() {
     load();
   }, [load]);
 
-  useShortcutScope({ onRefresh: load });
+  useShortcutScope({ onSearch: () => searchRef.current?.focus(), onRefresh: load });
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -125,6 +127,28 @@ export default function AttendanceIncentivePage() {
       setBusy(false);
     }
   }
+
+  const tv = useTableView<Row>(
+    "hr-payroll-incentive",
+    [
+      { key: "employee", label: "Employee", value: (r) => `${r.name} ${r.employeeCode} ${r.department ?? ""}` },
+      { key: "daysEmployed", label: "Employed", type: "number" },
+      { key: "weeklyOffs", label: "Week offs", type: "number" },
+      { key: "holidays", label: "Holidays", type: "number" },
+      { key: "workingDays", label: "Working days", type: "number" },
+      { key: "present", label: "Present", type: "number" },
+      { key: "onDuty", label: "On duty", type: "number" },
+      { key: "unmarked", label: "Unmarked", type: "number" },
+      { key: "paidLeave", label: "Paid leave", type: "number" },
+      { key: "unpaidLeave", label: "Unpaid leave", type: "number" },
+      { key: "absent", label: "Absent", type: "number" },
+      { key: "eligibleDays", label: "Counted", type: "number" },
+      { key: "incentiveDays", label: "Incentive days", type: "number" },
+      { key: "dayRate", label: "Day's salary", type: "money" },
+      { key: "amount", label: "Incentive", type: "money" },
+    ],
+    rows
+  );
 
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
 
@@ -197,12 +221,13 @@ export default function AttendanceIncentivePage() {
             </option>
           ))}
         </Select>
-        <SearchBox value={query} onChange={setQuery} placeholder="Filter by name, code…" width="14rem" />
+        <SearchBox inputRef={searchRef} value={query} onChange={setQuery} placeholder="Filter by name, code…" width="14rem" />
         <label className="checkboxRow">
           <input type="checkbox" checked={onlyPayable} onChange={(e) => setOnlyPayable(e.target.checked)} />
           Only those getting an incentive
         </label>
         <div className="toolbarRight">
+          <TableTools view={tv} />
           <button type="button" className="button buttonSecondary buttonIcon" onClick={load} disabled={loading} aria-label="Refresh">
             {loading ? <span className="spinner" /> : <IconRefresh />}
           </button>
@@ -237,7 +262,7 @@ export default function AttendanceIncentivePage() {
       )}
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Employee</th>
@@ -256,6 +281,7 @@ export default function AttendanceIncentivePage() {
               <th className="numCell">Day&apos;s salary</th>
               <th className="numCell">Incentive</th>
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!result && !error && activeMatrix && <SkeletonRows columns={15} rows={6} />}
@@ -273,7 +299,8 @@ export default function AttendanceIncentivePage() {
                 </td>
               </tr>
             )}
-            {rows.map((r) => (
+            <NoMatches view={tv} />
+            {tv.rows.map((r) => (
               <tr key={r.employeeId}>
                 <td>
                   <Link href={`/hr/employees/${r.employeeId}`} className="cellLink">

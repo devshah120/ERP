@@ -14,5 +14,5 @@ import "@/models";
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
   const params = queueSchema.parse(Object.fromEntries(req.nextUrl.searchParams));
-  return ok(await approvalQueue(ctx, params, hasPermission(ctx, "approvals.view")));
+  return ok(await approvalQueue(ctx, params, hasPermission(ctx, "approvals.view"), req.nextUrl.searchParams));
 });

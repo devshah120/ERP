@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import Modal from "@/components/ui/Modal";
 import ConfirmDialog from "@/components/table/ConfirmDialog";
@@ -100,6 +101,8 @@ export default function ApprovalGroupsPage() {
       setDeleteError(err instanceof ApiError ? err.message : "Could not delete the group");
     }
   }
+
+  useShortcutScope({ onNew: canManage ? () => open() : undefined, onRefresh: load });
 
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
 

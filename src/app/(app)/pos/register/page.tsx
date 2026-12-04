@@ -1156,6 +1156,7 @@ export default function PosRegisterPage() {
       {splitOpen && (
         <Modal
           title="Take payment"
+          saveKey={false}
           subtitle={`Bill total ₹${formatMoney(total.toFixed(2))} — split across modes or enter cash tendered for change.`}
           onClose={() => setSplitOpen(false)}
           busy={submitting}
@@ -1250,6 +1251,7 @@ export default function PosRegisterPage() {
       {receipt && (
         <Modal
           title="Sale completed"
+          saveKey={false}
           subtitle={String(receipt.orderNumber)}
           onClose={() => (setReceipt(null), searchRef.current?.focus())}
           width={receiptThermal ? "26rem" : "38rem"}
@@ -1286,6 +1288,7 @@ export default function PosRegisterPage() {
       {closing && (
         <Modal
           title={`Close ${register.counterName}`}
+          saveKey={false}
           subtitle="Count the cash in the drawer. The difference from what the system expects is recorded."
           onClose={() => setClosing(false)}
           busy={closeBusy}

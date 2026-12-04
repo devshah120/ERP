@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/table/TableView";
+import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import StatusBadge from "@/components/ui/StatusBadge";
 import { useToast } from "@/components/ui/Toast";
@@ -61,6 +63,22 @@ export default function PayrollVouchersPage() {
     }
   }
 
+  const tv = useTableView<Data["items"][number]>(
+    "hr-payroll-vouchers",
+    [
+      { key: "run", label: "Payroll", value: (r) => `${r.runNumber} ${MONTH_NAMES[r.month - 1]} ${r.year}` },
+      { key: "status", label: "Status", options: [{ value: "APPROVED", label: "Approved" }, { value: "PAID", label: "Paid" }, { value: "CANCELLED", label: "Cancelled" }] },
+      { key: "totalNet", label: "Net pay", type: "money" },
+      { key: "accrual", label: "Salary journal", value: (r) => r.accrual?.number ?? "" },
+      { key: "payment", label: "Payment", value: (r) => r.payment?.number ?? "" },
+      { key: "reversal", label: "Reversal", value: (r) => r.reversal?.number ?? "" },
+      { key: "missing", label: "Posting", value: (r) => (r.missing ? "Not posted" : "Posted") },
+    ],
+    data?.items
+  );
+
+  useShortcutScope({ onRefresh: load });
+
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
   const canPost = hasPermission("hr-payroll-vouchers.edit") && Boolean(data?.enabled);
   const canSeeLedger = hasPermission("vouchers.view");
@@ -96,8 +114,14 @@ export default function PayrollVouchersPage() {
         </div>
       )}
 
+      <div className="toolbar">
+        <div className="toolbarRight">
+          <TableTools view={tv} />
+        </div>
+      </div>
+
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Payroll</th>
@@ -108,6 +132,7 @@ export default function PayrollVouchersPage() {
               <th>Reversal</th>
               <th />
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!data && !error && <SkeletonRows columns={7} rows={4} />}
@@ -125,7 +150,8 @@ export default function PayrollVouchersPage() {
                 </td>
               </tr>
             )}
-            {data?.items.map((r) => (
+            <NoMatches view={tv} />
+            {tv.rows.map((r) => (
               <tr key={r.id}>
                 <td>
                   <Link href={`/hr/payroll/${r.id}`} className="cellLink cellMono">

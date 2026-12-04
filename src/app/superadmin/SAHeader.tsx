@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { clickSave, topLayer } from "@/lib/shortcuts/saveTarget";
 
 const LINKS = [
   { href: "/superadmin/dashboard", label: "Dashboard" },
@@ -13,6 +15,17 @@ const LINKS = [
 export default function SAHeader() {
   const router = useRouter();
   const pathname = usePathname();
+
+  // The portal sits outside the app's shortcut provider; Ctrl + S is the one key its forms need.
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "s") return;
+      e.preventDefault();
+      if (!e.repeat) clickSave(topLayer() ?? document);
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   async function signOut() {
     await fetch("/api/superadmin/logout", { method: "POST" });

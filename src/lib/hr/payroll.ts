@@ -1,6 +1,7 @@
 import mongoose, { Types, type ClientSession } from "mongoose";
 import Decimal from "decimal.js";
 import { z } from "zod";
+import { addColumnFilters } from "@/lib/table/serverFilters";
 import { AppError } from "@/lib/errors/AppError";
 import { Attendance, PayrollRun, Payslip, EmployeeLoan, ExpenseClaim, Employee, PayrollHold, LeaveApplication, SalaryStructure } from "@/models/hr";
 import { Business } from "@/models/Business";
@@ -573,10 +574,19 @@ function runRow(r: AnyDoc) {
   };
 }
 
-export async function listRuns(ctx: AuthContext, params: { status?: string; year?: number; page: number; pageSize: number }) {
+export async function listRuns(ctx: AuthContext, params: { status?: string; year?: number; page: number; pageSize: number }, columns?: URLSearchParams) {
   const filter: Record<string, unknown> = { businessId: ctx.businessId };
   if (params.status) filter.status = params.status;
   if (params.year) filter.year = params.year;
+  await addColumnFilters(filter, columns, {
+    runNumber: {},
+    month: {},
+    employeeCount: { type: "number" },
+    totalGross: { type: "money" },
+    totalDeductions: { type: "money" },
+    totalNet: { type: "money" },
+    totalEmployerContribution: { type: "money" },
+  });
   const [rows, total] = await Promise.all([
     PayrollRun.find(filter).sort({ year: -1, month: -1, createdAt: -1 }).skip((params.page - 1) * params.pageSize).limit(params.pageSize).lean<AnyDoc[]>(),
     PayrollRun.countDocuments(filter),

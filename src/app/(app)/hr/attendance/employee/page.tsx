@@ -176,7 +176,7 @@ export default function EmployeeMonthAttendancePage() {
     }
   }
 
-  useShortcutScope({ onSave: canEdit ? () => void save() : undefined, onRefresh: load });
+  useShortcutScope({ onRefresh: load });
 
   const options = useMemo(() => (sheet?.employees ?? []).map((e) => ({ value: e.id, label: e.name, detail: e.code })), [sheet]);
   const selectable = (sheet?.days ?? []).filter(editable).map((d) => d.date);
@@ -201,7 +201,7 @@ export default function EmployeeMonthAttendancePage() {
               Daily attendance
             </Link>
             {canEdit && (
-              <button type="button" className="button buttonPrimary" onClick={save} disabled={saving || dirty.size === 0} title="Save (Ctrl + S)">
+              <button type="button" data-save className="button buttonPrimary" onClick={save} disabled={saving || dirty.size === 0} title="Save (Ctrl + S)">
                 {saving ? <span className="spinner" /> : <IconSave />} Save {dirty.size > 0 ? `(${dirty.size})` : ""}
               </button>
             )}

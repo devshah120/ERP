@@ -1,4 +1,5 @@
 import mongoose, { Types } from "mongoose";
+import { addColumnFilters } from "@/lib/table/serverFilters";
 import Decimal from "decimal.js";
 import { z } from "zod";
 import { AppError } from "@/lib/errors/AppError";
@@ -22,7 +23,7 @@ export function claimDocument(businessId: Types.ObjectId, claim: AnyDoc): Promis
 export const CLAIM_DOCUMENTS = ["hr-claim", "hr-claim-travel", "hr-claim-medical"] as const;
 import type { AuthContext } from "@/lib/auth/context";
 import { toDay, dayKey } from "./calendar";
-import { nextHrNumber, findEmployee, selfEmployee, employeeLabels, objectId, escapeRegex, pageQuery, type AnyDoc } from "./common";
+import { nextHrNumber, findEmployee, selfEmployee, employeeLabels, employeeWhere, objectId, escapeRegex, pageQuery, type AnyDoc } from "./common";
 
 /**
  * Money owed between the business and an employee outside the salary
@@ -147,7 +148,7 @@ async function employeeIdsMatching(businessId: Types.ObjectId, query: string) {
   return emps.map((e) => e._id);
 }
 
-export async function listLoans(ctx: AuthContext, params: z.infer<typeof loanListSchema>, opts: { employeeId?: Types.ObjectId } = {}) {
+export async function listLoans(ctx: AuthContext, params: z.infer<typeof loanListSchema>, opts: { employeeId?: Types.ObjectId; columns?: URLSearchParams } = {}) {
   const filter: Record<string, unknown> = { businessId: ctx.businessId };
   if (params.status) filter.status = params.status;
   if (opts.employeeId) filter.employeeId = opts.employeeId;
@@ -155,6 +156,18 @@ export async function listLoans(ctx: AuthContext, params: z.infer<typeof loanLis
   if (params.query) {
     filter.$or = [{ loanNumber: { $regex: escapeRegex(params.query), $options: "i" } }, { employeeId: { $in: await employeeIdsMatching(ctx.businessId, params.query) } }];
   }
+  await addColumnFilters(filter, opts.columns, {
+    loanNumber: {},
+    employeeName: { where: employeeWhere(ctx.businessId) },
+    loanType: {},
+    issueDate: { type: "date" },
+    requestedAt: { type: "datetime", where: (match) => ({ $or: [{ requestedAt: match }, { requestedAt: null, createdAt: match }] }) },
+    amount: { type: "money" },
+    emiAmount: { type: "money" },
+    repaidAmount: { type: "money" },
+    reason: {},
+    status: {},
+  });
   const [rows, total, outstanding, requested] = await Promise.all([
     EmployeeLoan.find(filter).sort({ createdAt: -1 }).skip((params.page - 1) * params.pageSize).limit(params.pageSize).lean<AnyDoc[]>(),
     EmployeeLoan.countDocuments(filter),
@@ -354,7 +367,7 @@ export async function getClaimAttachment(ctx: AuthContext, id: string, opts: { e
   return { data: Buffer.from(a.data), mimeType: a.mimeType, fileName: a.fileName };
 }
 
-export async function listClaims(ctx: AuthContext, params: z.infer<typeof claimListSchema>, opts: { employeeId?: Types.ObjectId } = {}) {
+export async function listClaims(ctx: AuthContext, params: z.infer<typeof claimListSchema>, opts: { employeeId?: Types.ObjectId; columns?: URLSearchParams } = {}) {
   const filter: Record<string, unknown> = { businessId: ctx.businessId };
   if (params.status) filter.status = params.status;
   if (opts.employeeId) filter.employeeId = opts.employeeId;
@@ -362,6 +375,15 @@ export async function listClaims(ctx: AuthContext, params: z.infer<typeof claimL
   if (params.query) {
     filter.$or = [{ claimNumber: { $regex: escapeRegex(params.query), $options: "i" } }, { employeeId: { $in: await employeeIdsMatching(ctx.businessId, params.query) } }];
   }
+  await addColumnFilters(filter, opts.columns, {
+    claimNumber: {},
+    employeeName: { where: employeeWhere(ctx.businessId) },
+    category: {},
+    claimDate: { type: "date" },
+    description: {},
+    amount: { type: "money" },
+    status: {},
+  });
   const [rows, total, pending, approved] = await Promise.all([
     ExpenseClaim.find(filter).sort({ createdAt: -1 }).skip((params.page - 1) * params.pageSize).limit(params.pageSize).lean<AnyDoc[]>(),
     ExpenseClaim.countDocuments(filter),

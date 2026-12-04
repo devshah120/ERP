@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api/client";
-import { useShortcutScope, useUnsavedChangesWarning } from "@/lib/shortcuts/ShortcutProvider";
+import { useUnsavedChangesWarning } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
 import ItemLinesInput, { emptyItemLine, cleanLines, type ItemLine } from "@/components/inventory/ItemLinesInput";
@@ -46,7 +46,6 @@ export default function NewConsumptionPage() {
     }
   }
 
-  useShortcutScope({ onSave: () => void submit() });
 
   return (
     <>
@@ -107,7 +106,7 @@ export default function NewConsumptionPage() {
         <div className="formActionsBar">
           <span className="formActionsNote">Ctrl + S to save</span>
           <Link href="/material-consumption" className="button buttonSecondary">Cancel</Link>
-          <button type="submit" className="button buttonPrimary" disabled={saving}>
+          <button type="submit" data-save className="button buttonPrimary" disabled={saving}>
             {saving && <span className="spinner" />} Post issue
           </button>
         </div>

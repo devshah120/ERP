@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, TableTools, useServerTableView } from "@/components/table/TableView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
@@ -93,6 +94,7 @@ export default function AssetAllocationsView({ mode }: { mode: Mode }) {
   const canEdit = hasPermission(mode === "allocate" ? "hr-asset-allocation.edit" : "hr-asset-return.edit");
   const [tab, setTab] = useState<string>(t.tabs[0].value);
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [applied, setApplied] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -118,11 +120,27 @@ export default function AssetAllocationsView({ mode }: { mode: Mode }) {
     return () => clearTimeout(h);
   }, [query]);
 
+  const tv = useServerTableView(
+    `hr-asset-${mode}`,
+    [
+      { key: "asset", label: "Asset", server: true },
+      { key: "employeeName", label: "Employee", server: true },
+      { key: "allocatedOn", label: "Allocated", type: "date", server: true },
+      { key: "expectedReturnDate", label: "Expected back", type: "date", server: true },
+      { key: "daysHeld", label: "Days held", type: "number" },
+      { key: "conditionAtIssue", label: "Condition given", server: true, options: CONDITIONS },
+      tab !== "ALLOCATED" && { key: "returnedOn", label: "Returned", type: "date", server: true },
+      mode === "return" && tab === "ALLOCATED" && canEdit && { key: "actions", label: "", fixed: true },
+    ],
+    () => setPage(1)
+  );
+  const columnFilters = tv.params;
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize), status: tab });
+      const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize), status: tab, ...columnFilters });
       if (applied) p.set("query", applied);
       setResult(await apiFetch(`/api/hr/assets/allocations?${p.toString()}`));
     } catch (err) {
@@ -130,7 +148,7 @@ export default function AssetAllocationsView({ mode }: { mode: Mode }) {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, tab, applied]);
+  }, [page, pageSize, tab, applied, columnFilters]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -150,7 +168,7 @@ export default function AssetAllocationsView({ mode }: { mode: Mode }) {
     }
   }
 
-  useShortcutScope({ onNew: mode === "allocate" && canEdit ? () => void openAllocate() : undefined, onRefresh: load });
+  useShortcutScope({ onSearch: () => searchRef.current?.focus(), onNew: mode === "allocate" && canEdit ? () => void openAllocate() : undefined, onRefresh: load });
 
   async function allocate() {
     setBusy(true);
@@ -234,8 +252,9 @@ export default function AssetAllocationsView({ mode }: { mode: Mode }) {
       </div>
 
       <div className="toolbar">
-        <SearchBox value={query} onChange={setQuery} placeholder="Search asset tag, name, serial no. or employee…" width="22rem" />
+        <SearchBox inputRef={searchRef} value={query} onChange={setQuery} placeholder="Search asset tag, name, serial no. or employee…" width="22rem" />
         <div className="toolbarRight">
+          <TableTools view={tv} />
           <button type="button" className="button buttonSecondary buttonIcon" onClick={load} disabled={loading} aria-label="Refresh">
             {loading ? <span className="spinner" /> : <IconRefresh />}
           </button>
@@ -243,7 +262,7 @@ export default function AssetAllocationsView({ mode }: { mode: Mode }) {
       </div>
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Asset</th>
@@ -255,6 +274,7 @@ export default function AssetAllocationsView({ mode }: { mode: Mode }) {
               {showReturned && <th>Returned</th>}
               {actionCol && <th />}
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!result && !error && <SkeletonRows columns={cols} rows={5} />}
@@ -269,7 +289,7 @@ export default function AssetAllocationsView({ mode }: { mode: Mode }) {
               <tr>
                 <td colSpan={cols}>
                   <EmptyState
-                    variant={applied ? "search" : undefined}
+                    variant={applied || tv.activeCount > 0 ? "search" : undefined}
                     title={tab === "ALLOCATED" ? "No assets with employees" : "Nothing here yet"}
                     description={mode === "allocate" && tab === "ALLOCATED" ? "Add assets to the asset register, then allocate them here." : undefined}
                   />

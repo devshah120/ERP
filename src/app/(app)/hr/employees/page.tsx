@@ -130,7 +130,7 @@ export default function EmployeeDirectoryPage() {
               </Link>
             )}
             {canCreate && (
-              <Link href="/hr-employees/new" className="button buttonPrimary" title="Add employee (Ctrl + N)">
+              <Link href="/hr-employees/new" className="button buttonPrimary" title="Add employee (Alt + N)">
                 <IconPlus /> Add employee
               </Link>
             )}

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/table/TableView";
 import { useShortcutScope, useUnsavedChangesWarning } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
@@ -135,7 +136,7 @@ export default function LabourAttendancePage() {
     }
   }
 
-  useShortcutScope({ onSave: canEdit ? () => void save() : undefined, onRefresh: load });
+  useShortcutScope({ onRefresh: load });
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -143,6 +144,28 @@ export default function LabourAttendancePage() {
       (r) => !q || r.name.toLowerCase().includes(q) || r.workerCode.toLowerCase().includes(q) || r.phone.includes(q) || r.contractors.some((c) => c.name.toLowerCase().includes(q))
     );
   }, [sheet, query]);
+
+  const tv = useTableView<SheetRow>(
+    "hr-labour-attendance-daily",
+    [
+      { key: "worker", label: "Worker", value: (r) => `${r.name} ${r.workerCode} ${r.phone}` },
+      { key: "contractor", label: "Contractor", value: (r) => r.contractors.find((c) => c.id === r.contractorId)?.name ?? "" },
+      { key: "shift", label: "Shift", value: (r) => `${r.shift.startTime}–${r.shift.endTime}` },
+      {
+        key: "status",
+        label: "Status",
+        options: [...LABOUR_STATUSES, { value: "UNMARKED", label: "Not saved yet" }],
+        // The day as saved, so a row doesn't disappear while it is being changed.
+        value: (r) => r.record?.status ?? "UNMARKED",
+      },
+      { key: "checkIn", label: "In", noFilter: true },
+      { key: "checkOut", label: "Out", noFilter: true },
+      { key: "worked", label: "Worked", noFilter: true },
+      { key: "overtime", label: "Overtime", options: [{ value: "Yes", label: "With overtime" }, { value: "No", label: "None" }], value: (r) => (r.record?.overtimeMinutes ? "Yes" : "No") },
+      { key: "notes", label: "Note", value: (r) => r.record?.notes ?? "" },
+    ],
+    rows
+  );
 
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
 
@@ -173,7 +196,7 @@ export default function LabourAttendancePage() {
               Overtime calculation
             </Link>
             {canEdit && (
-              <button type="button" className="button buttonPrimary" onClick={save} disabled={saving || dirty.size === 0} title="Save (Ctrl + S)">
+              <button type="button" data-save className="button buttonPrimary" onClick={save} disabled={saving || dirty.size === 0} title="Save (Ctrl + S)">
                 {saving ? <span className="spinner" /> : <IconSave />} Save {dirty.size > 0 ? `(${dirty.size})` : ""}
               </button>
             )}
@@ -202,6 +225,7 @@ export default function LabourAttendancePage() {
         </Select>
         <SearchBox value={query} onChange={setQuery} placeholder="Filter by name, code, mobile…" width="14rem" />
         <div className="toolbarRight">
+          <TableTools view={tv} />
           {canEdit && sheet && sheet.unmarked > 0 && (
             <button type="button" className="button buttonSecondary" onClick={markUnmarked}>
               <IconCheck /> Mark the rest present
@@ -211,7 +235,7 @@ export default function LabourAttendancePage() {
       </div>
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Worker</th>
@@ -224,6 +248,7 @@ export default function LabourAttendancePage() {
               <th title="Time worked beyond the shift's length">Overtime</th>
               <th>Note</th>
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!sheet && !error && <SkeletonRows columns={9} rows={6} />}
@@ -244,7 +269,8 @@ export default function LabourAttendancePage() {
                 </td>
               </tr>
             )}
-            {rows.map((r) => {
+            <NoMatches view={tv} />
+            {tv.rows.map((r) => {
               const d = drafts[r.workerId];
               if (!d) return null;
               const working = d.status === "PRESENT" || d.status === "HALF_DAY";

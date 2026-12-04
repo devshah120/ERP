@@ -351,7 +351,7 @@ export default function CompanyDetailPage() {
                     </div>
                   </div>
                   <div className="saFormActions">
-                    <button type="button" className="saBtn saBtnPrimary saBtnSm" disabled={subBusy || sub.products.length === 0} onClick={saveSubscription}>
+                    <button type="button" data-save className="saBtn saBtnPrimary saBtnSm" disabled={subBusy || sub.products.length === 0} onClick={saveSubscription}>
                       {subBusy ? <span className="spinner" /> : "Save subscription"}
                     </button>
                   </div>

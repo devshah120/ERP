@@ -8,7 +8,8 @@ import { hasPermission, type AuthContext } from "@/lib/auth/context";
 import { toDay, dayKey, loadCalendar, shiftFor, workingDays } from "./calendar";
 import { assertPayrollOpen, type ApprovedRun } from "./attendance";
 import { approvalGate, openApproval, cancelApproval, approvalFingerprint, holdForApproval } from "@/lib/approvals/service";
-import { nextHrNumber, findEmployee, selfEmployee, employeeLabels, objectId, escapeRegex, pageQuery, type AnyDoc } from "./common";
+import { addColumnFilters, refName } from "@/lib/table/serverFilters";
+import { nextHrNumber, findEmployee, selfEmployee, employeeLabels, employeeWhere, objectId, escapeRegex, pageQuery, type AnyDoc } from "./common";
 
 export const applyLeaveSchema = z
   .object({
@@ -432,7 +433,7 @@ export const leaveListSchema = z.object({
 export async function listLeaves(
   ctx: AuthContext,
   params: z.infer<typeof leaveListSchema>,
-  opts: { employeeId?: Types.ObjectId; employeeIds?: Types.ObjectId[]; excludeOwnTeam?: boolean } = {}
+  opts: { employeeId?: Types.ObjectId; employeeIds?: Types.ObjectId[]; excludeOwnTeam?: boolean; columns?: URLSearchParams } = {}
 ) {
   const filter: Record<string, unknown> = { businessId: ctx.businessId };
   if (params.status) filter.status = params.status;
@@ -463,6 +464,22 @@ export async function listLeaves(
     const emps = await Employee.find({ businessId: ctx.businessId, $or: [{ name: rx }, { employeeCode: rx }] }, { _id: 1 }).lean<AnyDoc[]>();
     filter.$or = [{ leaveNumber: rx }, { employeeId: { $in: emps.map((e) => e._id) } }];
   }
+
+  await addColumnFilters(filter, opts.columns, {
+    leaveNumber: {},
+    employeeName: { where: employeeWhere(ctx.businessId) },
+    leaveType: { where: refName(LeaveType, ctx.businessId, "leaveTypeId", ["name", "code"]) },
+    // Leave that touches the chosen dates.
+    dates: {
+      type: "date",
+      where: (match) => {
+        const { $gte, $lte } = match as { $gte?: Date; $lte?: Date };
+        return { ...($lte ? { fromDate: { $lte } } : {}), ...($gte ? { toDate: { $gte } } : {}) };
+      },
+    },
+    days: { type: "number" },
+    reason: {},
+  });
 
   const [rows, total, types] = await Promise.all([
     LeaveApplication.find(filter).sort({ createdAt: -1 }).skip((params.page - 1) * params.pageSize).limit(params.pageSize).lean<AnyDoc[]>(),
@@ -579,10 +596,10 @@ export async function directReports(ctx: AuthContext): Promise<AnyDoc[]> {
 }
 
 /** Leave requests of the signed-in manager's direct reports. */
-export async function listTeamLeaves(ctx: AuthContext, params: z.infer<typeof leaveListSchema>) {
+export async function listTeamLeaves(ctx: AuthContext, params: z.infer<typeof leaveListSchema>, columns?: URLSearchParams) {
   const team = await directReports(ctx);
   if (team.length === 0) throw AppError.forbidden("No one reports to you, so there is no team leave to review.", "NOT_A_MANAGER");
-  return { ...(await listLeaves(ctx, params, { employeeIds: team.map((e) => e._id) })), teamSize: team.length };
+  return { ...(await listLeaves(ctx, params, { employeeIds: team.map((e) => e._id), columns })), teamSize: team.length };
 }
 
 /**

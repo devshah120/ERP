@@ -28,6 +28,7 @@ export default function ColumnPicker({
   hidden,
   onApply,
   buttonRef,
+  note = "Applies to export too",
 }: {
   options: ColumnOption[];
   hidden: string[];
@@ -35,6 +36,8 @@ export default function ColumnPicker({
   onApply: (hidden: string[]) => void;
   /** Lets the Ctrl + Shift + K shortcut open this picker from the page above. */
   buttonRef?: RefObject<HTMLButtonElement | null>;
+  /** What else the choice affects; pass "" when the screen has no export that follows it. */
+  note?: string;
 }) {
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const open = Boolean(anchorEl);
@@ -229,13 +232,13 @@ export default function ColumnPicker({
           }}
         >
           <Typography variant="caption" color="text.secondary" sx={{ fontSize: "0.6875rem" }}>
-            Applies to export too
+            {note}
           </Typography>
           <Box sx={{ display: "flex", gap: 1 }}>
             <Button size="small" variant="outlined" color="inherit" onClick={close} sx={{ textTransform: "none", fontSize: "0.75rem" }}>
               Cancel
             </Button>
-            <Button size="small" variant="contained" onClick={save} disableElevation sx={{ textTransform: "none", fontSize: "0.75rem", fontWeight: 600 }}>
+            <Button data-save size="small" variant="contained" onClick={save} disableElevation sx={{ textTransform: "none", fontSize: "0.75rem", fontWeight: 600 }}>
               Save
             </Button>
           </Box>

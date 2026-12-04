@@ -187,7 +187,7 @@ export default function AssignHolidayCalendarPage() {
                   ))}
                 <option value="default">{defaultLabel}</option>
               </Select>
-              <button type="button" className="button buttonPrimary" onClick={assign} disabled={saving || selected.size === 0 || !target}>
+              <button type="button" data-save className="button buttonPrimary" onClick={assign} disabled={saving || selected.size === 0 || !target}>
                 {saving && <span className="spinner" />} Assign
               </button>
               {selected.size > 0 && (

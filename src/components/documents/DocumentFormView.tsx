@@ -539,9 +539,7 @@ export default function DocumentFormView({ config, recordId }: { config: Documen
   useUnsavedChangesWarning(dirty && !submitting);
 
   useShortcutScope({
-    onSave: () => {
-      if (!submitting && !readOnly) handleSubmit();
-    },
+    onSave: readOnly ? undefined : () => (submitting ? undefined : handleSubmit()),
     onAddLine: () => {
       setActiveTab("items");
       addQuickLine();

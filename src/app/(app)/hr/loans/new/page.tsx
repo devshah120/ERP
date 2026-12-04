@@ -156,7 +156,7 @@ function NewLoan() {
           <Link href="/hr/loans" className="button buttonSecondary">
             Cancel
           </Link>
-          <button type="submit" className="button buttonPrimary" disabled={saving}>
+          <button type="submit" data-save className="button buttonPrimary" disabled={saving}>
             {saving && <span className="spinner" />} Save
           </button>
         </div>

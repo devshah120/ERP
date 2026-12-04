@@ -5,6 +5,8 @@ import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/table/TableView";
+import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
 import Modal from "@/components/ui/Modal";
@@ -124,6 +126,17 @@ export default function LeaveBalancesPage() {
     }
   }
 
+  const tv = useTableView<Table["rows"][number]>(
+    "hr-leave-balances",
+    [
+      { key: "employee", label: "Employee", value: (r) => `${r.name} ${r.employeeCode}` },
+      ...(data?.leaveTypes ?? []).map((t) => ({ key: t.code, label: t.name, type: "number" as const, value: (r: Table["rows"][number]) => r.balances.find((b) => b.leaveTypeId === t.id)?.available ?? "" })),
+    ],
+    data?.rows
+  );
+
+  useShortcutScope({ onRefresh: load });
+
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
   const cols = (data?.leaveTypes.length ?? 0) + 1;
 
@@ -154,10 +167,13 @@ export default function LeaveBalancesPage() {
             </option>
           ))}
         </Select>
+        <div className="toolbarRight">
+          <TableTools view={tv} />
+        </div>
       </div>
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Employee</th>
@@ -167,6 +183,7 @@ export default function LeaveBalancesPage() {
                 </th>
               ))}
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!data && !error && <SkeletonRows columns={5} rows={6} />}
@@ -184,7 +201,8 @@ export default function LeaveBalancesPage() {
                 </td>
               </tr>
             )}
-            {data?.rows.map((r) => (
+            <NoMatches view={tv} />
+            {tv.rows.map((r) => (
               <tr key={r.employeeId}>
                 <td>
                   <Link href={`/hr/employees/${r.employeeId}`} className="cellLink">
@@ -192,7 +210,7 @@ export default function LeaveBalancesPage() {
                   </Link>
                   <div className="hrMuted">{r.employeeCode}</div>
                 </td>
-                {data.leaveTypes.map((t) => {
+                {data?.leaveTypes.map((t) => {
                   const b = r.balances.find((x) => x.leaveTypeId === t.id);
                   if (!b) return <td key={t.id} />;
                   const label = (
@@ -230,6 +248,7 @@ export default function LeaveBalancesPage() {
       {carry && (
         <Modal
           title={`Carry forward ${carry.fromYear} → ${carry.toYear}`}
+          saveKey={false}
           subtitle={
             carry.leaveTypes.length === 0
               ? "No active leave type is set to carry forward. Turn it on in Leave types."

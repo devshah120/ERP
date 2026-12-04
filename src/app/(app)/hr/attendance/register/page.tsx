@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
+import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/table/TableView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import { EmptyState, ErrorState, SkeletonBlock } from "@/components/ui/States";
@@ -52,6 +53,21 @@ export default function AttendanceRegisterPage() {
   }, [load]);
   useShortcutScope({ onRefresh: load });
 
+  const tv = useTableView<Register["rows"][number]>(
+    "hr-attendance-register",
+    [
+      { key: "employee", label: "Employee", value: (r) => `${r.name} ${r.employeeCode} ${r.department ?? ""}` },
+      ...(data?.days ?? []).map(() => ({ key: "days", label: "Days", noFilter: true })),
+      { key: "present", label: "Present", type: "number", value: (r) => r.summary.present + r.summary.unmarked },
+      { key: "absent", label: "Absent", type: "number", value: (r) => r.summary.absent },
+      { key: "paidLeave", label: "Paid leave", type: "number", value: (r) => r.summary.paidLeave },
+      { key: "lateDays", label: "Late", type: "number", value: (r) => r.summary.lateDays },
+      { key: "lopDays", label: "Loss of pay", type: "number", value: (r) => r.summary.lopDays },
+      { key: "payableDays", label: "Paid days", type: "number", value: (r) => r.payableDays },
+    ],
+    data?.rows
+  );
+
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
 
   const params = { year: period.year, month: period.month, departmentId: departmentId || undefined };
@@ -84,6 +100,7 @@ export default function AttendanceRegisterPage() {
           ))}
         </Select>
         <div className="toolbarRight">
+          <TableTools view={tv} />
           <button type="button" className="button buttonSecondary buttonIcon" onClick={load} aria-label="Refresh">
             <IconRefresh />
           </button>
@@ -97,7 +114,7 @@ export default function AttendanceRegisterPage() {
       {data && data.rows.length === 0 && <EmptyState title="Nobody was on the rolls this month" />}
       {data && data.rows.length > 0 && (
         <div className="regWrap">
-          <table className="regTable">
+          <table className="regTable" {...tv.tableProps}>
             <thead>
               <tr>
                 <th className="regName">Employee</th>
@@ -114,9 +131,11 @@ export default function AttendanceRegisterPage() {
                 <th className="regTotal" title="Loss-of-pay days">LOP</th>
                 <th className="regTotal" title="Days paid">Paid</th>
               </tr>
+              <FilterRow view={tv} />
             </thead>
             <tbody>
-              {data.rows.map((r) => (
+              <NoMatches view={tv} />
+              {tv.rows.map((r) => (
                 <tr key={r.employeeId}>
                   <td className="regName">
                     <Link href={`/hr/employees/${r.employeeId}`} className="cellLink">

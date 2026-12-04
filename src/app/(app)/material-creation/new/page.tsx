@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api/client";
-import { useShortcutScope, useUnsavedChangesWarning } from "@/lib/shortcuts/ShortcutProvider";
+import { useUnsavedChangesWarning } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
 import ItemLinesInput, { emptyItemLine, cleanLines, loadItemOptions, variantLabel, type ItemLine, type ItemOption } from "@/components/inventory/ItemLinesInput";
@@ -103,7 +103,6 @@ export default function NewMaterialCreationPage() {
     }
   }
 
-  useShortcutScope({ onSave: () => void submit() });
 
   return (
     <>
@@ -239,7 +238,7 @@ export default function NewMaterialCreationPage() {
         <div className="formActionsBar">
           <span className="formActionsNote">Ctrl + S to save</span>
           <Link href="/material-creation" className="button buttonSecondary">Cancel</Link>
-          <button type="submit" className="button buttonPrimary" disabled={saving}>
+          <button type="submit" data-save className="button buttonPrimary" disabled={saving}>
             {saving && <span className="spinner" />} Post production
           </button>
         </div>

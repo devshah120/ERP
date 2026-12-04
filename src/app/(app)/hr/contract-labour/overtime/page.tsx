@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
+import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/table/TableView";
+import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
@@ -49,6 +51,7 @@ export default function OvertimePage() {
   const [contractorId, setContractorId] = useState("");
   const [onlyOvertime, setOnlyOvertime] = useState(false);
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState<unknown>(null);
   const contractorOptions = useMasterOptions("hr-contractors", (r) => `${String(r.contractorCode ?? "")} · ${String(r.name ?? "")}`);
@@ -78,6 +81,26 @@ export default function OvertimePage() {
       (r) => (!onlyOvertime || r.overtimeMinutes > 0) && (!q || r.name.toLowerCase().includes(q) || r.workerCode.toLowerCase().includes(q) || r.contractor.toLowerCase().includes(q))
     );
   }, [report, query, onlyOvertime]);
+
+  const tv = useTableView<Row>(
+    "hr-labour-overtime",
+    [
+      { key: "worker", label: "Worker", value: (r) => `${r.name} ${r.workerCode}` },
+      { key: "contractor", label: "Contractor" },
+      { key: "payableDays", label: "Payable days", type: "number" },
+      { key: "dailyWage", label: "Day wage", type: "money" },
+      { key: "wages", label: "Wages", type: "money" },
+      { key: "overtimeDays", label: "OT days", type: "number" },
+      { key: "overtimeHours", label: "OT hours", type: "number" },
+      { key: "overtimeRate", label: "OT rate / hr", type: "money" },
+      { key: "overtimeAmount", label: "OT amount", type: "money" },
+      { key: "incentiveAmount", label: "Incentive", type: "money" },
+      { key: "total", label: "Total", type: "money" },
+    ],
+    rows
+  );
+
+  useShortcutScope({ onSearch: () => searchRef.current?.focus(), onRefresh: load });
 
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
 
@@ -116,11 +139,14 @@ export default function OvertimePage() {
             </option>
           ))}
         </Select>
-        <SearchBox value={query} onChange={setQuery} placeholder="Filter by worker or contractor…" width="14rem" />
+        <SearchBox inputRef={searchRef} value={query} onChange={setQuery} placeholder="Filter by worker or contractor…" width="14rem" />
         <label className="checkboxRow">
           <input type="checkbox" checked={onlyOvertime} onChange={(e) => setOnlyOvertime(e.target.checked)} />
           Only workers with overtime
         </label>
+        <div className="toolbarRight">
+          <TableTools view={tv} />
+        </div>
       </div>
 
       {report && (
@@ -169,7 +195,7 @@ export default function OvertimePage() {
       )}
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Worker</th>
@@ -184,6 +210,7 @@ export default function OvertimePage() {
               <th className="numCell" title="Extra days' wages added on Labour Incentive">Incentive</th>
               <th className="numCell">Total</th>
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!report && !error && <SkeletonRows columns={11} rows={6} />}
@@ -204,7 +231,8 @@ export default function OvertimePage() {
                 </td>
               </tr>
             )}
-            {rows.map((r) => (
+            <NoMatches view={tv} />
+            {tv.rows.map((r) => (
               <tr key={`${r.workerId}:${r.contractorId}`}>
                 <td>
                   <Link href={`/hr-contract-workers/${r.workerId}`} className="cellLink">

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, ApiError } from "@/lib/api/client";
+import { FilterRow, TableTools, useServerTableView } from "@/components/table/TableView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import Pagination from "@/components/ui/Pagination";
@@ -64,11 +65,26 @@ export default function ActivityLogPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
 
+  const tv = useServerTableView(
+    "audit-logs",
+    [
+      { key: "at", label: "When" },
+      { key: "user", label: "Who", server: true },
+      { key: "action", label: "Action" },
+      { key: "module", label: "Module" },
+      { key: "documentType", label: "Record", server: true },
+      { key: "reason", label: "Note", server: true },
+      { key: "ip", label: "IP", server: true },
+    ],
+    () => setPage(1)
+  );
+  const columnFilters = tv.params;
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+      const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize), ...columnFilters });
       for (const [k, v] of Object.entries(filters)) if (v) p.set(k, v);
       setData(await apiFetch<LogResult>(`/api/admin/audit-logs?${p.toString()}`));
     } catch (err) {
@@ -76,7 +92,7 @@ export default function ActivityLogPage() {
     } finally {
       setLoading(false);
     }
-  }, [filters, page, pageSize]);
+  }, [filters, page, pageSize, columnFilters]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -126,6 +142,7 @@ export default function ActivityLogPage() {
           </button>
         )}
         <div className="toolbarRight">
+          <TableTools view={tv} />
           <button type="button" className="button buttonSecondary buttonIcon" onClick={load} disabled={loading} aria-label="Refresh" title="Refresh (Ctrl + R)">
             {loading ? <span className="spinner" /> : <IconRefresh />}
           </button>
@@ -134,7 +151,7 @@ export default function ActivityLogPage() {
 
       <div className="tableWrap">
         {loading && data && <div className="loadingBar" />}
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>When</th>
@@ -145,6 +162,7 @@ export default function ActivityLogPage() {
               <th>Note</th>
               <th>IP</th>
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!data && !error && <SkeletonRows columns={7} />}
@@ -158,7 +176,7 @@ export default function ActivityLogPage() {
             {data && data.items.length === 0 && (
               <tr>
                 <td colSpan={7}>
-                  <EmptyState variant={hasFilters ? "search" : "empty"} title={hasFilters ? "No activity matches these filters" : "No activity recorded yet"} />
+                  <EmptyState variant={hasFilters || tv.activeCount > 0 ? "search" : "empty"} title={hasFilters || tv.activeCount > 0 ? "No activity matches these filters" : "No activity recorded yet"} />
                 </td>
               </tr>
             )}

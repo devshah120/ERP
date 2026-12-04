@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import { z } from "zod";
+import { addColumnFilters } from "@/lib/table/serverFilters";
 import { AppError } from "@/lib/errors/AppError";
 import { StoredFile } from "@/models/StoredFile";
 import { User } from "@/models/User";
@@ -63,6 +64,13 @@ export async function listStoredFiles(params: URLSearchParams, ctx: AuthContext)
     const rx = { $regex: escapeRegex(q.query), $options: "i" };
     filter.$or = [{ name: rx }, { fileName: rx }, { remarks: rx }, { createdByName: rx }];
   }
+  await addColumnFilters(filter, params, {
+    name: {},
+    file: { where: (m) => ({ fileName: m }) },
+    createdByName: {},
+    createdAt: { type: "datetime" },
+    remarks: {},
+  });
   const [docs, total] = await Promise.all([
     StoredFile.find(filter)
       .sort({ createdAt: -1 })

@@ -23,6 +23,7 @@ export default function Modal({
   onClose,
   busy = false,
   width = "34rem",
+  saveKey = true,
 }: {
   title: string;
   subtitle?: ReactNode;
@@ -31,6 +32,8 @@ export default function Modal({
   onClose: () => void;
   busy?: boolean;
   width?: string;
+  /** Ctrl + S presses the footer's primary button. Off for decisions (approve, pay, sell), which need a deliberate click. */
+  saveKey?: boolean;
 }) {
   useEscapeHandler(onClose, !busy);
 
@@ -86,7 +89,7 @@ export default function Modal({
         </IconButton>
       </DialogTitle>
 
-      <DialogContent sx={{ p: 2.5, "&:first-of-type": { pt: 2.5 } }}>
+      <DialogContent data-no-save={saveKey ? undefined : ""} sx={{ p: 2.5, "&:first-of-type": { pt: 2.5 } }}>
         {children}
       </DialogContent>
 

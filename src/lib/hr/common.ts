@@ -70,6 +70,15 @@ export async function employeeLabels(businessId: Types.ObjectId, ids: (Types.Obj
   );
 }
 
+/** Column filter on an employee column: matches the name, the code or the department. */
+export function employeeWhere(businessId: Types.ObjectId, path = "employeeId") {
+  return async (match: unknown): Promise<Record<string, unknown>> => {
+    const departments = await HrDepartment.distinct("_id", { businessId, name: match });
+    const ids = await Employee.distinct("_id", { businessId, $or: [{ name: match }, { employeeCode: match }, { departmentId: { $in: departments } }] });
+    return { [path]: { $in: ids } };
+  };
+}
+
 export async function businessTimeZone(businessId: Types.ObjectId): Promise<string> {
   const b = await Business.findById(businessId, { timeZone: 1 }).lean<{ timeZone?: string }>();
   return b?.timeZone || "Asia/Kolkata";

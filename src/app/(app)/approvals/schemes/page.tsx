@@ -465,7 +465,7 @@ export default function ApprovalSchemePage() {
                             Discard
                           </button>
                         )}
-                        <button type="button" className="button buttonPrimary" onClick={save} disabled={saving || !dirty}>
+                        <button type="button" data-save className="button buttonPrimary" onClick={save} disabled={saving || !dirty}>
                           {saving && <span className="spinner" />} Save scheme
                         </button>
                       </div>

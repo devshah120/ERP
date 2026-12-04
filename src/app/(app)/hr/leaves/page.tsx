@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, TableTools, useServerTableView } from "@/components/table/TableView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
@@ -78,11 +79,27 @@ function LeaveRequests() {
     return () => clearTimeout(t);
   }, [query]);
 
+  const tv = useServerTableView(
+    "hr-leaves",
+    [
+      { key: "leaveNumber", label: "Request", server: true },
+      { key: "employeeName", label: "Employee", server: true },
+      { key: "leaveType", label: "Type", server: true },
+      { key: "dates", label: "Dates", type: "date", server: true },
+      { key: "days", label: "Days", type: "number", server: true },
+      { key: "reason", label: "Reason", server: true },
+      { key: "status", label: "Status" },
+      { key: "actions", label: "Actions", fixed: true },
+    ],
+    () => setPage(1)
+  );
+  const columnFilters = tv.params;
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+      const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize), ...columnFilters });
       if (status) p.set("status", status);
       if (applied) p.set("query", applied);
       if (employeeId) p.set("employeeId", employeeId);
@@ -92,7 +109,7 @@ function LeaveRequests() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, status, applied, employeeId]);
+  }, [page, pageSize, status, applied, employeeId, columnFilters]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -138,7 +155,7 @@ function LeaveRequests() {
               Balances
             </Link>
             {canCreate && (
-              <Link href="/hr/leaves/new" className="button buttonPrimary" title="New leave request (Ctrl + N)">
+              <Link href="/hr/leaves/new" className="button buttonPrimary" title="New leave request (Alt + N)">
                 <IconPlus /> File leave
               </Link>
             )}
@@ -161,6 +178,7 @@ function LeaveRequests() {
           </Link>
         )}
         <div className="toolbarRight">
+          <TableTools view={tv} />
           <button type="button" className="button buttonSecondary buttonIcon" onClick={load} disabled={loading} aria-label="Refresh">
             {loading ? <span className="spinner" /> : <IconRefresh />}
           </button>
@@ -168,7 +186,7 @@ function LeaveRequests() {
       </div>
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Request</th>
@@ -180,6 +198,7 @@ function LeaveRequests() {
               <th>Status</th>
               <th />
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!result && !error && <SkeletonRows columns={8} rows={5} />}
@@ -193,7 +212,7 @@ function LeaveRequests() {
             {result && result.items.length === 0 && (
               <tr>
                 <td colSpan={8}>
-                  <EmptyState variant={applied || status ? "search" : undefined} title={status === "PENDING" ? "No requests waiting" : "No leave requests"} />
+                  <EmptyState variant={applied || tv.activeCount > 0 || status ? "search" : undefined} title={status === "PENDING" ? "No requests waiting" : "No leave requests"} />
                 </td>
               </tr>
             )}

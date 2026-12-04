@@ -2,7 +2,7 @@ import Decimal from "decimal.js";
 import { AppError } from "@/lib/errors/AppError";
 import { Employee, PayrollRun, Payslip, SalaryStructure } from "@/models/hr";
 import type { AuthContext } from "@/lib/auth/context";
-import type { ExportPayload } from "@/lib/export/exporter";
+import type { HrReportPayload } from "./reportCatalog";
 import { monthLabel } from "./payroll";
 import type { AnyDoc } from "./common";
 
@@ -38,7 +38,7 @@ function heads(slips: AnyDoc[], field: "earnings" | "deductions" | "employerCont
     .map(([code, l]) => ({ key: `${prefix}${code}`, label: l }));
 }
 
-export async function salaryBreakdown(ctx: AuthContext, opts: { year: number; month: number; groupBy: BreakdownGroup; detail: boolean }): Promise<ExportPayload> {
+export async function salaryBreakdown(ctx: AuthContext, opts: { year: number; month: number; groupBy: BreakdownGroup; detail: boolean }): Promise<HrReportPayload> {
   const period = monthLabel(opts.month, opts.year);
   const run = await PayrollRun.findOne({ businessId: ctx.businessId, year: opts.year, month: opts.month, status: { $ne: "CANCELLED" } }).lean<AnyDoc>();
   if (!run) throw AppError.notFound(`There is no payroll for ${period} yet.`, "NO_PAYROLL");
@@ -95,7 +95,7 @@ export async function salaryBreakdown(ctx: AuthContext, opts: { year: number; mo
       for (const s of of) {
         rows.push({ group: name, employeeCode: s.employee?.code ?? "", name: s.employee?.name ?? "", other: byStructure ? departmentOf(s) : structureOf(s), payableDays: s.payableDays, ...amounts([s]) });
       }
-      rows.push({ group: `${name}: total`, name: `${of.length} employee${of.length === 1 ? "" : "s"}`, ...amounts(of), _bold: true });
+      rows.push({ group: `${name}: total`, name: `${of.length} employee${of.length === 1 ? "" : "s"}`, ...amounts(of), _bold: true, _subtotal: true });
     } else {
       rows.push({ group: name, employees: of.length, ...amounts(of) });
     }
@@ -130,11 +130,11 @@ export async function salaryBreakdown(ctx: AuthContext, opts: { year: number; mo
     rows,
     totals: opts.detail ? all : { employees: String(slips.length), ...all },
     summary: [
-      { label: "Employees", value: String(slips.length) },
-      { label: byStructure ? "Salary structures" : "Departments", value: String(names.filter((n) => n !== last).length) },
-      { label: "Gross", value: all.gross },
-      { label: "Net pay", value: all.net },
-      { label: "Cost to company", value: all.cost },
+      { label: "Employees", value: String(slips.length), of: opts.detail ? "count" : "sum:employees" },
+      { label: byStructure ? "Salary structures" : "Departments", value: String(names.filter((n) => n !== last).length), of: "distinct:group" },
+      { label: "Gross", value: all.gross, of: "sum:gross" },
+      { label: "Net pay", value: all.net, of: "sum:net" },
+      { label: "Cost to company", value: all.cost, of: "sum:cost" },
     ],
   };
 }

@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, TableTools, useServerTableView } from "@/components/table/TableView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
@@ -55,6 +56,7 @@ export default function AdvanceRequestsPage() {
   const toast = useToast();
   const [status, setStatus] = useState("REQUESTED");
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [applied, setApplied] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -79,11 +81,28 @@ export default function AdvanceRequestsPage() {
     return () => clearTimeout(t);
   }, [query]);
 
+  const tv = useServerTableView(
+    "hr-loan-requests",
+    [
+      { key: "loanNumber", label: "Request", server: true },
+      { key: "employeeName", label: "Employee", server: true },
+      { key: "loanType", label: "Type", server: true, options: Object.entries(TYPE_LABELS).map(([value, label]) => ({ value, label })) },
+      { key: "requestedAt", label: "Asked on", type: "datetime", server: true },
+      { key: "amount", label: "Amount", type: "money", server: true },
+      { key: "emiAmount", label: "Instalment", type: "money", server: true },
+      { key: "reason", label: "Reason", server: true },
+      { key: "status", label: "Status" },
+      { key: "actions", label: "Actions", fixed: true },
+    ],
+    () => setPage(1)
+  );
+  const columnFilters = tv.params;
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+      const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize), ...columnFilters });
       if (status) p.set("status", status);
       if (applied) p.set("query", applied);
       setResult(await apiFetch<Result>(`/api/hr/loans?${p.toString()}`));
@@ -92,14 +111,14 @@ export default function AdvanceRequestsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, status, applied]);
+  }, [page, pageSize, status, applied, columnFilters]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
 
-  useShortcutScope({ onNew: canDecide ? () => (setDialogError(null), setRaising(true)) : undefined, onRefresh: load });
+  useShortcutScope({ onSearch: () => searchRef.current?.focus(), onNew: canDecide ? () => (setDialogError(null), setRaising(true)) : undefined, onRefresh: load });
 
   function openApprove(r: Row) {
     setDialogError(null);
@@ -182,7 +201,7 @@ export default function AdvanceRequestsPage() {
       />
 
       <div className="toolbar">
-        <SearchBox value={query} onChange={setQuery} placeholder="Search employee or request no…" width="18rem" />
+        <SearchBox inputRef={searchRef} value={query} onChange={setQuery} placeholder="Search employee or request no…" width="18rem" />
         <Select className="select" style={{ width: "auto" }} value={status} onChange={(e) => (setStatus(e.target.value), setPage(1))} aria-label="Status">
           <option value="REQUESTED">Waiting for decision</option>
           <option value="ACTIVE">Approved (being recovered)</option>
@@ -192,6 +211,7 @@ export default function AdvanceRequestsPage() {
           <option value="">All</option>
         </Select>
         <div className="toolbarRight">
+          <TableTools view={tv} />
           <button type="button" className="button buttonSecondary buttonIcon" onClick={load} disabled={loading} aria-label="Refresh">
             {loading ? <span className="spinner" /> : <IconRefresh />}
           </button>
@@ -199,7 +219,7 @@ export default function AdvanceRequestsPage() {
       </div>
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Request</th>
@@ -212,6 +232,7 @@ export default function AdvanceRequestsPage() {
               <th>Status</th>
               <th />
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!result && !error && <SkeletonRows columns={9} rows={5} />}
@@ -226,7 +247,7 @@ export default function AdvanceRequestsPage() {
               <tr>
                 <td colSpan={9}>
                   <EmptyState
-                    variant={applied ? "search" : undefined}
+                    variant={applied || tv.activeCount > 0 ? "search" : undefined}
                     title={status === "REQUESTED" ? "No requests waiting" : "No requests"}
                     description={status === "REQUESTED" ? "Employees ask for advances from My Workspace → My Advances." : undefined}
                   />

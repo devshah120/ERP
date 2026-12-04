@@ -150,6 +150,7 @@ export default function ApprovalDetail({ id, onClose, onChanged }: { id: string;
   return (
     <Modal
       title={title}
+      saveKey={false}
       subtitle={data ? `${data.group} › ${data.module}` : undefined}
       onClose={onClose}
       busy={busy !== null && busy !== "comment"}

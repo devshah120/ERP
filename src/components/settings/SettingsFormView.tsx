@@ -8,7 +8,7 @@ import CircularProgress from "@mui/material/CircularProgress";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { isHeld } from "@/lib/approvals/catalog";
 import { useAuth } from "@/app/(app)/AuthProvider";
-import { useShortcutScope, useUnsavedChangesWarning } from "@/lib/shortcuts/ShortcutProvider";
+import { useUnsavedChangesWarning } from "@/lib/shortcuts/ShortcutProvider";
 import { SETTINGS_SECTIONS } from "@/lib/settings/definitions";
 import PageHeader from "@/components/ui/PageHeader";
 import { SkeletonBlock } from "@/components/ui/States";
@@ -98,8 +98,6 @@ export default function SettingsFormView({ sectionKey }: { sectionKey: string })
       setSaving(false);
     }
   }
-
-  useShortcutScope({ onSave: () => void save() });
 
   function renderField(f: FieldConfig) {
     return (
@@ -193,6 +191,7 @@ export default function SettingsFormView({ sectionKey }: { sectionKey: string })
                 </span>
                 <Button
                   type="submit"
+                  data-save
                   variant="contained"
                   size="small"
                   disabled={saving || !dirty}

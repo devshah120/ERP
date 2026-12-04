@@ -6,6 +6,7 @@ import Decimal from "decimal.js";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { useAuth } from "../AuthProvider";
 import { formatMoney } from "@/lib/format/number";
+import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/table/TableView";
 import { useShortcutScope, useUnsavedChangesWarning } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
@@ -110,7 +111,7 @@ export default function BankReconciliationPage() {
     }
   }
 
-  useShortcutScope({ onSave: () => void save(), onRefresh: load });
+  useShortcutScope({ onRefresh: load });
 
   function clearedValue(r: Row) {
     return key(r) in edits ? edits[key(r)] : r.clearedDate;
@@ -124,6 +125,21 @@ export default function BankReconciliationPage() {
       return next;
     });
   }
+
+  const tv = useTableView<Row>(
+    "bank-reconciliation",
+    [
+      { key: "cleared", label: "Cleared", fixed: true },
+      { key: "date", label: "Date", type: "date" },
+      { key: "voucherNumber", label: "Voucher" },
+      { key: "particulars", label: "Particulars" },
+      { key: "reference", label: "Reference" },
+      { key: "deposit", label: "Deposit", type: "money" },
+      { key: "withdrawal", label: "Withdrawal", type: "money" },
+      { key: "clearedDate", label: "Statement date", type: "date" },
+    ],
+    data?.rows
+  );
 
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
 
@@ -157,7 +173,7 @@ export default function BankReconciliationPage() {
         description="Match the books to the bank statement. Tick each entry with the date it appears on the statement."
         actions={
           canEdit && (
-            <button type="button" className="button buttonPrimary" onClick={save} disabled={!dirty || saving}>
+            <button type="button" data-save className="button buttonPrimary" onClick={save} disabled={!dirty || saving}>
               {saving && <span className="spinner" />}
               {dirty ? `Save ${Object.keys(edits).length} change${Object.keys(edits).length === 1 ? "" : "s"}` : "Saved"}
             </button>
@@ -194,6 +210,7 @@ export default function BankReconciliationPage() {
               <option value="ALL">All entries</option>
             </Select>
             <div className="toolbarRight">
+          <TableTools view={tv} />
               <button type="button" className="button buttonSecondary buttonIcon" onClick={load} disabled={loading} aria-label="Refresh">
                 {loading ? <span className="spinner" /> : <IconRefresh />}
               </button>
@@ -227,7 +244,7 @@ export default function BankReconciliationPage() {
           )}
 
           <div className="tableWrap">
-            <table className="table">
+            <table className="table" {...tv.tableProps}>
               <thead>
                 <tr>
                   <th style={{ width: "3rem" }}>Cleared</th>
@@ -239,6 +256,7 @@ export default function BankReconciliationPage() {
                   <th className="numCell">Withdrawal</th>
                   <th style={{ width: "10rem" }}>Statement date</th>
                 </tr>
+                <FilterRow view={tv} />
               </thead>
               <tbody>
                 {loading && !data && <SkeletonRows columns={8} rows={6} />}
@@ -256,7 +274,8 @@ export default function BankReconciliationPage() {
                     </td>
                   </tr>
                 )}
-                {data?.rows.map((r) => {
+                <NoMatches view={tv} />
+                {tv.rows.map((r) => {
                   const cd = clearedValue(r);
                   return (
                     <tr key={key(r)} style={key(r) in edits ? { background: "var(--accent-soft, rgba(37,99,235,0.06))" } : undefined}>

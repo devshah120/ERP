@@ -10,7 +10,7 @@ import { listAllocations, allocationListSchema, allocateAsset, allocateSchema } 
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
   requireAnyPermission(ctx, ["hr-asset-allocation.view", "hr-asset-return.view"]);
-  return ok(await listAllocations(ctx, allocationListSchema.parse(Object.fromEntries(req.nextUrl.searchParams))));
+  return ok(await listAllocations(ctx, allocationListSchema.parse(Object.fromEntries(req.nextUrl.searchParams)), { columns: req.nextUrl.searchParams }));
 });
 
 /** Gives an available asset to an employee. */

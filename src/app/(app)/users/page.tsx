@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { useAuth } from "../AuthProvider";
+import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/table/TableView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
@@ -100,7 +101,6 @@ export default function UsersPage() {
   }, []);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
     apiFetch<{ items: RoleOption[] }>("/api/admin/roles")
       .then((r) => setRoles(r.items.filter((x) => x.isActive)))
@@ -211,6 +211,20 @@ export default function UsersPage() {
     </div>
   );
 
+  const tv = useTableView<UserRow>(
+    "users",
+    [
+      { key: "name", label: "Employee", value: (r) => `${r.name} ${r.email}` },
+      { key: "role", label: "Role" },
+      { key: "phone", label: "Phone" },
+      { key: "status", label: "Status", options: [{ value: "ACTIVE", label: "Active" }, { value: "DISABLED", label: "Disabled" }, { value: "LOCKED", label: "Locked" }] },
+      { key: "lastLoginAt", label: "Last sign-in", type: "datetime" },
+      { key: "createdAt", label: "Added", type: "datetime" },
+      (canEdit || canDisable) && { key: "actions", label: "Actions", fixed: true },
+    ],
+    filtered
+  );
+
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
   const cols = canEdit || canDisable ? 7 : 6;
 
@@ -237,6 +251,7 @@ export default function UsersPage() {
       <div className="toolbar">
         <SearchBox value={query} onChange={setQuery} placeholder="Search name, email or role…" width="20rem" />
         <div className="toolbarRight">
+          <TableTools view={tv} />
           <button type="button" className="button buttonSecondary buttonIcon" onClick={load} disabled={loading} aria-label="Refresh" title="Refresh (Ctrl + R)">
             {loading ? <span className="spinner" /> : <IconRefresh />}
           </button>
@@ -244,7 +259,7 @@ export default function UsersPage() {
       </div>
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Employee</th>
@@ -255,6 +270,7 @@ export default function UsersPage() {
               <th>Added</th>
               {(canEdit || canDisable) && <th style={{ textAlign: "right" }}>Actions</th>}
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!rows && !error && <SkeletonRows columns={cols} rows={4} />}
@@ -272,7 +288,8 @@ export default function UsersPage() {
                 </td>
               </tr>
             )}
-            {filtered.map((u) => {
+            <NoMatches view={tv} />
+            {tv.rows.map((u) => {
               const isSelf = u.id === me?.id;
               return (
                 <tr key={u.id}>
@@ -322,6 +339,7 @@ export default function UsersPage() {
       {inviting && (
         <Modal
           title={created ? "Employee added" : "Add employee"}
+          saveKey={!created}
           subtitle={created ? "Share these sign-in details with them. The password is not shown again." : "They sign in with a temporary password you share with them."}
           onClose={() => setInviting(false)}
           busy={busy}

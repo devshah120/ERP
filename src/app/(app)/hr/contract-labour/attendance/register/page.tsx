@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/table/TableView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
@@ -76,6 +77,21 @@ export default function LabourRegisterPage() {
     return (data?.rows ?? []).filter((r) => !q || r.name.toLowerCase().includes(q) || r.workerCode.toLowerCase().includes(q) || r.contractors.toLowerCase().includes(q));
   }, [data, query]);
 
+  const tv = useTableView<Register["rows"][number]>(
+    "hr-labour-register",
+    [
+      { key: "worker", label: "Worker", value: (r) => `${r.name} ${r.workerCode} ${r.contractors}` },
+      ...(data?.days ?? []).map(() => ({ key: "days", label: "Days", noFilter: true })),
+      { key: "present", label: "Present", type: "number", value: (r) => r.summary.present },
+      { key: "halfDays", label: "Half days", type: "number", value: (r) => r.summary.halfDays },
+      { key: "absent", label: "Absent", type: "number", value: (r) => r.summary.absent },
+      { key: "unmarked", label: "Not marked", type: "number", value: (r) => r.summary.unmarked },
+      { key: "payableDays", label: "Payable", type: "number", value: (r) => r.summary.payableDays },
+      { key: "overtimeHours", label: "OT hours", type: "number", value: (r) => r.overtimeHours },
+    ],
+    rows
+  );
+
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
 
   const params = { year: period.year, month: period.month, contractorId: contractorId || undefined };
@@ -114,6 +130,7 @@ export default function LabourRegisterPage() {
         </Select>
         <SearchBox value={query} onChange={setQuery} placeholder="Filter by worker or contractor…" width="14rem" />
         <div className="toolbarRight">
+          <TableTools view={tv} />
           <button type="button" className="button buttonSecondary buttonIcon" onClick={load} aria-label="Refresh">
             <IconRefresh />
           </button>
@@ -132,7 +149,7 @@ export default function LabourRegisterPage() {
       )}
       {data && rows.length > 0 && (
         <div className="regWrap">
-          <table className="regTable">
+          <table className="regTable" {...tv.tableProps}>
             <thead>
               <tr>
                 <th className="regName">Worker</th>
@@ -149,9 +166,11 @@ export default function LabourRegisterPage() {
                 <th className="regTotal" title="Present + half of each half day">Payable</th>
                 <th className="regTotal" title="Overtime hours">OT hrs</th>
               </tr>
+              <FilterRow view={tv} />
             </thead>
             <tbody>
-              {rows.map((r) => (
+              <NoMatches view={tv} />
+              {tv.rows.map((r) => (
                 <tr key={r.workerId}>
                   <td className="regName">
                     <Link

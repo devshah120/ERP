@@ -177,6 +177,8 @@ src/app/(app)/
   - `BulkActionBar`: Bulk status change or delete operations.
   - `ExportButton`: Handles `.xlsx` and `.csv` downloads.
   - `ImportDialog`: Multi-step upload, column mapping preview, error reporting, and commit.
+  - `TableView`: column filters and column choice for hand-written tables. `useTableView(id, columns, rows)` when every row is loaded (render `view.rows`); `useServerTableView(id, columns, onChange)` for paged lists, whose `view.params` (`f.<column>`) go to the API, where the list calls `addColumnFilters()` (`src/lib/table/serverFilters.ts`) with the columns it allows. List every `<th>` in order (columns are hidden by position). Filter syntax is in `src/lib/table/filters.ts` (`>100`, `10-20`, `=X`, `from..to`). HR reports use `src/lib/hr/reportView.ts`, so Excel/CSV follow the screen's filters and columns.
+- **Keyboard** (`src/lib/shortcuts/`): a screen offers actions with `useShortcutScope({ onNew, onSave, onSearch, onRefresh, … })`. Ctrl+S runs the open dialog's save button, else `onSave`, else the page's `button[data-save]`: a screen with a save button needs one of the two. Dialogs that approve, pay or close something take `saveKey={false}` on `Modal` so the key can't confirm them. Ctrl+F falls back to the page's `SearchBox`. Browsers keep Ctrl+N, so Alt+N is "new".
 - **Print Engine** (`src/components/print/`, `src/lib/printFormats/`):
   - Dynamic layouts (Modern, Classic, Minimal, Compact Thermal).
   - Print preview with automatic browser print triggering.

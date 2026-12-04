@@ -296,7 +296,7 @@ export default function NewAccountPage() {
 
             <div className="saFormActions">
               <Link href="/superadmin/companies" className="saBtn saBtnGhost">Cancel</Link>
-              <button type="submit" className="saBtn saBtnPrimary" disabled={saving || form.products.length === 0}>
+              <button type="submit" data-save className="saBtn saBtnPrimary" disabled={saving || form.products.length === 0}>
                 {saving && <span className="spinner" />}
                 {saving ? "Creating…" : "Create account"}
               </button>

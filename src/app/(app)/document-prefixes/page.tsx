@@ -77,7 +77,7 @@ export default function DocumentPrefixesPage() {
     }
   }
 
-  useShortcutScope({ onSave: () => void save(), onRefresh: load });
+  useShortcutScope({ onRefresh: load });
 
   const groups = useMemo(() => {
     const map = new Map<string, PrefixRow[]>();
@@ -108,7 +108,7 @@ export default function DocumentPrefixesPage() {
         description="The prefix and number length on every numbered document. Numbers restart each financial year."
         actions={
           canEdit && (
-            <button type="button" className="button buttonPrimary" onClick={save} disabled={!dirty || saving}>
+            <button type="button" data-save className="button buttonPrimary" onClick={save} disabled={!dirty || saving}>
               {saving && <span className="spinner" />}
               {saving ? "Saving…" : dirty ? `Save ${Object.keys(edits).length} change${Object.keys(edits).length === 1 ? "" : "s"}` : "Saved"}
             </button>

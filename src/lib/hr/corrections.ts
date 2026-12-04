@@ -9,7 +9,8 @@ import { computeTimes, assertPayrollOpen } from "./attendance";
 import { directReports } from "./leave";
 import { approvalGate, openApproval, cancelApproval, approvalFingerprint } from "@/lib/approvals/service";
 import { regularizationPolicy, assertRegularizationAllowed, reasonFor } from "./regularization";
-import { nextHrNumber, findEmployee, selfEmployee, employeeLabels, businessTimeZone, escapeRegex, pageQuery, type AnyDoc } from "./common";
+import { addColumnFilters } from "@/lib/table/serverFilters";
+import { nextHrNumber, findEmployee, selfEmployee, employeeLabels, employeeWhere, businessTimeZone, escapeRegex, pageQuery, type AnyDoc } from "./common";
 
 /*
  * Attendance correction (regularization) requests: an employee asks for one
@@ -231,7 +232,7 @@ export async function decideTeamCorrection(ctx: AuthContext, id: string, action:
 /* Lists                                                               */
 /* ------------------------------------------------------------------ */
 
-async function listCorrections(ctx: AuthContext, params: z.infer<typeof correctionListSchema>, employeeIds?: Types.ObjectId[]) {
+async function listCorrections(ctx: AuthContext, params: z.infer<typeof correctionListSchema>, columns?: URLSearchParams, employeeIds?: Types.ObjectId[]) {
   const scope = employeeIds ? { employeeId: { $in: employeeIds } } : {};
   const filter: Record<string, unknown> = { businessId: ctx.businessId, ...scope };
   if (params.status) filter.status = params.status;
@@ -240,6 +241,13 @@ async function listCorrections(ctx: AuthContext, params: z.infer<typeof correcti
     const emps = await Employee.find({ businessId: ctx.businessId, $or: [{ name: rx }, { employeeCode: rx }] }, { _id: 1 }).lean<AnyDoc[]>();
     filter.$or = [{ requestNumber: rx }, { employeeId: { $in: emps.map((e) => e._id) } }];
   }
+  await addColumnFilters(filter, columns, {
+    requestNumber: {},
+    employeeName: { where: employeeWhere(ctx.businessId) },
+    date: { type: "date" },
+    change: { path: "requestedStatus" },
+    reason: { where: (match) => ({ $or: [{ reason: match }, { reasonName: match }] }) },
+  });
   const [rows, total, pending] = await Promise.all([
     AttendanceRequest.find(filter).sort({ createdAt: -1 }).skip((params.page - 1) * params.pageSize).limit(params.pageSize).lean<AnyDoc[]>(),
     AttendanceRequest.countDocuments(filter),
@@ -276,19 +284,19 @@ async function listCorrections(ctx: AuthContext, params: z.infer<typeof correcti
 }
 
 /** Every request in the workspace, for HR. */
-export function listAllCorrections(ctx: AuthContext, params: z.infer<typeof correctionListSchema>) {
-  return listCorrections(ctx, params);
+export function listAllCorrections(ctx: AuthContext, params: z.infer<typeof correctionListSchema>, columns?: URLSearchParams) {
+  return listCorrections(ctx, params, columns);
 }
 
 /** The signed-in employee's own requests. */
 export async function listMyCorrections(ctx: AuthContext, params: z.infer<typeof correctionListSchema>) {
   const emp = await selfEmployee(ctx);
-  return listCorrections(ctx, params, [emp._id]);
+  return listCorrections(ctx, params, undefined, [emp._id]);
 }
 
 /** Requests from the signed-in manager's direct reports. */
-export async function listTeamCorrections(ctx: AuthContext, params: z.infer<typeof correctionListSchema>) {
+export async function listTeamCorrections(ctx: AuthContext, params: z.infer<typeof correctionListSchema>, columns?: URLSearchParams) {
   const team = await directReports(ctx);
   if (team.length === 0) throw AppError.forbidden("No one reports to you, so there are no team requests to review.", "NOT_A_MANAGER");
-  return { ...(await listCorrections(ctx, params, team.map((e) => e._id))), teamSize: team.length };
+  return { ...(await listCorrections(ctx, params, columns, team.map((e) => e._id))), teamSize: team.length };
 }

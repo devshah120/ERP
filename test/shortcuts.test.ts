@@ -29,9 +29,10 @@ describe("keyboard shortcut registry", () => {
     // A quick-nav entry that is not in the help table is a hidden feature;
     // a documented one with no target is a dead key. Neither is acceptable.
     // Only Alt + <letter>; Alt + ← / → are history navigation, handled
-    // separately and deliberately absent from QUICK_NAV.
+    // separately and deliberately absent from QUICK_NAV. Alt + N (scope
+    // Listing) is the screen's own "new", not a destination.
     const documented = new Set(
-      SHORTCUTS.filter((s) => /^Alt \+ [A-Za-z]$/.test(s.keys)).map((s) => s.keys.slice(-1).toLowerCase())
+      SHORTCUTS.filter((s) => s.scope === "Navigation" && /^Alt \+ [A-Za-z]$/.test(s.keys)).map((s) => s.keys.slice(-1).toLowerCase())
     );
     const implemented = new Set(Object.keys(QUICK_NAV));
 

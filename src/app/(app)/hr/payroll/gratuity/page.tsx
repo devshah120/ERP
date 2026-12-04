@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
+import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/table/TableView";
+import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
@@ -21,6 +23,7 @@ interface Report {
 export default function GratuityPage() {
   const [asOf, setAsOf] = useState(todayKey());
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [eligibleOnly, setEligibleOnly] = useState(false);
   const [data, setData] = useState<Report | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -43,6 +46,22 @@ export default function GratuityPage() {
     const q = query.trim().toLowerCase();
     return (data?.rows ?? []).filter((r) => (!eligibleOnly || r.eligible) && (!q || r.name.toLowerCase().includes(q) || r.employeeCode.toLowerCase().includes(q)));
   }, [data, query, eligibleOnly]);
+
+  const tv = useTableView<Report["rows"][number]>(
+    "hr-gratuity",
+    [
+      { key: "employee", label: "Employee", value: (r) => `${r.name} ${r.employeeCode} ${r.department ?? ""}` },
+      { key: "dateOfJoining", label: "Joined", type: "date" },
+      { key: "service", label: "Service" },
+      { key: "completedYears", label: "Years counted", type: "number" },
+      { key: "basic", label: "Basic", type: "money" },
+      { key: "accrued", label: "Accrued", type: "money" },
+      { key: "payable", label: "Payable", type: "money", value: (r) => (r.eligible ? r.payable : "") },
+    ],
+    rows
+  );
+
+  useShortcutScope({ onSearch: () => searchRef.current?.focus(), onRefresh: load });
 
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
 
@@ -76,15 +95,18 @@ export default function GratuityPage() {
           As of
         </label>
         <input id="gr-asof" type="date" className="input" style={{ width: "auto" }} value={asOf} onChange={(e) => e.target.value && setAsOf(e.target.value)} />
-        <SearchBox value={query} onChange={setQuery} placeholder="Employee name or code…" width="14rem" />
+        <SearchBox inputRef={searchRef} value={query} onChange={setQuery} placeholder="Employee name or code…" width="14rem" />
         <label className="checkboxRow">
           <input type="checkbox" checked={eligibleOnly} onChange={(e) => setEligibleOnly(e.target.checked)} />
           Eligible only
         </label>
+        <div className="toolbarRight">
+          <TableTools view={tv} />
+        </div>
       </div>
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Employee</th>
@@ -95,6 +117,7 @@ export default function GratuityPage() {
               <th className="numCell">Accrued</th>
               <th className="numCell">Payable</th>
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {!data && !error && <SkeletonRows columns={7} rows={6} />}
@@ -112,7 +135,8 @@ export default function GratuityPage() {
                 </td>
               </tr>
             )}
-            {rows.map((r) => (
+            <NoMatches view={tv} />
+            {tv.rows.map((r) => (
               <tr key={r.employeeId}>
                 <td>
                   <Link href={`/hr/employees/${r.employeeId}`} className="cellLink">

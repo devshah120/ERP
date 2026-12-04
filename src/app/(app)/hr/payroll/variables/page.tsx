@@ -144,7 +144,7 @@ export default function VariablePayPage() {
               <IconDownload /> Import from Excel
             </Link>
             {canEdit && (
-              <button type="button" className="button buttonPrimary" onClick={save} disabled={saving || dirty === 0}>
+              <button type="button" data-save className="button buttonPrimary" onClick={save} disabled={saving || dirty === 0}>
                 {saving && <span className="spinner" />} Save{dirty > 0 ? ` (${dirty})` : ""}
               </button>
             )}

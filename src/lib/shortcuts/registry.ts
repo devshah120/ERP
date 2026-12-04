@@ -27,14 +27,15 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: "escape", keys: "Esc", description: "Close the open dialog, dropdown or filter panel", scope: "Global" },
 
   // --- listings -----------------------------------------------------
-  { id: "new", keys: "Ctrl + N", description: "Create a new record in the current module", scope: "Listing" },
+  { id: "new", keys: "Alt + N", description: "Create a new record in the current module", scope: "Listing" },
+  { id: "newCtrl", keys: "Ctrl + N", description: "The same, where the browser allows it (installed app; a normal browser tab opens a new window instead)", scope: "Listing" },
   { id: "export", keys: "Ctrl + E", description: "Export the current listing or report", scope: "Listing" },
   { id: "import", keys: "Ctrl + I", description: "Open the import dialog, where the module supports it", scope: "Listing" },
-  { id: "filters", keys: "Ctrl + Shift + F", description: "Show or hide the advanced filter panel", scope: "Listing" },
+  { id: "filters", keys: "Ctrl + Shift + F", description: "Show or hide the filters (under each column, or the filter panel)", scope: "Listing" },
   { id: "columns", keys: "Ctrl + Shift + K", description: "Open the column picker", scope: "Listing" },
 
   // --- forms and documents ------------------------------------------
-  { id: "save", keys: "Ctrl + S", description: "Save the current form (works while typing in a field)", scope: "Form" },
+  { id: "save", keys: "Ctrl + S", description: "Save the current form or the open popup (works while typing in a field)", scope: "Form" },
   { id: "addLine", keys: "Ctrl + Enter", description: "Add another line item to a document", scope: "Document" },
   { id: "print", keys: "Ctrl + P", description: "Print the open document, or the whole report (every row, not just the page on screen)", scope: "Document" },
 
@@ -82,6 +83,16 @@ export const QUICK_NAV: Record<string, { href: string; label: string }> = {
   v: { href: "/vendors/new", label: "New Supplier" },
   m: { href: "/items/new", label: "New Item" },
 };
+
+/** The same keys in an HRMS-only workspace, where the ERP screens don't exist. */
+const HR_QUICK_NAV: typeof QUICK_NAV = {
+  d: { href: "/hr/dashboard", label: "HR Dashboard" },
+  l: { href: "/hr/reports", label: "HR Reports" },
+};
+
+export function quickNavTarget(key: string, hrOnly: boolean) {
+  return (hrOnly ? HR_QUICK_NAV[key] : undefined) ?? QUICK_NAV[key];
+}
 
 /** True on macOS, where Ctrl is written and pressed as Cmd. */
 export function isMacPlatform(): boolean {

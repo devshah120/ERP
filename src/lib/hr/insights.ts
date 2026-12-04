@@ -201,7 +201,7 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
         ],
         rows,
         totals: sumColumns(rows, ["monthlyGross"]),
-        summary: [{ label: "Active employees", value: String(rows.length) }],
+        summary: [{ label: "Active employees", value: String(rows.length), of: "count" }],
       };
     }
 
@@ -287,7 +287,7 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
           { key: "lopDays", label: "LOP days", type: "number" },
         ],
         rows,
-        summary: [{ label: "Employees", value: String(rows.length) }],
+        summary: [{ label: "Employees", value: String(rows.length), of: "count" }],
       };
     }
 
@@ -310,8 +310,8 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
         ],
         rows,
         summary: [
-          { label: "Employees", value: String(rows.length) },
-          { label: "Days worked on rest days", value: String(rows.reduce((t, r) => t + r.daysWorked, 0)) },
+          { label: "Employees", value: String(rows.length), of: "count" },
+          { label: "Days worked on rest days", value: String(rows.reduce((t, r) => t + r.daysWorked, 0)), of: "sum:daysWorked" },
         ],
       };
     }
@@ -355,8 +355,8 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
         rows,
         totals: sumColumns(rows, ["amount", "posted"]),
         summary: [
-          { label: "Getting an incentive", value: String(res.totals.payable) },
-          { label: "Total incentive", value: res.totals.amount },
+          { label: "Getting an incentive", value: String(res.totals.payable), of: "count:status=Payable" },
+          { label: "Total incentive", value: res.totals.amount, of: "sum:amount" },
         ],
       };
     }
@@ -442,8 +442,8 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
         rows,
         totals: sumColumns(rows, moneyKeys),
         summary: [
-          { label: "Employees", value: String(rows.length) },
-          { label: "Net payable", value: money(run.totalNet) },
+          { label: "Employees", value: String(rows.length), of: "count" },
+          { label: "Net payable", value: money(run.totalNet), of: "sum:net" },
           { label: "Employer contribution", value: money(run.totalEmployerContribution) },
         ],
       };
@@ -462,18 +462,19 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
         : [];
       const quarterOf = (m: number) => (m >= 4 && m <= 6 ? 0 : m >= 7 && m <= 9 ? 1 : m >= 10 ? 2 : 3);
       const zero = () => new Decimal(0);
-      type Acc = { code: string; name: string; pan: string; designation: string; first: string; last: string; months: number; basic: Decimal; hra: Decimal; allowances: Decimal; gross: Decimal; pf: Decimal; pt: Decimal; tds: Decimal[] };
+      type Acc = { code: string; name: string; pan: string; department: string; designation: string; first: string; last: string; months: number; basic: Decimal; hra: Decimal; allowances: Decimal; gross: Decimal; pf: Decimal; pt: Decimal; tds: Decimal[] };
       const byEmp = new Map<string, Acc>();
       for (const s of slips) {
         const k = String(s.employeeId);
         const ym = `${s.year}-${String(s.month).padStart(2, "0")}`;
         let a = byEmp.get(k);
         if (!a) {
-          a = { code: s.employee?.code ?? "", name: s.employee?.name ?? "", pan: "", designation: "", first: ym, last: ym, months: 0, basic: zero(), hra: zero(), allowances: zero(), gross: zero(), pf: zero(), pt: zero(), tds: [zero(), zero(), zero(), zero()] };
+          a = { code: s.employee?.code ?? "", name: s.employee?.name ?? "", pan: "", department: "", designation: "", first: ym, last: ym, months: 0, basic: zero(), hra: zero(), allowances: zero(), gross: zero(), pf: zero(), pt: zero(), tds: [zero(), zero(), zero(), zero()] };
           byEmp.set(k, a);
         }
-        // Latest snapshot wins for PAN and designation.
+        // Latest snapshot wins for PAN, department and designation.
         a.pan = s.employee?.panNumber || a.pan;
+        a.department = s.employee?.department || a.department;
         a.designation = s.employee?.designation || a.designation;
         a.last = ym;
         a.months += 1;
@@ -500,6 +501,9 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
           employeeCode: a.code,
           name: a.name,
           pan: a.pan || "PAN NOT AVAILABLE",
+          panStatus: a.pan ? "Available" : "Missing",
+          tdsStatus: tdsTotal.gt(0) ? "Deducted" : "Not deducted",
+          department: a.department,
           designation: a.designation,
           period: `${label(a.first)} – ${label(a.last)}`,
           months: a.months,
@@ -528,6 +532,7 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
           { key: "employeeCode", label: "Emp. code" },
           { key: "name", label: "Name" },
           { key: "pan", label: "PAN" },
+          { key: "department", label: "Department" },
           { key: "designation", label: "Designation" },
           { key: "period", label: "Period with employer" },
           { key: "months", label: "Months paid", type: "number" },
@@ -548,10 +553,14 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
         rows,
         totals,
         summary: [
-          { label: "Employees", value: String(rows.length) },
-          { label: "Gross salary", value: totals.gross },
-          { label: "Total TDS", value: totals.tdsTotal },
-          { label: "PAN missing", value: String(rows.filter((r) => r.pan === "PAN NOT AVAILABLE").length) },
+          { label: "Employees", value: String(rows.length), of: "count" },
+          { label: "Gross salary", value: totals.gross, of: "sum:gross" },
+          { label: "Total TDS", value: totals.tdsTotal, of: "sum:tdsTotal" },
+          { label: "PAN missing", value: String(rows.filter((r) => r.panStatus === "Missing").length), of: "count:panStatus=Missing" },
+        ],
+        filters: [
+          { key: "panStatus", label: "PAN", values: ["Available", "Missing"] },
+          { key: "tdsStatus", label: "TDS", values: ["Deducted", "Not deducted"] },
         ],
       };
     }
@@ -595,7 +604,7 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
         rows: r.rows.map((row) => ({ ...row })),
         totals: sumColumns(r.rows as unknown as Record<string, unknown>[], ["grossWages", "epfWages", "epsWages", "edliWages", "eeShare", "epsShare", "erShare"]),
         summary: [
-          { label: "Members", value: String(r.rows.length) },
+          { label: "Members", value: String(r.rows.length), of: "count" },
           { label: "A/c 1 EPF", value: c.account1.toFixed(2) },
           { label: "A/c 10 EPS", value: c.account10.toFixed(2) },
           { label: "A/c 2 Administration", value: c.account2.toFixed(2) },
@@ -719,11 +728,11 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
         rows,
         totals: sumColumns(rows, ["value"]),
         summary: [
-          { label: "Assets", value: String(rows.length) },
-          { label: "With employees", value: count("ALLOCATED") },
-          { label: "Available", value: count("AVAILABLE") },
-          { label: "Under repair", value: count("UNDER_REPAIR") },
-          { label: "Lost", value: count("LOST") },
+          { label: "Assets", value: String(rows.length), of: "count" },
+          { label: "With employees", value: count("ALLOCATED"), of: "count:assetStatus=With employee" },
+          { label: "Available", value: count("AVAILABLE"), of: "count:assetStatus=Available" },
+          { label: "Under repair", value: count("UNDER_REPAIR"), of: "count:assetStatus=Under repair" },
+          { label: "Lost", value: count("LOST"), of: "count:assetStatus=Lost" },
         ],
       };
     }
@@ -763,8 +772,8 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
         rows,
         totals: sumColumns(rows, ["value"]),
         summary: [
-          { label: "Assets out", value: String(rows.length) },
-          { label: "Overdue", value: String(rows.filter((r) => r.overdue).length) },
+          { label: "Assets out", value: String(rows.length), of: "count" },
+          { label: "Overdue", value: String(rows.filter((r) => r.overdue).length), of: "count:overdue" },
         ],
       };
     }
@@ -809,7 +818,7 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
         summary: [
           { label: "Allocated", value: String(rows.filter((r) => r.allocatedOn >= dayKey(p.start) && r.allocatedOn <= dayKey(p.end)).length) },
           { label: "Returned", value: String(rows.filter((r) => r.returnedOn && r.returnedOn >= dayKey(p.start) && r.returnedOn <= dayKey(p.end)).length) },
-          { label: "Lost", value: String(rows.filter((r) => r.outcome === "Lost").length) },
+          { label: "Lost", value: String(rows.filter((r) => r.outcome === "Lost").length), of: "count:outcome=Lost" },
         ],
       };
     }
@@ -843,7 +852,7 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
         ],
         rows,
         summary: [
-          { label: "Exits", value: String(rows.length) },
+          { label: "Exits", value: String(rows.length), of: "count" },
           { label: "Attrition (approx.)", value: `${rate}%` },
         ],
       };

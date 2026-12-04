@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { useAuth } from "@/app/(app)/AuthProvider";
+import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/table/TableView";
+import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
 import StatusBadge from "@/components/ui/StatusBadge";
@@ -82,6 +84,7 @@ export default function PayrollRunPage() {
   const [payUnmarked, setPayUnmarked] = useState(false);
   const [pay, setPay] = useState({ paidOn: todayKey(), reference: "" });
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -125,6 +128,27 @@ export default function PayrollRunPage() {
     const q = query.trim().toLowerCase();
     return (data?.payslips ?? []).filter((s) => !q || s.employee.name.toLowerCase().includes(q) || s.employee.code.toLowerCase().includes(q));
   }, [data, query]);
+
+  const tv = useTableView<Slip>(
+    "hr-payroll-run",
+    [
+      { key: "employee", label: "Employee", value: (r) => `${r.employee.name} ${r.employee.code} ${r.employee.department ?? ""}` },
+      { key: "payableDays", label: "Paid days", type: "number" },
+      { key: "lopDays", label: "LOP", type: "number" },
+      { key: "basic", label: "Basic", type: "money", value: (r) => amount(r.earnings, "BASIC") },
+      { key: "grossEarnings", label: "Gross", type: "money" },
+      { key: "pf", label: "PF", type: "money", value: (r) => amount(r.deductions, "PF") },
+      { key: "esi", label: "ESI", type: "money", value: (r) => amount(r.deductions, "ESI") },
+      { key: "pt", label: "PT", type: "money", value: (r) => amount(r.deductions, "PT") },
+      { key: "tds", label: "TDS", type: "money", value: (r) => amount(r.deductions, "TDS") },
+      { key: "loan", label: "Loan", type: "money", value: (r) => amount(r.deductions, "LOAN") },
+      { key: "reimbursements", label: "Reimb.", type: "money" },
+      { key: "netPay", label: "Net pay", type: "money" },
+    ],
+    slips
+  );
+
+  useShortcutScope({ onSearch: () => searchRef.current?.focus(), onRefresh: load });
 
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
   if (error) return <ErrorState message={error instanceof ApiError ? error.message : "Could not load this payroll."} onRetry={load} />;
@@ -238,11 +262,14 @@ export default function PayrollRunPage() {
       )}
 
       <div className="toolbar">
-        <SearchBox value={query} onChange={setQuery} placeholder="Find employee…" width="16rem" />
+        <SearchBox inputRef={searchRef} value={query} onChange={setQuery} placeholder="Find employee…" width="16rem" />
+        <div className="toolbarRight">
+          <TableTools view={tv} />
+        </div>
       </div>
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...tv.tableProps}>
           <thead>
             <tr>
               <th>Employee</th>
@@ -258,6 +285,7 @@ export default function PayrollRunPage() {
               <th className="numCell">Reimb.</th>
               <th className="numCell">Net pay</th>
             </tr>
+            <FilterRow view={tv} />
           </thead>
           <tbody>
             {slips.length === 0 && (
@@ -267,7 +295,8 @@ export default function PayrollRunPage() {
                 </td>
               </tr>
             )}
-            {slips.map((s) => (
+            <NoMatches view={tv} />
+            {tv.rows.map((s) => (
               <tr key={s.id}>
                 <td>
                   <Link href={`/hr/payslips/${s.id}`} className="cellLink">
@@ -309,6 +338,7 @@ export default function PayrollRunPage() {
       {dialog === "approve" && unmarkedTotal > 0 && (
         <Modal
           title={`Approve payroll for ${run.period}?`}
+          saveKey={false}
           subtitle={`Net pay ${formatMoney(run.totalNet)} for ${run.employeeCount} employee(s).`}
           onClose={() => setDialog(null)}
           busy={busy}
@@ -379,6 +409,7 @@ export default function PayrollRunPage() {
       {dialog === "pay" && (
         <Modal
           title="Mark payroll paid"
+          saveKey={false}
           subtitle={`Net pay ${formatMoney(run.totalNet)}. Record when and how the salaries were paid.`}
           onClose={() => setDialog(null)}
           busy={busy}

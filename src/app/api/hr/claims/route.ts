@@ -8,7 +8,7 @@ import { listClaims, claimListSchema, createClaim, claimCreateSchema } from "@/l
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
   requireAnyPermission(ctx, ["hr-claims.view", "hr-claim-settlement.view"]);
-  return ok(await listClaims(ctx, claimListSchema.parse(Object.fromEntries(req.nextUrl.searchParams))));
+  return ok(await listClaims(ctx, claimListSchema.parse(Object.fromEntries(req.nextUrl.searchParams)), { columns: req.nextUrl.searchParams }));
 });
 
 export const POST = withApiHandler(async (req: NextRequest) => {

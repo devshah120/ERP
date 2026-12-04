@@ -9,5 +9,5 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
   requirePermission(ctx, "audit-logs.view");
   const query = auditQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams.entries()));
-  return ok(await listAuditLogs(ctx.businessId, query));
+  return ok(await listAuditLogs(ctx.businessId, query, req.nextUrl.searchParams));
 });

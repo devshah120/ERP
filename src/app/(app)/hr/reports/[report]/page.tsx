@@ -1,17 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { notFound, useParams } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { hrReport, type HrReportPayload } from "@/lib/hr/reportCatalog";
+import { applyReportView, reportFilterFields, reportViewParams } from "@/lib/hr/reportView";
+import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import HelpPanel from "@/components/hr/HelpPanel";
 import ConfirmDialog from "@/components/table/ConfirmDialog";
+import { FilterRow, TableTools, useTableView, type ViewColumn } from "@/components/table/TableView";
+import FilterDropdown from "@/components/ui/FilterDropdown";
+import SearchBox from "@/components/ui/SearchBox";
+import { useAuth } from "../../../AuthProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
 import { MonthPicker, downloadHref, fmtDate } from "@/components/hr/HrKit";
 import { formatMoney, formatQuantity } from "@/lib/format/number";
-import { IconDownload, IconRefresh } from "@/components/icons";
+import { IconDownload, IconPrint, IconRefresh } from "@/components/icons";
 import Select from "@/components/ui/Select";
 
 function lastMonth() {
@@ -32,8 +38,14 @@ function cell(v: unknown, type?: string) {
 /** One HR report (each has its own entry under HR Reports, Statutory Forms or Incentive Reports in the sidebar). */
 export default function HrReportPage() {
   const { report: key } = useParams<{ report: string }>();
-  const def = hrReport(key);
-  if (!def) notFound();
+  if (!hrReport(key)) notFound();
+  // Keyed, so one report's filters never carry over to the next.
+  return <HrReportView key={key} reportKey={key} />;
+}
+
+function HrReportView({ reportKey: key }: { reportKey: string }) {
+  const def = hrReport(key)!;
+  const { me } = useAuth();
   const [period, setPeriod] = useState(lastMonth());
   const [financial, setFinancial] = useState(false);
   const [report, setReport] = useState<HrReportPayload | null>(null);
@@ -46,6 +58,9 @@ export default function HrReportPage() {
   // Kept while the report reloads, so the chosen employee stays in the list.
   const [people, setPeople] = useState<{ id: string; label: string }[]>([]);
   const [confirmSkip, setConfirmSkip] = useState(false);
+  const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const excelRef = useRef<HTMLAnchorElement>(null);
 
   const needs = def.needs;
   const isBreakdown = key === "salary-breakdown";
@@ -84,19 +99,51 @@ export default function HrReportPage() {
 
   const ecrHref = (skip: boolean) => `/api/hr/reports/pf-statement?${new URLSearchParams({ year: String(period.year), month: String(period.month), format: "txt", ...(skip ? { skip: "1" } : {}) }).toString()}`;
 
+  // The columns of a subtotal row would only add noise to the filter lists.
+  const bodyRows = useMemo(() => report?.rows.filter((r) => !r._subtotal), [report]);
+  // With and without employees the breakdown has different columns, so each keeps its own choice.
+  const view = useTableView<Record<string, unknown>>(
+    `hr-report-${key}${isBreakdown && detail ? "-detail" : ""}`,
+    (report?.columns ?? []).map((c): ViewColumn<Record<string, unknown>> => ({ key: c.key, label: c.label, type: c.type as ViewColumn["type"] })),
+    bodyRows
+  );
+  const reportView = { filters: view.filters, query, columns: view.hidden.length > 0 ? view.visible : undefined };
+  const shown = report ? applyReportView(report, { filters: view.filters, query }) : null;
+  const fields = useMemo(() => (report ? reportFilterFields(report) : []), [report]);
+  const filtered = view.activeCount > 0 || query.trim() !== "";
+  const clearAll = () => {
+    view.clear();
+    setQuery("");
+  };
+  const fileParams = { ...params, ...reportViewParams(reportView) };
+
+  useShortcutScope({
+    onSearch: () => searchRef.current?.focus(),
+    onRefresh: load,
+    onExport: () => excelRef.current?.click(),
+    onPrint: () => window.print(),
+  });
+
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
 
   return (
-    <>
+    <div className={view.visible.length > 7 ? "printLandscape" : undefined}>
+      <div className="printOnly printReportHead">
+        <strong>{me?.business?.name ?? "NEXORA"}</strong>
+        <span>{report?.title}</span>
+      </div>
       <PageHeader
         title={def.label}
         description={def.description}
         actions={
           <>
-            <a href={downloadHref(`/api/hr/reports/${key}`, params, "xlsx")} className="button buttonSecondary">
+            <button type="button" className="button buttonSecondary" onClick={() => window.print()} title="Print (Ctrl + P)">
+              <IconPrint /> Print
+            </button>
+            <a ref={excelRef} href={downloadHref(`/api/hr/reports/${key}`, fileParams, "xlsx")} className="button buttonSecondary" title="Download what is shown (Ctrl + E)">
               <IconDownload /> Excel
             </a>
-            <a href={downloadHref(`/api/hr/reports/${key}`, params, "csv")} className="button buttonSecondary">
+            <a href={downloadHref(`/api/hr/reports/${key}`, fileParams, "csv")} className="button buttonSecondary">
               <IconDownload /> CSV
             </a>
             {report?.ecr &&
@@ -154,12 +201,12 @@ export default function HrReportPage() {
         )}
         {isBreakdown && (
           <>
-            <Select className="select" style={{ width: "auto" }} value={groupBy} onChange={(e) => setGroupBy(e.target.value)} aria-label="Add up by">
+            <Select className="select" style={{ width: "auto" }} value={groupBy} onChange={(e) => (view.clear(), setGroupBy(e.target.value))} aria-label="Add up by">
               <option value="DEPARTMENT">Department wise</option>
               <option value="STRUCTURE">Salary structure wise</option>
             </Select>
             <label className="checkboxRow">
-              <input type="checkbox" checked={detail} onChange={(e) => setDetail(e.target.checked)} />
+              <input type="checkbox" checked={detail} onChange={(e) => (view.clear(), setDetail(e.target.checked))} />
               Show employees
             </label>
           </>
@@ -174,16 +221,38 @@ export default function HrReportPage() {
             ))}
           </Select>
         )}
+        <SearchBox value={query} onChange={setQuery} placeholder="Search this report…" inputRef={searchRef} width="13rem" />
         <div className="toolbarRight">
+          <TableTools view={view} note="Applies to export too" />
           <button type="button" className="button buttonSecondary buttonIcon" onClick={load} disabled={loading} aria-label="Refresh">
             {loading ? <span className="spinner" /> : <IconRefresh />}
           </button>
         </div>
       </div>
 
-      {report?.summary && (
+      {(fields.length > 0 || filtered) && (
+        <section className="dirFilters" aria-label="Filters">
+          <div className="dirFilterRow">
+            {fields.map((f) => (
+              <FilterDropdown key={f.key} label={f.label} value={view.filters[f.key] ?? ""} options={f.options} onChange={(v) => view.setFilter(f.key, v)} />
+            ))}
+            {filtered && (
+              <div className="reportFilterState">
+                <span>
+                  {shown?.rows.length ?? 0} of {bodyRows?.length ?? 0} rows
+                </span>
+                <button type="button" className="button buttonGhost buttonSm" onClick={clearAll}>
+                  Clear all
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {shown?.summary && shown.summary.length > 0 && (
         <div className="hrKpis">
-          {report.summary.map((s) => (
+          {shown.summary.map((s) => (
             <div key={s.label} className="hrKpi">
               <span className="hrKpiLabel">{s.label}</span>
               <span className="hrKpiValue">{/^-?\d+(\.\d+)?$/.test(s.value) && s.value.includes(".") ? formatMoney(s.value) : s.value}</span>
@@ -196,7 +265,7 @@ export default function HrReportPage() {
           <span>{i.message}</span>
         </div>
       ))}
-      {report?.filterNote && <p className="hrMuted">{report.filterNote}</p>}
+      {shown?.filterNote && <p className="hrMuted">{shown.filterNote}</p>}
 
       {error !== null && !isForbidden(error) && (
         <ErrorState title="Report unavailable" message={error instanceof ApiError ? error.message : "Could not load the report."} onRetry={load} />
@@ -204,7 +273,7 @@ export default function HrReportPage() {
 
       {!error && (
         <div className="tableWrap">
-          <table className="table">
+          <table className="table" {...view.tableProps}>
             <thead>
               <tr>
                 {(report?.columns ?? []).map((c) => (
@@ -213,6 +282,7 @@ export default function HrReportPage() {
                   </th>
                 ))}
               </tr>
+              <FilterRow view={view} />
             </thead>
             <tbody>
               {!report && <SkeletonRows columns={6} rows={5} />}
@@ -223,20 +293,36 @@ export default function HrReportPage() {
                   </td>
                 </tr>
               )}
-              {report?.rows.map((r, i) => (
+              {report && report.rows.length > 0 && shown?.rows.length === 0 && (
+                <tr>
+                  <td colSpan={Math.max(1, report.columns.length)}>
+                    <EmptyState
+                      compact
+                      variant="search"
+                      title="Nothing matches these filters"
+                      actions={
+                        <button type="button" className="button buttonSecondary" onClick={clearAll}>
+                          Clear filters
+                        </button>
+                      }
+                    />
+                  </td>
+                </tr>
+              )}
+              {shown?.rows.map((r, i) => (
                 <tr key={i} style={r._bold ? { fontWeight: 600 } : undefined}>
-                  {report.columns.map((c) => (
+                  {shown.columns.map((c) => (
                     <td key={c.key} className={c.type === "money" || c.type === "number" ? "numCell" : undefined}>
                       {cell(r[c.key], c.type)}
                     </td>
                   ))}
                 </tr>
               ))}
-              {report?.totals && report.rows.length > 0 && (
+              {shown?.totals && shown.rows.length > 0 && (
                 <tr>
-                  {report.columns.map((c, i) => (
+                  {shown.columns.map((c, i) => (
                     <td key={c.key} className={c.type === "money" || c.type === "number" ? "numCell" : undefined}>
-                      <strong>{i === 0 ? "Total" : report.totals?.[c.key] !== undefined ? cell(report.totals[c.key], c.type ?? "money") : ""}</strong>
+                      <strong>{i === 0 ? "Total" : shown.totals?.[c.key] !== undefined ? cell(shown.totals[c.key], c.type ?? "money") : ""}</strong>
                     </td>
                   ))}
                 </tr>
@@ -260,6 +346,6 @@ export default function HrReportPage() {
           onCancel={() => setConfirmSkip(false)}
         />
       )}
-    </>
+    </div>
   );
 }

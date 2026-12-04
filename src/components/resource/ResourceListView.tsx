@@ -351,7 +351,7 @@ export default function ResourceListView({ config }: { config: ResourceUi }) {
               href={`${config.basePath}/new`}
               className={`button buttonPrimary ${canCreate ? "" : "buttonDisabledLink"}`}
               aria-disabled={!canCreate}
-              title={canCreate ? `New ${singularLower} (Ctrl + N)` : "You do not have create permission"}
+              title={canCreate ? `New ${singularLower} (Alt + N)` : "You do not have create permission"}
             >
               <IconPlus /> New {singularLower}
             </Link>

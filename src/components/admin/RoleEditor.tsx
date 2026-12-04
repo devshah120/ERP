@@ -11,7 +11,7 @@ import { ALL_PERMISSION_KEYS } from "@/lib/auth/permissionCatalog";
 import { useAuth } from "@/app/(app)/AuthProvider";
 import type { Product } from "@/lib/products";
 import { buildRoleEditorLayout, layoutKeys, togglePermissions } from "@/components/admin/roleEditorLayout";
-import { useShortcutScope, useUnsavedChangesWarning } from "@/lib/shortcuts/ShortcutProvider";
+import { useUnsavedChangesWarning } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
 import { SkeletonBlock } from "@/components/ui/States";
@@ -173,7 +173,6 @@ export default function RoleEditor({ roleId }: { roleId?: string }) {
     }
   }
 
-  useShortcutScope({ onSave: () => void save() });
 
   if (!loaded) return <SkeletonBlock lines={6} />;
 
@@ -334,6 +333,7 @@ export default function RoleEditor({ roleId }: { roleId?: string }) {
             </Button>
             <Button
               type="button"
+              data-save
               variant="contained"
               size="small"
               onClick={save}

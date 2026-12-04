@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api/client";
+import { TableTools, useServerTableView } from "@/components/table/TableView";
 import { useAuth } from "@/app/(app)/AuthProvider";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import { formatMoney } from "@/lib/format/number";
@@ -39,6 +40,18 @@ interface ListResult {
 
 const EMPTY = { query: "", voucherType: "", status: "", source: "", fromDate: "", toDate: "", accountId: "" };
 type Filters = typeof EMPTY;
+
+const VOUCHER_COLUMNS = [
+  { key: "no", label: "#", fixed: true },
+  { key: "voucherNumber", label: "Voucher No" },
+  { key: "voucherDate", label: "Date" },
+  { key: "voucherType", label: "Type" },
+  { key: "accounts", label: "Accounts" },
+  { key: "source", label: "Source" },
+  { key: "amount", label: "Amount" },
+  { key: "status", label: "Status" },
+  { key: "actions", label: "Actions", fixed: true },
+];
 
 const TYPES = ["JOURNAL", "PAYMENT", "RECEIPT", "CONTRA", "SALES", "PURCHASE"];
 
@@ -73,6 +86,8 @@ export default function VoucherListView() {
 
   const searchRef = useRef<HTMLInputElement>(null);
   const canCreate = hasPermission("vouchers.create");
+  // Columns only: the filters are in the panel above the table.
+  const view = useServerTableView("vouchers", VOUCHER_COLUMNS);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -136,7 +151,7 @@ export default function VoucherListView() {
             href="/account-vouchers/new"
             className={`button buttonPrimary ${canCreate ? "" : "buttonDisabledLink"}`}
             aria-disabled={!canCreate}
-            title={canCreate ? "New journal voucher (Ctrl + N)" : "You do not have create permission"}
+            title={canCreate ? "New journal voucher (Alt + N)" : "You do not have create permission"}
           >
             <IconPlus /> New Voucher
           </Link>
@@ -163,6 +178,7 @@ export default function VoucherListView() {
               placeholder="Search voucher no., narration or source…"
               width="18rem"
             />
+          <TableTools view={view} />
         </div>
       </div>
 
@@ -245,7 +261,7 @@ export default function VoucherListView() {
       {error && <div className="banner bannerError" style={{ marginBottom: "1rem" }}>{error}</div>}
 
       <div className="tableWrap">
-        <table className="table">
+        <table className="table" {...view.tableProps}>
           <thead>
             <tr>
               <th style={{ width: "3rem" }}>#</th>

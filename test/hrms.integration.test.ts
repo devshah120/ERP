@@ -1178,6 +1178,10 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     expect(tree.items.find((n) => n.id === String(sub!._id))).toMatchObject({ managerId: String(main!._id), workerCount: 3 });
     expect(tree.items.find((n) => n.id === String(main!._id))).toMatchObject({ managerId: null, workerCount: 2 });
     expect((await contractorWorkers(ctx, String(main!._id))).workers.map((w) => w.name).sort()).toEqual(["Anil Yadav", "Suresh Kumar"]);
+    // The tree draws each worker under every contractor they work for.
+    const underMain = tree.workers.filter((w) => w.contractorIds.includes(String(main!._id))).map((w) => w.name).sort();
+    expect(underMain).toEqual(["Anil Yadav", "Suresh Kumar"]);
+    expect(tree.workers.find((w) => w.name === "Ravi Das")).toMatchObject({ contractorIds: [String(sub!._id)], code: expect.stringMatching(/^WRK-/) });
 
     // Attendance on Tuesday 2 March 2027 (General Shift 09:30-18:30: overtime is time beyond those 9 hours).
     const day = "2027-03-02";

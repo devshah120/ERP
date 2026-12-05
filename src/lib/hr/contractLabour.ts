@@ -134,14 +134,23 @@ export interface ContractorNode {
   managerId: string | null;
 }
 
-export async function contractorTree(ctx: AuthContext): Promise<{ items: ContractorNode[]; unassignedWorkers: number }> {
+/** An active worker on the contractor tree, drawn under each contractor they work for. */
+export interface TreeWorker {
+  id: string;
+  code: string;
+  name: string;
+  skillCategory: string;
+  contractorIds: string[];
+}
+
+export async function contractorTree(ctx: AuthContext): Promise<{ items: ContractorNode[]; workers: TreeWorker[]; unassignedWorkers: number }> {
   const contractors = await Contractor.find(
     { businessId: ctx.businessId, deletedAt: null },
     { contractorCode: 1, name: 1, firmName: 1, phone: 1, contractStatus: 1, supervisorEmployeeId: 1, workLocation: 1, parentContractorId: 1 }
   )
     .sort({ name: 1 })
     .lean<AnyDoc[]>();
-  const [counts, supervisors, unassignedWorkers] = await Promise.all([
+  const [counts, supervisors, unassignedWorkers, workers] = await Promise.all([
     ContractWorker.aggregate<{ _id: Types.ObjectId; n: number }>([
       { $match: { businessId: ctx.businessId, deletedAt: null, status: "ACTIVE" } },
       { $unwind: "$contractorIds" },
@@ -149,7 +158,14 @@ export async function contractorTree(ctx: AuthContext): Promise<{ items: Contrac
     ]),
     Employee.find({ businessId: ctx.businessId, _id: { $in: contractors.map((c) => c.supervisorEmployeeId).filter(Boolean) } }, { name: 1 }).lean<AnyDoc[]>(),
     ContractWorker.countDocuments({ businessId: ctx.businessId, deletedAt: null, status: "ACTIVE", contractorIds: { $size: 0 } }),
+    ContractWorker.find(
+      { businessId: ctx.businessId, deletedAt: null, status: "ACTIVE", "contractorIds.0": { $exists: true } },
+      { workerCode: 1, name: 1, skillCategory: 1, contractorIds: 1 }
+    )
+      .sort({ workerCode: 1 })
+      .lean<AnyDoc[]>(),
   ]);
+  const liveContractors = new Set(contractors.map((c) => String(c._id)));
   const countOf = new Map(counts.map((c) => [String(c._id), c.n]));
   const sup = new Map(supervisors.map((e) => [String(e._id), e.name as string]));
 
@@ -168,6 +184,12 @@ export async function contractorTree(ctx: AuthContext): Promise<{ items: Contrac
         managerId: c.parentContractorId ? String(c.parentContractorId) : null,
       }))
     ),
+    workers: workers.flatMap((w) => {
+      const contractorIds = (w.contractorIds as Types.ObjectId[]).map(String).filter((id) => liveContractors.has(id));
+      return contractorIds.length === 0
+        ? []
+        : [{ id: String(w._id), code: w.workerCode as string, name: w.name as string, skillCategory: (w.skillCategory as string) ?? "", contractorIds }];
+    }),
     unassignedWorkers,
   };
 }

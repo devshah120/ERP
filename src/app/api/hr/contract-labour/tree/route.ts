@@ -5,7 +5,7 @@ import { getAuthContext, requirePermission } from "@/lib/auth/context";
 import "@/models";
 import { contractorTree } from "@/lib/hr/contractLabour";
 
-/** Every contractor under the contractor it works for, with its worker count. */
+/** Every contractor under the contractor it works for, with its worker count and active workers. */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
   requirePermission(ctx, "hr-contractor-tree.view");

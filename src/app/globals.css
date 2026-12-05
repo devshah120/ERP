@@ -828,6 +828,41 @@ textarea.input {
   border-color: var(--accent);
   box-shadow: var(--focus-ring);
 }
+/* Contract workers on the contractor tree: a smaller leaf card. */
+.orgCardWorker {
+  width: 13.5rem;
+  gap: 0.625rem;
+  padding: 0.625rem 0.75rem 0.75rem;
+}
+.orgCardWorker .orgAvatar {
+  width: 2.25rem;
+  height: 2.25rem;
+  font-size: 0.8125rem;
+}
+.orgMore {
+  font: inherit;
+  color: inherit;
+  border-style: dashed;
+  background: var(--surface-subtle);
+  box-shadow: none;
+  cursor: pointer;
+}
+.orgMore:hover {
+  border-color: var(--accent);
+}
+.orgMore:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.orgMore .orgAvatar {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.orgMore .orgCardBody,
+.orgMore .orgName,
+.orgMore .orgLine {
+  display: block;
+}
 .orgAvatar {
   flex: none;
   display: inline-flex;
@@ -15006,31 +15041,49 @@ a.flowTrackCard:hover {
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.nxTour .driver-popover-prev-btn {
+/* driver.css greys any focused or hovered footer button; the tour focuses Next on every step, so restate every state. */
+.driver-popover.nxTour .driver-popover-prev-btn {
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-xs);
 }
 
-.nxTour .driver-popover-prev-btn:hover {
+.driver-popover.nxTour .driver-popover-prev-btn:hover,
+.driver-popover.nxTour .driver-popover-prev-btn:focus,
+.driver-popover.nxTour .driver-popover-prev-btn:focus-visible {
   background: var(--surface-hover);
+  color: var(--text);
 }
 
 .nxTour .driver-popover-prev-btn.driver-popover-btn-disabled {
   display: none;
 }
 
-.nxTour .driver-popover-next-btn {
+.driver-popover.nxTour .driver-popover-next-btn {
   background: var(--accent);
   color: var(--text-inverse);
   border: 1px solid var(--accent);
   box-shadow: var(--shadow-xs);
 }
 
-.nxTour .driver-popover-next-btn:hover {
+.driver-popover.nxTour .driver-popover-next-btn:focus,
+.driver-popover.nxTour .driver-popover-next-btn:focus-visible {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--text-inverse);
+}
+
+.driver-popover.nxTour .driver-popover-next-btn:hover {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
+  color: var(--text-inverse);
+}
+
+.driver-popover.nxTour .nxTourSkip,
+.driver-popover.nxTour .nxTourSkip:hover,
+.driver-popover.nxTour .nxTourSkip:focus-visible {
+  background: none;
 }
 
 .nxTour .nxTourSkip {
@@ -15045,8 +15098,8 @@ a.flowTrackCard:hover {
   color: var(--text);
 }
 
-.nxTour .driver-popover-footer button:focus-visible,
-.nxTour .driver-popover-close-btn:focus-visible {
+.driver-popover.nxTour .driver-popover-footer button:focus-visible,
+.driver-popover.nxTour .driver-popover-close-btn:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3px var(--accent-ring);
 }

@@ -24,6 +24,21 @@ interface ContractorNode {
   managerId: string | null;
 }
 
+/** An active worker as the tree draws it: a card under each contractor they work for. */
+interface TreeWorker {
+  id: string;
+  code: string;
+  name: string;
+  skillCategory: string;
+  contractorIds: string[];
+}
+
+interface TreeData {
+  items: ContractorNode[];
+  workers: TreeWorker[];
+  unassignedWorkers: number;
+}
+
 interface Worker {
   id: string;
   code: string;
@@ -35,6 +50,8 @@ interface Worker {
 }
 
 const ZOOMS = [0.5, 0.65, 0.8, 0.9, 1, 1.15, 1.3];
+/** Worker cards shown under a contractor before "+N more", so a big gang doesn't stretch the tree for screens. */
+const WORKERS_SHOWN = 12;
 const AVATAR_TONES = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)", "var(--chart-6)"];
 
 function initials(name: string) {
@@ -48,10 +65,10 @@ function tone(id: string) {
   return AVATAR_TONES[h % AVATAR_TONES.length];
 }
 
-/** Contractor Tree: every contractor under the main contractor it works for, with its workers. */
+/** Contractor Tree: every contractor under the main contractor it works for, with its workers as cards beneath it. */
 export default function ContractorTreePage() {
   const { hasPermission } = useAuth();
-  const [data, setData] = useState<{ items: ContractorNode[]; unassignedWorkers: number } | null>(null);
+  const [data, setData] = useState<TreeData | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [zoom, setZoom] = useState(4);
@@ -59,6 +76,8 @@ export default function ContractorTreePage() {
   const [highlight, setHighlight] = useState<string | null>(null);
   const [scrollTo, setScrollTo] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  /** Contractors whose whole gang is shown, past WORKERS_SHOWN. */
+  const [showAll, setShowAll] = useState<Set<string>>(new Set());
   const [workers, setWorkers] = useState<Worker[] | null>(null);
   const [workersError, setWorkersError] = useState<unknown>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -68,7 +87,7 @@ export default function ContractorTreePage() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const res = await apiFetch<{ items: ContractorNode[]; unassignedWorkers: number }>("/api/hr/contract-labour/tree");
+      const res = await apiFetch<TreeData>("/api/hr/contract-labour/tree");
       setData(res);
       setExpanded(new Set(res.items.filter((n) => !n.managerId).map((n) => n.id)));
     } catch (err) {
@@ -100,8 +119,10 @@ export default function ContractorTreePage() {
     };
   }, [selected]);
 
-  const { byId, children, roots, totals } = useMemo(() => {
+  const { byId, children, roots, totals, workersOf } = useMemo(() => {
     const items = data?.items ?? [];
+    const workersOf = new Map<string, TreeWorker[]>();
+    for (const w of data?.workers ?? []) for (const c of w.contractorIds) workersOf.set(c, [...(workersOf.get(c) ?? []), w]);
     const byId = new Map(items.map((n) => [n.id, n]));
     const children = new Map<string, ContractorNode[]>();
     for (const n of items) if (n.managerId) children.set(n.managerId, [...(children.get(n.managerId) ?? []), n]);
@@ -114,35 +135,52 @@ export default function ContractorTreePage() {
       return t;
     };
     items.forEach((n) => count(n.id));
-    return { byId, children, roots: items.filter((n) => !n.managerId), totals };
+    return { byId, children, roots: items.filter((n) => !n.managerId), totals, workersOf };
   }, [data]);
 
+  // Search finds contractors and workers; a worker under several contractors is found under the first.
   const options = useMemo(
-    () => (data?.items ?? []).map((n) => ({ value: n.id, label: n.name, detail: [n.firmName, n.code].filter(Boolean).join(" · ") })),
-    [data]
+    () => [
+      ...(data?.items ?? []).map((n) => ({ value: n.id, label: n.name, detail: ["Contractor", n.firmName, n.code].filter(Boolean).join(" · ") })),
+      ...(data?.workers ?? []).map((w) => ({
+        value: `w:${w.contractorIds[0]}:${w.id}`,
+        label: w.name,
+        detail: ["Worker", w.code, byId.get(w.contractorIds[0])?.name].filter(Boolean).join(" · "),
+      })),
+    ],
+    [data, byId]
   );
 
+  /** Opens every contractor above the card (and its own gang, for a worker) and brings it into view. */
   const goTo = useCallback(
-    (id: string) => {
+    (value: string) => {
+      const [kind, contractorId, workerId] = value.startsWith("w:") ? value.split(":") : ["c", value, ""];
+      const isWorker = kind === "w";
       setExpanded((prev) => {
         const next = new Set(prev);
-        for (let cur = byId.get(id)?.managerId; cur; cur = byId.get(cur)?.managerId) next.add(cur);
+        if (isWorker) next.add(contractorId);
+        for (let cur = byId.get(contractorId)?.managerId; cur; cur = byId.get(cur)?.managerId) next.add(cur);
         return next;
       });
-      setHighlight(id);
-      setScrollTo(id);
+      if (isWorker) {
+        const index = (workersOf.get(contractorId) ?? []).findIndex((w) => w.id === workerId);
+        if (index >= WORKERS_SHOWN) setShowAll((prev) => new Set(prev).add(contractorId));
+      }
+      const cardId = isWorker ? `wkr-${contractorId}-${workerId}` : `ctr-${contractorId}`;
+      setHighlight(cardId);
+      setScrollTo(cardId);
     },
-    [byId]
+    [byId, workersOf]
   );
 
   useEffect(() => {
     if (!scrollTo) return;
     const raf = requestAnimationFrame(() => {
-      document.getElementById(`ctr-${scrollTo}`)?.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+      document.getElementById(scrollTo)?.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
       setScrollTo(null);
     });
     return () => cancelAnimationFrame(raf);
-  }, [scrollTo, expanded]);
+  }, [scrollTo, expanded, showAll]);
 
   useEffect(() => {
     if (!highlight) return;
@@ -163,12 +201,46 @@ export default function ContractorTreePage() {
     viewportRef.current?.scrollTo({ top: 0, left: Math.max(0, (viewportRef.current.scrollWidth - viewportRef.current.clientWidth) / 2), behavior: "smooth" });
   }
 
+  function renderWorker(w: TreeWorker, contractorId: string) {
+    const others = w.contractorIds.length - 1;
+    return (
+      <li key={w.id}>
+        <div id={`wkr-${contractorId}-${w.id}`} className="orgCard orgCardWorker" data-highlight={highlight === `wkr-${contractorId}-${w.id}` || undefined}>
+          <span className="orgAvatar" style={{ background: tone(w.id) }} aria-hidden>
+            {initials(w.name)}
+          </span>
+          <div className="orgCardBody">
+            {canSeeWorkers ? (
+              <Link href={`/hr-contract-workers/${w.id}`} className="orgName">
+                {w.name}
+              </Link>
+            ) : (
+              <span className="orgName">{w.name}</span>
+            )}
+            <div className="orgLine">{[w.code, SKILL_LABELS[w.skillCategory]].filter(Boolean).join(" · ")}</div>
+            <div className="orgDept">{others > 0 ? `Worker · also under ${others} other` : "Worker"}</div>
+          </div>
+        </div>
+      </li>
+    );
+  }
+
   function renderNode(n: ContractorNode) {
     const kids = children.get(n.id) ?? [];
-    const open = expanded.has(n.id) && kids.length > 0;
+    const gang = workersOf.get(n.id) ?? [];
+    const childCount = kids.length + gang.length;
+    const open = expanded.has(n.id) && childCount > 0;
+    const shown = showAll.has(n.id) ? gang : gang.slice(0, WORKERS_SHOWN);
+    const hidden = gang.length - shown.length;
+    const label = [
+      kids.length > 0 && `${kids.length} sub-contractor${kids.length === 1 ? "" : "s"}`,
+      gang.length > 0 && `${gang.length} worker${gang.length === 1 ? "" : "s"}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
     return (
       <li key={n.id}>
-        <div id={`ctr-${n.id}`} className="orgCard" data-highlight={highlight === n.id || selected === n.id || undefined}>
+        <div id={`ctr-${n.id}`} className="orgCard" data-highlight={highlight === `ctr-${n.id}` || selected === n.id || undefined}>
           <span className="orgAvatar" style={{ background: tone(n.id) }} aria-hidden>
             {initials(n.name)}
           </span>
@@ -183,7 +255,7 @@ export default function ContractorTreePage() {
             {n.supervisor && <div className="orgLine">Supervisor: {n.supervisor}</div>}
             <div className="orgDept">
               {canSeeWorkers ? (
-                <button type="button" className="textLink" onClick={() => setSelected(n.id)} title="Show this contractor's workers">
+                <button type="button" className="textLink" onClick={() => setSelected(n.id)} title="List this contractor's workers below the tree">
                   {n.workerCount} worker{n.workerCount === 1 ? "" : "s"}
                 </button>
               ) : (
@@ -192,20 +264,38 @@ export default function ContractorTreePage() {
               {n.contractStatus !== "ACTIVE" && ` · ${CONTRACT_STATUS_LABELS[n.contractStatus] ?? n.contractStatus}`}
             </div>
           </div>
-          {kids.length > 0 && (
+          {childCount > 0 && (
             <button
               type="button"
               className="orgToggle"
               aria-expanded={open}
-              aria-label={`${open ? "Hide" : "Show"} ${n.name}'s ${kids.length} sub-contractor${kids.length === 1 ? "" : "s"}`}
-              title={`${kids.length} sub-contractor${kids.length === 1 ? "" : "s"} · ${totals.get(n.id)} workers in the branch`}
+              aria-label={`${open ? "Hide" : "Show"} ${n.name}'s ${label}`}
+              title={`${label}${kids.length > 0 ? ` · ${totals.get(n.id)} workers in the branch` : ""}`}
               onClick={() => toggle(n.id)}
             >
-              {open ? <IconMinus width={12} height={12} /> : kids.length}
+              {open ? <IconMinus width={12} height={12} /> : childCount}
             </button>
           )}
         </div>
-        {open && <ul>{kids.map(renderNode)}</ul>}
+        {open && (
+          <ul>
+            {kids.map(renderNode)}
+            {shown.map((w) => renderWorker(w, n.id))}
+            {hidden > 0 && (
+              <li>
+                <button type="button" className="orgCard orgCardWorker orgMore" onClick={() => setShowAll((prev) => new Set(prev).add(n.id))}>
+                  <span className="orgAvatar" aria-hidden>
+                    +{hidden}
+                  </span>
+                  <span className="orgCardBody">
+                    <span className="orgName">{hidden} more worker{hidden === 1 ? "" : "s"}</span>
+                    <span className="orgLine">Show them all</span>
+                  </span>
+                </button>
+              </li>
+            )}
+          </ul>
+        )}
       </li>
     );
   }
@@ -216,7 +306,7 @@ export default function ContractorTreePage() {
 
   return (
     <>
-      <PageHeader title="Contractor Tree" description="Main contractors with their sub-contractors and workers. Set “Works under” on a contractor to place it." />
+      <PageHeader title="Contractor Tree" description="Main contractors with their sub-contractors and workers beneath them. Set “Works under” on a contractor to place it, and a worker's contractors on the worker." />
 
       <div className="toolbar">
         <div style={{ width: "18rem" }}>
@@ -224,7 +314,7 @@ export default function ContractorTreePage() {
             id="ctr-search"
             value={picked}
             options={options}
-            placeholder="Search contractor"
+            placeholder="Search contractor or worker"
             onChange={(id) => {
               setPicked(id);
               if (id) goTo(id);
@@ -235,7 +325,7 @@ export default function ContractorTreePage() {
           <button type="button" className="button buttonSecondary" onClick={goTop}>
             <IconHome /> Top
           </button>
-          <button type="button" className="button buttonSecondary" onClick={() => setExpanded(new Set(data?.items.filter((n) => children.has(n.id)).map((n) => n.id)))} disabled={!data}>
+          <button type="button" className="button buttonSecondary" onClick={() => setExpanded(new Set(data?.items.filter((n) => children.has(n.id) || workersOf.has(n.id)).map((n) => n.id)))} disabled={!data}>
             Expand all
           </button>
           <button type="button" className="button buttonSecondary" onClick={() => setExpanded(new Set())} disabled={!data}>

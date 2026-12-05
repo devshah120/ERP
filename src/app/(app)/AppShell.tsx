@@ -95,10 +95,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Navigating opens the group you landed in and closes the mobile drawer.
+  // Navigating opens the group you landed in (closing the others) and closes the mobile drawer.
   useEffect(() => {
     const g = NAV_GROUPS.find((grp) => grp.children?.some((c) => isActive(pathname, c.href)));
-    if (g) setOpenGroups((prev) => (prev.has(g.key) ? prev : new Set(prev).add(g.key)));
+    if (g) setOpenGroups((prev) => (prev.size === 1 && prev.has(g.key) ? prev : new Set([g.key])));
     setMobileOpen(false);
     setFlyout(null);
   }, [pathname]);
@@ -116,13 +116,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     setFlyout(null);
   }, []);
 
+  /** Accordion: opening a group closes the others; clicking the open one closes it. */
   function toggleGroup(key: string) {
-    setOpenGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+    setOpenGroups((prev) => (prev.has(key) ? new Set() : new Set([key])));
   }
 
   function showFlyout(key: string, el: HTMLElement, kind: "tip" | "menu") {

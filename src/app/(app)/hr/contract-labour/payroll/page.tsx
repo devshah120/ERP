@@ -9,7 +9,6 @@ import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/tab
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import StatusBadge from "@/components/ui/StatusBadge";
-import HelpPanel from "@/components/hr/HelpPanel";
 import { useToast } from "@/components/ui/Toast";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
@@ -149,6 +148,7 @@ export default function LabourPayrollPage() {
     <>
       <PageHeader
         title="Labour payroll"
+        help="hr-labour-payroll"
         description="Contract workers' monthly wages by contractor: days worked, overtime and incentive, less deductions."
         actions={
           <>
@@ -170,8 +170,6 @@ export default function LabourPayrollPage() {
           </>
         }
       />
-
-      <HelpPanel topic="hr-labour-payroll" />
 
       <div className="toolbar">
         <MonthPicker year={period.year} month={period.month} onChange={setPeriod} />

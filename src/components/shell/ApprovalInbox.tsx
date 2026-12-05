@@ -83,7 +83,7 @@ export default function ApprovalInbox() {
 
   return (
     <div className="menuWrap">
-      <button type="button" className="iconButton" onClick={open} aria-expanded={Boolean(anchorEl)} aria-label={unread > 0 ? `Approvals inbox, ${unread} unread` : "Approvals inbox"} title="Approvals inbox">
+      <button type="button" className="iconButton" data-tour="approvals" onClick={open} aria-expanded={Boolean(anchorEl)} aria-label={unread > 0 ? `Approvals inbox, ${unread} unread` : "Approvals inbox"} title="Approvals inbox">
         <IconInbox />
         {unread > 0 && <span className="notifDot">{unread > 9 ? "9+" : unread}</span>}
       </button>

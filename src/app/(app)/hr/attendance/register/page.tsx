@@ -76,6 +76,7 @@ export default function AttendanceRegisterPage() {
     <>
       <PageHeader
         title="Attendance register"
+        help="attendance-register"
         description={`Muster roll for ${MONTH_NAMES[period.month - 1]} ${period.year}. Loss-of-pay days here are what payroll deducts.`}
         actions={
           <>

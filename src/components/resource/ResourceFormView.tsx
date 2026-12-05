@@ -18,7 +18,6 @@ import SearchSelect from "./SearchSelect";
 import MultiReferenceField from "./MultiReferenceField";
 import ImageField, { type PendingImage } from "./ImageField";
 import PageHeader from "@/components/ui/PageHeader";
-import HelpPanel from "@/components/hr/HelpPanel";
 import { SkeletonBlock } from "@/components/ui/States";
 import ConfirmDialog from "@/components/table/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
@@ -772,14 +771,14 @@ export default function ResourceFormView({
 
     if (field.type === "checkbox") {
       return (
-        <div key={field.name} className={field.fullWidth ? "fieldSpanFull" : undefined}>
+        <div key={field.name} className={field.fullWidth ? "fieldSpanFull" : undefined} data-field={field.name}>
           {control}
         </div>
       );
     }
 
     return (
-      <div key={field.name} className={`field ${field.fullWidth ? "fieldSpanFull" : ""}`}>
+      <div key={field.name} className={`field ${field.fullWidth ? "fieldSpanFull" : ""}`} data-field={field.name}>
         <label htmlFor={`f-${field.name}`}>
           {field.label}
           {field.required && <span className="req" aria-hidden>*</span>}
@@ -839,6 +838,7 @@ export default function ResourceFormView({
             ? `Changes apply to new documents. Documents already raised keep the details they were created with.`
             : MODULE_DESCRIPTIONS[config.key]
         }
+        help={config.help}
         actions={
           isEdit && (
             <Button
@@ -855,8 +855,6 @@ export default function ResourceFormView({
           )
         }
       />
-
-      {!isEdit && <HelpPanel topic={config.help} />}
 
       <form ref={formRef} onSubmit={handleSubmit} noValidate>
         <div className={view.sections.length > 2 ? "formLayout" : undefined}>

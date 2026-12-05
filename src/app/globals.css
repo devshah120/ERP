@@ -6403,17 +6403,9 @@ a.cellLink:hover {
 }
 
 .hdrBrandMark {
-  width: 2rem;
-  height: 2rem;
-  border-radius: 9px;
-  background: linear-gradient(145deg, #1d9be0, #0a6fae);
-  color: #fff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.05rem;
+  width: 2.125rem;
+  height: auto;
   flex-shrink: 0;
-  box-shadow: 0 2px 6px rgba(10, 111, 174, 0.35);
 }
 
 .hdrBrandText {
@@ -11111,10 +11103,47 @@ a.rowRemoveBtn.stAction:hover {
   background: linear-gradient(to top, rgba(6, 42, 82, 0.78) 0%, rgba(6, 42, 82, 0.25) 55%, rgba(6, 42, 82, 0) 100%);
 }
 
+/* NEXORA mark + name, as in the mobile app; scales with the font size around it. */
+.nxLogo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.1;
+  color: #0f172a;
+}
+
+.nxLogoMark {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.nxLogoMark svg {
+  width: 1.6em;
+  height: auto;
+}
+
+/* The navy stroke disappears on dark surfaces, so there the mark sits on the app icon's white tile. */
+.nxLogoOnDark {
+  color: #fff;
+}
+
+.nxLogoOnDark .nxLogoMark {
+  width: 2.1em;
+  height: 2.1em;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.5em;
+  background: #fff;
+}
+
+.nxLogoOnDark .nxLogoMark svg {
+  width: 1.45em;
+}
+
 .auLogo {
   font-size: 1.25rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
 }
 
 .auPitch h2 {
@@ -11180,9 +11209,6 @@ a.rowRemoveBtn.stAction:hover {
   display: none;
   margin-bottom: 1.75rem;
   font-size: 1.25rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: #0a7bbf;
 }
 
 .auBody .title {
@@ -11380,10 +11406,8 @@ a.rowRemoveBtn.stAction:hover {
 
 .saLoginBrand {
   font-size: 1.25rem;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  color: #0a7bbf;
-  display: inline-block;
+  display: inline-flex;
+  vertical-align: middle;
 }
 
 .saLoginBadge {
@@ -11505,9 +11529,6 @@ a.rowRemoveBtn.stAction:hover {
 
 .saHeaderBrand {
   font-size: 1.125rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: #0a7bbf;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -14083,20 +14104,11 @@ a.hrKpi:hover {
   width: auto;
 }
 
-.hdrBrand .hdrBrandMark {
-  width: 2.125rem;
-  height: 2.125rem;
-  border-radius: 10px;
-  font-size: 1rem;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-}
-
 .hdrBrandText {
   display: inline;
   font-size: 1.25rem;
-  font-weight: 750;
-  letter-spacing: -0.035em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
   color: var(--text);
 }
 
@@ -14299,9 +14311,8 @@ a.hrKpi:hover {
     padding: 0 0.375rem;
   }
 
-  .hdrBrand .hdrBrandMark {
+  .hdrBrandMark {
     width: 1.875rem;
-    height: 1.875rem;
   }
 
   .appHeader .hdrIconBtn,
@@ -14340,100 +14351,753 @@ a.hrKpi:hover {
 /* HR settings: help panel, settings accordion, settings hub           */
 /* ------------------------------------------------------------------ */
 
-.helpPanel {
-  background: var(--info-soft);
-  border: 1px solid var(--info-border);
-  border-radius: var(--radius-lg);
-  margin-bottom: 1rem;
+/* ---- "How this works": the ? next to a page title and its drawer ---- */
+.helpBtn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.helpBtn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.helpBtn:hover,
+.helpBtn[aria-expanded="true"] {
+  color: var(--accent-text);
+  border-color: var(--accent-soft-strong);
+  background: var(--accent-soft);
+}
+
+.helpBtn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+/* Not opened yet on this screen: a dot, with one soft pulse to draw the eye. */
+.helpBtn[data-unseen]::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--accent-bright);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.helpBtn[data-unseen] {
+  animation: helpPulse 1.6s ease-out 0.6s 2;
+}
+
+@keyframes helpPulse {
+  0% { box-shadow: 0 0 0 0 var(--accent-ring); }
+  100% { box-shadow: 0 0 0 10px rgba(10, 123, 191, 0); }
+}
+
+.helpDrawer {
+  width: min(28rem, 100vw);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
   color: var(--text);
 }
 
-.helpPanelHead {
+.helpDrawerHead {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  width: 100%;
-  padding: 0.75rem 1rem;
-  background: none;
-  border: 0;
-  text-align: left;
-  cursor: pointer;
-  color: var(--info);
-  font: inherit;
+  gap: 0.75rem;
+  padding: 1rem 1rem 1rem 1.25rem;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
-.helpPanelTitle {
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.helpPanelPurpose {
-  flex: 1;
-  color: var(--text-secondary);
-  font-size: 0.8125rem;
-  min-width: 0;
-}
-
-.helpPanelChevron {
+.helpDrawerBadge {
+  display: grid;
+  place-items: center;
   flex-shrink: 0;
-  transition: transform 0.15s ease;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 
-.helpPanelBody {
+.helpDrawerBadge svg {
+  width: 20px;
+  height: 20px;
+}
+
+.helpDrawerEyebrow {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+
+.helpDrawerTitle {
+  margin: 0.125rem 0 0;
+  font-size: 1.0625rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.helpDrawerBody {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1.125rem 1.25rem 1.5rem;
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  align-content: start;
   gap: 1.25rem;
-  padding: 0 1rem 1rem 2.5rem;
   font-size: 0.8125rem;
+  line-height: 1.55;
 }
 
-.helpPanelSteps {
+.helpDrawerLead {
   margin: 0;
-  padding-left: 1.1rem;
-  display: grid;
-  gap: 0.375rem;
+  font-size: 0.875rem;
+  color: var(--text);
 }
 
-.helpPanelTip {
-  margin: 0.625rem 0 0;
+.helpDrawerH {
+  margin: 0 0 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
   color: var(--text-secondary);
 }
 
-.helpPanelExample {
-  background: var(--surface);
+.helpSteps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: helpstep;
+  display: grid;
+  gap: 0.625rem;
+}
+
+.helpSteps li {
+  position: relative;
+  padding-left: 2rem;
+  counter-increment: helpstep;
+}
+
+.helpSteps li::before {
+  content: counter(helpstep);
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: var(--radius-full);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+
+.helpExample {
+  padding: 0.75rem 0.875rem;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 0.75rem 0.875rem;
-  align-self: start;
+  background: var(--surface-subtle);
 }
 
-.helpPanelExampleTitle {
-  font-weight: 600;
-  margin-bottom: 0.5rem;
-}
-
-.helpPanelExample table {
+.helpExample table {
   width: 100%;
   border-collapse: collapse;
 }
 
-.helpPanelExample td {
-  padding: 0.25rem 0;
+.helpExample td {
+  padding: 0.3rem 0;
   border-bottom: 1px solid var(--border-subtle);
 }
 
-.helpPanelExample td:last-child {
+.helpExample tr:last-child td {
+  border-bottom: 0;
+}
+
+.helpExample td:last-child {
+  padding-left: 0.75rem;
   text-align: right;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.helpExampleNote {
+  margin: 0.5rem 0 0;
+  color: var(--text-secondary);
+}
+
+.helpTips {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.helpTips p {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--radius);
+  background: var(--tint-amber-bg);
+  color: var(--text);
+}
+
+.helpTips svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin-top: 0.2rem;
+  color: var(--tint-amber-fg);
+}
+
+.helpFlow {
+  padding: 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.helpFlowHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.helpFlowTitle {
+  margin: 0.125rem 0 0;
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
+.helpFlowHead .button svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Vertical stepper: done (tick), current (filled), next (outline), joined by a line. */
+.flowStepper {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.flowStepper li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  gap: 0.625rem;
+  padding-bottom: 0.25rem;
+}
+
+.flowStepper li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: calc(0.75rem - 1px);
+  top: 1.625rem;
+  bottom: 0;
+  width: 2px;
+  background: var(--border);
+}
+
+.flowStepper li[data-state="done"]:not(:last-child)::before {
+  background: var(--accent-soft-strong);
+}
+
+.flowDot {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-top: 0.25rem;
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+
+.flowDot svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
+}
+
+li[data-state="done"] > .flowDot {
+  border-color: var(--accent-soft-strong);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+li[data-state="current"] > .flowDot {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--text-inverse);
+  box-shadow: 0 0 0 4px var(--accent-ring);
+}
+
+.flowStepBody {
+  display: grid;
+  gap: 0.0625rem;
+  padding: 0.25rem 0.5rem 0.5rem;
+  margin-left: -0.5rem;
+  border-radius: var(--radius);
+  color: var(--text);
+  text-decoration: none;
+}
+
+a.flowStepBody:hover {
+  background: var(--surface-hover);
+}
+
+.flowStepBody strong {
   font-weight: 600;
 }
 
+.flowStepBody span {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+li[data-state="current"] .flowStepBody {
+  background: var(--accent-soft);
+}
+
+li[data-state="current"] .flowStepBody strong {
+  color: var(--accent-text);
+}
+
+.flowExternal {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.125rem;
+  font-size: 0.6875rem;
+  font-style: normal;
+  font-weight: 500;
+  color: var(--tint-violet-fg);
+}
+
+.flowExternal svg {
+  width: 12px;
+  height: 12px;
+}
+
+.helpDrawerFoot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.875rem 1.25rem;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
+  font-size: 0.8125rem;
+}
+
+/* ---- Guided flows on the HR Settings hub ---- */
+.guidedFlows {
+  margin-bottom: 1rem;
+  scroll-margin-top: calc(var(--topbar-h, 56px) + 1rem);
+}
+
+.flowTabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.flowTabs button {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.flowTabs button:hover {
+  border-color: var(--accent-soft-strong);
+}
+
+.flowTabs button strong {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.flowTabs button span {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.flowTabs button[aria-selected="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.flowTabs button[aria-selected="true"] strong {
+  color: var(--accent-text);
+}
+
+.flowPanelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.875rem;
+}
+
+.flowPanelHead p {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.flowPanelHead .button {
+  flex-shrink: 0;
+}
+
+/* Horizontal track of numbered cards joined by a line. */
+.flowTrack {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.flowTrack li {
+  position: relative;
+}
+
+.flowTrackCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  height: 100%;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-size: 0.8125rem;
+  text-decoration: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+a.flowTrackCard:hover {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+
+.flowTrackCard[data-locked] {
+  opacity: 0.7;
+}
+
+.flowTrackNum {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-bottom: 0.25rem;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--text-inverse);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.flowTrackDetail {
+  flex: 1;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.flowTrackGo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+  color: var(--accent-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.flowTrackGo svg {
+  width: 12px;
+  height: 12px;
+}
+
+.hrGuideNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0.625rem 0 0;
+  color: var(--text-secondary);
+}
+
+/* ---- Product tour (driver.js popover) ---- */
+.driver-popover.nxTour {
+  font-family: var(--font-sans);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  padding: 18px 20px 16px;
+  box-shadow: var(--shadow-xl);
+  min-width: 300px;
+  max-width: 380px;
+}
+
+.nxTour .nxTourMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 28px 10px 0;
+}
+
+.nxTour .nxTourChapter {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+
+.nxTour .nxTourCount {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.nxTour .driver-popover-title {
+  font-family: var(--font-sans);
+  font-size: 1.0625rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  color: var(--text);
+  margin: 0 0 6px;
+}
+
+.nxTour .driver-popover-description {
+  font-family: var(--font-sans);
+  margin: 0;
+}
+
+.nxTour .nxTourText {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.nxTour .nxTourList {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 7px;
+}
+
+.nxTour .nxTourList li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.nxTour .nxTourList svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--accent);
+}
+
+.nxTour .nxTourTip {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 9px 11px;
+  border-radius: var(--radius);
+  background: var(--tint-amber-bg);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.nxTour .nxTourTip svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--tint-amber-fg);
+}
+
+.nxTour .nxTourProgress {
+  height: 4px;
+  margin: 16px 0 0;
+  border-radius: var(--radius-full);
+  background: var(--surface-muted);
+  overflow: hidden;
+}
+
+.nxTour .nxTourProgress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+
+.nxTour .driver-popover-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.nxTour .driver-popover-progress-text {
+  display: none;
+}
+
+.nxTour .driver-popover-navigation-btns {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.nxTour .driver-popover-footer button {
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1;
+  text-shadow: none;
+  border-radius: var(--radius);
+  padding: 9px 14px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.nxTour .driver-popover-prev-btn {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-xs);
+}
+
+.nxTour .driver-popover-prev-btn:hover {
+  background: var(--surface-hover);
+}
+
+.nxTour .driver-popover-prev-btn.driver-popover-btn-disabled {
+  display: none;
+}
+
+.nxTour .driver-popover-next-btn {
+  background: var(--accent);
+  color: var(--text-inverse);
+  border: 1px solid var(--accent);
+  box-shadow: var(--shadow-xs);
+}
+
+.nxTour .driver-popover-next-btn:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.nxTour .nxTourSkip {
+  background: none;
+  border: 0;
+  padding: 9px 4px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.nxTour .nxTourSkip:hover {
+  color: var(--text);
+}
+
+.nxTour .driver-popover-footer button:focus-visible,
+.nxTour .driver-popover-close-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.nxTour .driver-popover-close-btn {
+  top: 12px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius);
+  color: var(--text-tertiary);
+  font-size: 20px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.nxTour .driver-popover-close-btn:hover {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.nxTour .driver-popover-arrow {
+  border-width: 7px;
+}
+
+.nxTour .driver-popover-arrow-side-left.driver-popover-arrow { border-left-color: var(--surface); }
+.nxTour .driver-popover-arrow-side-right.driver-popover-arrow { border-right-color: var(--surface); }
+.nxTour .driver-popover-arrow-side-top.driver-popover-arrow { border-top-color: var(--surface); }
+.nxTour .driver-popover-arrow-side-bottom.driver-popover-arrow { border-bottom-color: var(--surface); }
+
 @media (max-width: 760px) {
-  .helpPanelBody {
-    grid-template-columns: 1fr;
-    padding-left: 1rem;
+  .flowPanelHead {
+    flex-direction: column;
+    align-items: stretch;
   }
-  .helpPanelPurpose {
-    display: none;
+}
+
+@media (max-width: 480px) {
+  .driver-popover.nxTour {
+    min-width: 0;
+    max-width: calc(100vw - 24px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .helpBtn[data-unseen] {
+    animation: none;
+  }
+  .nxTour .nxTourProgress > span,
+  a.flowTrackCard:hover {
+    transition: none;
+    transform: none;
   }
 }
 
@@ -14541,43 +15205,6 @@ a.hrKpi:hover {
   font-size: 0.8rem;
   color: var(--text-secondary);
   margin-top: 0.25rem;
-}
-
-.hrSetupSteps {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
-  gap: 0.5rem;
-  counter-reset: step;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.hrSetupSteps li a {
-  display: block;
-  height: 100%;
-  padding: 0.625rem 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-subtle);
-  color: var(--text);
-  text-decoration: none;
-  font-size: 0.8rem;
-}
-
-.hrSetupSteps li a:hover {
-  border-color: var(--accent);
-}
-
-.hrSetupSteps li a strong {
-  display: block;
-  font-size: 0.85rem;
-}
-
-.hrSetupSteps li a strong::before {
-  counter-increment: step;
-  content: counter(step) ". ";
-  color: var(--accent-text);
 }
 
 .hrWorkforceTable td {

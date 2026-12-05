@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { IconAlertCircle, IconEye, IconEyeOff } from "@/components/icons";
+import NexoraLogo from "@/components/ui/NexoraLogo";
 
 export default function SuperAdminLoginPage() {
   const router = useRouter();
@@ -38,7 +39,9 @@ export default function SuperAdminLoginPage() {
   return (
     <div className="saPage saPageCenter">
       <div className="saLoginCard">
-        <div className="saLoginBrand">NEXORA</div>
+        <div className="saLoginBrand">
+          <NexoraLogo />
+        </div>
         <div className="saLoginBadge">Admin Portal</div>
 
         <h1 className="saLoginTitle">Super Admin Sign In</h1>

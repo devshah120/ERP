@@ -10,7 +10,6 @@ import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
 import ConfirmDialog from "@/components/table/ConfirmDialog";
-import HelpPanel from "@/components/hr/HelpPanel";
 import { useToast } from "@/components/ui/Toast";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
@@ -158,6 +157,7 @@ export default function LabourIncentivePage() {
     <>
       <PageHeader
         title="Labour incentive"
+        help="hr-labour-incentive-matrices"
         description="Extra days' wages for contract workers who work enough days, added to the labour wages of the month you choose."
         actions={
           <>
@@ -187,8 +187,6 @@ export default function LabourIncentivePage() {
           </>
         }
       />
-
-      <HelpPanel topic="hr-labour-incentive-matrices" />
 
       {matrices && matrices.length === 0 && (
         <div className="banner bannerInfo" style={{ marginBottom: "1rem" }}>

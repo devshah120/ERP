@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import Chip from "@mui/material/Chip";
+import HelpButton from "@/components/help/HelpButton";
 
 /**
  * Modernized PageHeader built on Material UI.
@@ -15,6 +16,7 @@ export default function PageHeader({
   count,
   eyebrow,
   actions,
+  help,
 }: {
   title: ReactNode;
   description?: ReactNode;
@@ -22,10 +24,13 @@ export default function PageHeader({
   count?: number | null;
   eyebrow?: ReactNode;
   actions?: ReactNode;
+  /** Help topic (PAYROLL_HELP / helpFlows key): shows a ? next to the title that opens "How this works". */
+  help?: string;
 }) {
   return (
     <Box
       className="pageHeader"
+      data-tour="page-header"
       sx={{
         display: "flex",
         alignItems: "flex-start",
@@ -81,6 +86,7 @@ export default function PageHeader({
               }}
             />
           )}
+          {help && <HelpButton topic={help} />}
         </Box>
         {description && (
           <Typography

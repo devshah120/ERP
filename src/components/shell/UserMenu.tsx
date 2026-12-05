@@ -13,7 +13,8 @@ import Typography from "@mui/material/Typography";
 import { useAuth } from "@/app/(app)/AuthProvider";
 import { apiFetch } from "@/lib/api/client";
 import { useShortcuts } from "@/lib/shortcuts/ShortcutProvider";
-import { IconKeyboard, IconLock, IconLogout, IconSettings, IconChevronUp } from "@/components/icons";
+import { useTour } from "@/lib/tour/TourProvider";
+import { IconKeyboard, IconLock, IconLogout, IconSettings, IconChevronUp, IconSparkle, IconBook } from "@/components/icons";
 
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -29,6 +30,7 @@ export default function UserMenu({ variant }: { variant: "sidebar" | "topbar" })
   const { me, hasPermission } = useAuth();
   const router = useRouter();
   const { openHelp } = useShortcuts();
+  const { startAppTour, canOpen } = useTour();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const open = Boolean(anchorEl);
 
@@ -129,6 +131,30 @@ export default function UserMenu({ variant }: { variant: "sidebar" | "topbar" })
         </Typography>
       </MenuItem>
 
+      <MenuItem
+        onClick={() => {
+          handleClose();
+          startAppTour();
+        }}
+      >
+        <ListItemIcon sx={{ minWidth: 28 }}>
+          <IconSparkle />
+        </ListItemIcon>
+        <ListItemText primary={<Typography variant="body2" sx={{ fontWeight: 500 }}>Product tour</Typography>} />
+      </MenuItem>
+
+      {canOpen("/hr/settings") && (
+        <MenuItem component={Link} href="/hr/settings#flows" onClick={handleClose}>
+          <ListItemIcon sx={{ minWidth: 28 }}>
+            <IconBook />
+          </ListItemIcon>
+          <ListItemText
+            primary={<Typography variant="body2" sx={{ fontWeight: 500 }}>Guided flows</Typography>}
+            secondary={<Typography variant="caption" color="text.secondary">Payroll, TDS, gratuity</Typography>}
+          />
+        </MenuItem>
+      )}
+
       <MenuItem component={Link} href="/change-password" onClick={handleClose}>
         <ListItemIcon sx={{ minWidth: 28 }}>
           <IconLock />
@@ -155,6 +181,7 @@ export default function UserMenu({ variant }: { variant: "sidebar" | "topbar" })
         <button
           type="button"
           className="avatarButton"
+          data-tour="account-menu"
           onClick={handleOpen}
           aria-expanded={open}
           aria-haspopup="menu"

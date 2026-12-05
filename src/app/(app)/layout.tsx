@@ -4,6 +4,7 @@ import { ShortcutProvider } from "@/lib/shortcuts/ShortcutProvider";
 import ShortcutHelp from "@/components/shortcuts/ShortcutHelp";
 import ShortcutToast from "@/components/shortcuts/ShortcutToast";
 import { ToastProvider } from "@/components/ui/Toast";
+import { TourProvider } from "@/lib/tour/TourProvider";
 
 export default function AppGroupLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -12,7 +13,10 @@ export default function AppGroupLayout({ children }: { children: React.ReactNode
           screen inside share one key handler and one Escape stack. */}
       <ShortcutProvider>
         <ToastProvider>
-          <AppShell>{children}</AppShell>
+          {/* Tours sit inside auth (who may open which screen) and shortcuts (Esc). */}
+          <TourProvider>
+            <AppShell>{children}</AppShell>
+          </TourProvider>
           <ShortcutHelp />
           <ShortcutToast />
         </ToastProvider>

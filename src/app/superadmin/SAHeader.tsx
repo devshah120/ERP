@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import NexoraLogo from "@/components/ui/NexoraLogo";
 import { clickSave, topLayer } from "@/lib/shortcuts/saveTarget";
 
 const LINKS = [
@@ -38,7 +39,7 @@ export default function SAHeader() {
   return (
     <header className="saHeader">
       <div className="saHeaderBrand">
-        NEXORA <span className="saHeaderTag">Admin Portal</span>
+        <NexoraLogo /> <span className="saHeaderTag">Admin Portal</span>
       </div>
       <nav className="saHeaderNav">
         {LINKS.map((l) => (

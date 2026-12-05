@@ -26,6 +26,7 @@ import NotificationsMenu from "@/components/shell/NotificationsMenu";
 import ApprovalInbox from "@/components/shell/ApprovalInbox";
 import UserMenu from "@/components/shell/UserMenu";
 import { FinancialYearMenu } from "@/components/shell/HeaderWidgets";
+import { NexoraMark } from "@/components/ui/NexoraLogo";
 import {
   IconSearch,
   IconChevronRight,
@@ -217,9 +218,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </button>
 
         <Link href={homePath} className="hdrBrand" title={me.business?.name ?? "NEXORA"} aria-label="NEXORA home">
-          <span className="hdrBrandMark" aria-hidden>
-            N
-          </span>
+          <NexoraMark className="hdrBrandMark" />
           <span className="hdrBrandText">NEXORA</span>
         </Link>
 
@@ -229,6 +228,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <ButtonBase
             type="button"
             className="hdrSearch"
+            data-tour="global-search"
             onClick={openPalette}
             aria-label="Search (Ctrl + K)"
             sx={{
@@ -289,7 +289,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       {/* ----------------------------------------------------------- sidebar */}
       <aside className="sidebar" aria-label="Main navigation">
         <div className="sbHead">
-          <div className="sbFind">
+          <div className="sbFind" data-tour="menu-find">
             <IconSearch />
             <input
               value={menuQuery}
@@ -317,7 +317,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
 
-        <nav className="sbScroll">
+        <nav className="sbScroll" data-tour="sidebar">
           {visibleSections.length === 0 && <div className="sbEmpty">No menu item matches “{menuQuery}”.</div>}
           {visibleSections.map((section) => (
             <div key={section.key} className="sbSection">
@@ -501,6 +501,7 @@ function QuickCreate() {
       <button
         type="button"
         className="hdrNew"
+        data-tour="quick-create"
         onClick={handleOpen}
         aria-expanded={open}
         aria-haspopup="menu"

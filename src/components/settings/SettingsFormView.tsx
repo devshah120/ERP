@@ -15,7 +15,6 @@ import { SkeletonBlock } from "@/components/ui/States";
 import { useToast } from "@/components/ui/Toast";
 import SimpleField from "@/components/forms/SimpleField";
 import { IconArrowLeft, IconInfo, IconChevronDown } from "@/components/icons";
-import HelpPanel from "@/components/hr/HelpPanel";
 import AccessDenied from "@/components/ui/AccessDenied";
 import { PERMISSION_MODULES } from "@/lib/auth/permissionCatalog";
 import type { FieldConfig } from "@/lib/resources/ui/types";
@@ -127,10 +126,10 @@ export default function SettingsFormView({ sectionKey }: { sectionKey: string })
         }
         title={section.title}
         description={section.description}
+        help={section.help}
       />
 
       <div style={{ maxWidth: "62rem" }}>
-        <HelpPanel topic={section.help} />
         <div className="banner bannerInfo" style={{ marginBottom: "1rem" }}>
           <IconInfo />
           <span>

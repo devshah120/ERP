@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import NexoraLogo from "@/components/ui/NexoraLogo";
 
 /**
  * Frame for every signed-out page: a dark marbled background with a white
@@ -30,7 +31,9 @@ export default function AuthLayout({
       <div className={`auCard ${wide ? "auCardWide" : ""}`}>
         <aside className="auVisual" aria-hidden>
           <Marble seed={21} tone="brand" className="auVisualTexture" />
-          <div className="auLogo">NEXORA</div>
+          <div className="auLogo">
+            <NexoraLogo onDark />
+          </div>
           <div className="auPitch">
             <h2>
               {headline.map((line) => (
@@ -45,7 +48,9 @@ export default function AuthLayout({
         <main className="auBody">
           {topRight && <div className="auTop">{topRight}</div>}
           <div className="auFormWrap">
-            <div className="auMobileLogo">NEXORA</div>
+            <div className="auMobileLogo">
+              <NexoraLogo />
+            </div>
             {children}
           </div>
         </main>

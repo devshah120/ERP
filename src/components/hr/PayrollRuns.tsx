@@ -46,12 +46,13 @@ interface Readiness {
 
 export type PayrollView = "all" | "approve" | "disburse" | "rollback";
 
-const VIEWS: Record<PayrollView, { title: string; status: string; create: boolean; action: string; description: string }> = {
+const VIEWS: Record<PayrollView, { title: string; status: string; create: boolean; action: string; description: string; help?: string }> = {
   all: {
     title: "Generate payroll",
     status: "",
     create: true,
     action: "Open",
+    help: "payroll",
     description: "One run per month. Draft → review payslips → approve (locks attendance, recovers loans, pays claims) → disburse.",
   },
   approve: {
@@ -59,6 +60,7 @@ const VIEWS: Record<PayrollView, { title: string; status: string; create: boolea
     status: "DRAFT",
     create: false,
     action: "Review",
+    help: "payroll-approve",
     description: "Draft payrolls waiting for a decision. Open one to check the payslips, then approve it, or delete the draft (reject) and run it again.",
   },
   disburse: {
@@ -66,6 +68,7 @@ const VIEWS: Record<PayrollView, { title: string; status: string; create: boolea
     status: "APPROVED",
     create: false,
     action: "Pay",
+    help: "payroll-disburse",
     description: "Approved payrolls waiting to be paid. Download the bank sheet, pay the salaries, then mark the payroll paid with the bank reference.",
   },
   rollback: {
@@ -182,6 +185,7 @@ export default function PayrollRuns({ view }: { view: PayrollView }) {
         title={v.title}
         count={result?.total ?? null}
         description={v.description}
+        help={v.help}
         actions={
           <>
             <Link href="/hr/reports" className="button buttonSecondary">

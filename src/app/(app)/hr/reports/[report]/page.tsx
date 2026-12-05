@@ -6,7 +6,6 @@ import { apiFetch, ApiError } from "@/lib/api/client";
 import { hrReport, type HrReportPayload } from "@/lib/hr/reportCatalog";
 import { applyReportView, reportFilterFields, reportViewParams } from "@/lib/hr/reportView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
-import HelpPanel from "@/components/hr/HelpPanel";
 import ConfirmDialog from "@/components/table/ConfirmDialog";
 import { FilterRow, TableTools, useTableView, type ViewColumn } from "@/components/table/TableView";
 import FilterDropdown from "@/components/ui/FilterDropdown";
@@ -135,6 +134,7 @@ function HrReportView({ reportKey: key }: { reportKey: string }) {
       <PageHeader
         title={def.label}
         description={def.description}
+        help={key}
         actions={
           <>
             <button type="button" className="button buttonSecondary" onClick={() => window.print()} title="Print (Ctrl + P)">
@@ -160,8 +160,6 @@ function HrReportView({ reportKey: key }: { reportKey: string }) {
           </>
         }
       />
-
-      <HelpPanel key={key} topic={key} />
 
       <div className="toolbar">
         {needs === "none" && <span className="hrMuted">As of today</span>}

@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useAuth } from "@/app/(app)/AuthProvider";
 import { getRequiredPermission } from "@/app/(app)/navigation";
 import { apiFetch, ApiError } from "@/lib/api/client";
-import { PAYROLL_SETUP_STEPS, WORKFORCE_GUIDE } from "@/lib/hr/payrollHelp";
+import { WORKFORCE_GUIDE } from "@/lib/hr/payrollHelp";
+import GuidedFlows from "@/components/help/GuidedFlows";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
 import { EmptyState } from "@/components/ui/States";
@@ -71,7 +72,7 @@ const CATEGORIES: Category[] = [
   },
 ];
 
-/** HR Settings: every HR setup screen in one place, the payroll setup order, and which module suits which worker. */
+/** HR Settings: every HR setup screen in one place, the guided flows (payroll setup, monthly payroll, TDS, gratuity), and which module suits which worker. */
 export default function HrSettingsPage() {
   const { hasPermission } = useAuth();
   const toast = useToast();
@@ -115,7 +116,7 @@ export default function HrSettingsPage() {
     <>
       <PageHeader
         title="HR Settings"
-        description="Set up payroll, attendance, leave and contract labour. Each screen has a “How this works” panel."
+        description="Set up payroll, attendance, leave and contract labour. Press the ? next to any screen’s title to see how it works."
         actions={
           <>
             <SearchBox value={query} onChange={setQuery} placeholder="Search settings…" width="16rem" />
@@ -128,26 +129,7 @@ export default function HrSettingsPage() {
         }
       />
 
-      {hasPermission("hr-payroll-settings.view") && (
-        <section className="formSection" style={{ marginBottom: "1rem" }}>
-          <div className="formSectionHead">
-            <div className="formSectionTitle">Payroll setup, in order</div>
-            <div className="formSectionDesc">Do these once. After that, adding an employee is: pick a salary structure, type the salary amount, save.</div>
-          </div>
-          <div className="formSectionBody">
-            <ol className="hrSetupSteps">
-              {PAYROLL_SETUP_STEPS.map((s) => (
-                <li key={s.key}>
-                  <Link href={s.href}>
-                    <strong>{s.label}</strong>
-                    <span className="cellMuted">{s.detail}</span>
-                  </Link>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
-      )}
+      <GuidedFlows />
 
       <div className="hrSettingsLayout">
         <nav className="hrSettingsNav" aria-label="Settings categories">
@@ -225,7 +207,7 @@ export default function HrSettingsPage() {
               </tbody>
             </table>
           </div>
-          <p className="helpPanelTip" style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
+          <p className="hrGuideNote">
             <IconBook /> Example: a ₹30,000-a-month accountant goes in Employees with the “Standard Staff” structure. A loader paid ₹600 a day through a labour agency goes in Contract Labour → Workers under that agency.
           </p>
         </div>

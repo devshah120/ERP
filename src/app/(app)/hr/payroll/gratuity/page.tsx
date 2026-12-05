@@ -69,6 +69,7 @@ export default function GratuityPage() {
     <>
       <PageHeader
         title="Gratuity calculation"
+        help="gratuity"
         description={
           data
             ? `${data.rules.formula}; a final part-year over six months counts as a year. Payable after ${data.rules.minYears} years of service (not needed on death), up to ₹${Number(data.rules.ceiling).toLocaleString("en-IN")}. Check these rules with your payroll advisor.`

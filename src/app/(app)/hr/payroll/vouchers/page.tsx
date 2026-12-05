@@ -105,6 +105,7 @@ export default function PayrollVouchersPage() {
     <>
       <PageHeader
         title="Voucher posting"
+        help="payroll-vouchers"
         description="Approving payroll posts the month's salary journal to the general ledger (salary cost, PF/ESI/PT/TDS payable, loan recovery, net pay due); marking it paid posts the bank or cash payment; rolling it back posts a reversal."
       />
 

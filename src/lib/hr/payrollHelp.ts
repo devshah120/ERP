@@ -1,7 +1,9 @@
 /**
- * "How this works" help for the HR settings screens, shown by <HelpPanel>.
- * Plain data (no server imports) so client screens can use it. Keyed by the
- * settings section or master resource key.
+ * "How this works" help, opened from the ? next to a screen's title
+ * (<PageHeader help="key">, see components/help/HelpButton). Plain data (no
+ * server imports) so client screens can use it. Keyed by the settings section,
+ * master resource key or report key; the order of screens in a job lives in
+ * helpFlows.ts.
  */
 
 export interface HelpTopic {
@@ -14,17 +16,6 @@ export interface HelpTopic {
   example?: { title: string; rows: [string, string][]; note?: string };
   tips?: string[];
 }
-
-export const PAYROLL_SETUP_STEPS: { key: string; label: string; href: string; detail: string }[] = [
-  { key: "hr-payroll-settings", label: "Payroll Settings", href: "/hr/settings/payroll", detail: "Is the salary you type monthly or annual, and what is mandatory on an employee." },
-  { key: "hr-pf-settings", label: "PF Settings", href: "/hr/settings/pf", detail: "PF rates and the wage ceiling." },
-  { key: "hr-esic-settings", label: "ESIC Settings", href: "/hr/settings/esic", detail: "ESI rates and the ₹21,000 gross limit." },
-  { key: "hr-pt-slabs", label: "PT Slabs", href: "/hr-pt-slabs", detail: "Professional tax by monthly gross, for your state." },
-  { key: "hr-salary-structures", label: "Salary Structures", href: "/hr-salary-structures", detail: "How a gross splits into basic, HRA, conveyance and the rest." },
-  { key: "hr-employees", label: "Employees", href: "/hr-employees", detail: "Pick the structure and type only the salary amount." },
-  { key: "hr-pay-components", label: "Pay Components", href: "/hr-pay-components", detail: "Monthly extras: bonus, overtime, incentive, canteen recovery." },
-  { key: "payroll", label: "Run Payroll", href: "/hr/payroll", detail: "Attendance → payslips → approve → pay." },
-];
 
 export const PAYROLL_HELP: Record<string, HelpTopic> = {
   "hr-payroll-settings": {
@@ -130,6 +121,97 @@ export const PAYROLL_HELP: Record<string, HelpTopic> = {
       "Enter the month's amounts under Payroll → Variable Pay (or import them from Excel), then generate payroll.",
       "Untick “Counts towards ESI wages” for items ESI does not cover, such as an annual bonus.",
     ],
+  },
+  payroll: {
+    title: "Generate Payroll",
+    purpose: "One payroll run per month: a payslip per employee from their salary, attendance and the month's variable pay.",
+    steps: [
+      "Check the month's attendance first: unmarked working days are paid as present, so mark absences and approve leave before you run.",
+      "Run payroll for the month. Each employee gets a draft payslip: earned heads after loss-of-pay days, variable pay, then PF, ESI, PT, TDS and loan instalments.",
+      "Open the run and look over the payslips. Changed attendance or variable pay? Generate it again: drafts are replaced.",
+      "Approve it (Approve / Reject Payroll), then pay it (Disburse Payroll).",
+    ],
+    example: {
+      title: "₹30,000 gross, 1 loss-of-pay day in a 30-day month",
+      rows: [
+        ["Earned gross (29 / 30)", "₹29,000"],
+        ["PF (12% of earned basic ₹14,500)", "− ₹1,740"],
+        ["PT", "− ₹200"],
+        ["TDS (as set on the employee)", "− ₹1,000"],
+        ["Net pay", "₹26,060"],
+      ],
+    },
+    tips: ["Payroll employees are everyone on the rolls that month, less blocked salaries (Block / Unblock Payroll) and people with an approved full & final settlement."],
+  },
+  "payroll-approve": {
+    title: "Approve / Reject Payroll",
+    purpose: "Check a drafted run and approve it. Approval makes the month final.",
+    steps: [
+      "Approving re-checks attendance and variable pay; if either changed since the draft, generate the run again first.",
+      "Days nobody marked are refused unless you choose to pay them as present (the count is kept on the run).",
+      "Approval locks the month's attendance and leave, records loan instalments, marks payroll claims reimbursed and posts the salary journal.",
+    ],
+    tips: ["Found a mistake after approving? Rollback Payroll reverses all of it, as long as the run is not paid."],
+  },
+  "payroll-disburse": {
+    title: "Disburse Payroll",
+    purpose: "Pay an approved run and record it as paid.",
+    steps: [
+      "Download the bank transfer sheet (HR Reports → Bank transfer sheet) and upload it on your bank's portal.",
+      "Mark the run paid with the payment date and mode. With accounting on, this posts the salary payment voucher.",
+    ],
+    tips: ["A paid run is final: it can no longer be rolled back."],
+  },
+  "payroll-vouchers": {
+    title: "Voucher Posting",
+    purpose: "The accounting entries payroll makes, when the workspace also has ERP accounts.",
+    steps: [
+      "Approving a run posts the salary journal: Dr Salaries & Wages and Employer PF & ESI; Cr PF, ESI, PT and TDS Payable, loan recovery and Salaries Payable (net pay).",
+      "Marking it paid posts the payment: Dr Salaries Payable, Cr Bank or Cash.",
+      "Rolling an approved run back posts the reversal.",
+    ],
+    example: {
+      title: "One employee, ₹30,000 gross, basic ₹15,000",
+      rows: [
+        ["Dr Salaries & Wages", "₹30,000"],
+        ["Dr Employer PF & ESI", "₹1,800"],
+        ["Cr PF Payable (both shares)", "₹3,600"],
+        ["Cr PT Payable", "₹200"],
+        ["Cr TDS Payable", "₹1,000"],
+        ["Cr Salaries Payable", "₹27,000"],
+      ],
+      note: "Debits and credits are both ₹31,800.",
+    },
+    tips: ["Statutory payables are cleared when you deposit them: record the challan as a journal (Dr TDS Payable, Cr Bank)."],
+  },
+  gratuity: {
+    title: "Gratuity Calculation",
+    purpose: "Gratuity built up by everyone on the rolls, as of any date: accrued for your books, payable if they left that day.",
+    steps: [
+      "Gratuity = last basic × 15 / 26 × completed years of service. A final part-year over six months counts as a full year.",
+      "Payable only after 5 years of continuous service (not needed on death or disablement). Accrued counts everyone, for the provision.",
+      "The amount is capped at ₹20,00,000.",
+      "Pick 31 March as the date to get the year-end liability for your gratuity provision.",
+    ],
+    example: {
+      title: "Basic ₹20,000, 7 years 8 months of service",
+      rows: [
+        ["Years counted", "8 (8 months > 6)"],
+        ["₹20,000 × 15 / 26", "₹11,538.46 a year"],
+        ["Gratuity (× 8)", "₹92,307.69"],
+      ],
+    },
+    tips: ["The full & final settlement pays it on exit. Check the rules with your payroll advisor before relying on them."],
+  },
+  fnf: {
+    title: "Full & Final Settlement",
+    purpose: "Everything owed to, or by, an employee who is leaving, settled in one statement.",
+    steps: [
+      "Start a settlement with the last working day. It adds salary for unpaid months, leave encashment, gratuity, pending arrears and notice pay, less notice recovery and outstanding loans.",
+      "Add or change lines if needed (a bonus, an asset not returned), then approve. Approval recalculates and refuses figures that changed since.",
+      "Approving records the exit and recovers the loans. Mark it paid when the money goes out.",
+    ],
+    tips: ["Gratuity is due within 30 days of the exit. Leave encashment and notice pay use the monthly amount ÷ 30 per day."],
   },
   "hr-labour-payroll": {
     title: "Labour Payroll",

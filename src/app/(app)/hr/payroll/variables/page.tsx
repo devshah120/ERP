@@ -134,6 +134,7 @@ export default function VariablePayPage() {
     <>
       <PageHeader
         title="Variable pay"
+        help="payroll-variables"
         description={`One-off earnings and deductions for ${label}: bonus, incentive, overtime, arrears, canteen and so on. They are added to that month's payroll as entered, without loss-of-pay proration.`}
         actions={
           <>

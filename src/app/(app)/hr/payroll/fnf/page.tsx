@@ -93,6 +93,7 @@ export default function FnfListPage() {
     <>
       <PageHeader
         title="Full & final settlement"
+        help="fnf"
         count={data?.items.length ?? null}
         description="Settle a leaving employee: salary up to the last working day, leave encashment, gratuity and arrears, less notice recovery and loans. Approving records the exit and recovers the loans."
         actions={

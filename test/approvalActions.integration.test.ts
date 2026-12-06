@@ -100,7 +100,7 @@ describe("Held actions and enterprise approvers (real replica set)", () => {
     ctx.fin = ctxFor(user.fin, ["hr-self.view"], financeRole);
 
     const e = async (key: string, extra: Record<string, unknown> = {}) => {
-      emp[key] = (await Employee.create({ businessId, name: key.toUpperCase(), employeeCode: `E-${key}`, dateOfJoining: new Date("2025-01-01"), userId: user[key] ?? null, ...extra }))._id;
+      emp[key] = (await Employee.create({ businessId, name: key.toUpperCase(), employeeCode: `E-${key}`, dateOfJoining: new Date("2025-01-01"), userId: user[key] ?? null, advanceApplicable: true, ...extra }))._id;
     };
     await e("head");
     const dept = await HrDepartment.create({ businessId, code: "FLOORX", name: "Shop Floor", headEmployeeId: emp.head });

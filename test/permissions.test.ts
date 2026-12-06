@@ -130,7 +130,17 @@ describe("permission catalog", () => {
     expect(viewer).toEqual(expect.arrayContaining(["hr-contract-attendance-monthly.view", "hr-contract-attendance-register.view"]));
     expect(viewer).not.toContain("hr-contract-attendance-monthly.edit");
     expect(upgradePermissionList(["hr-contract-attendance.view", "hr-contract-attendance.edit"], 3)).toContain("hr-contract-attendance-monthly.edit");
-    expect(upgradePermissionList(["hr-attendance.view"], 3)).toEqual(["hr-attendance.view"]);
+    // Employee attendance alone opens no contract-labour screen.
+    expect(upgradePermissionList(["hr-attendance.view"], 3).filter((k) => k.startsWith("hr-contract-"))).toEqual([]);
+  });
+
+  it("opens OT settings to roles that manage attendance (v7)", () => {
+    const viewer = upgradePermissionList(["hr-attendance.view"], 6);
+    expect(viewer).toContain("hr-ot-settings.view");
+    expect(viewer).not.toContain("hr-ot-settings.edit");
+    expect(upgradePermissionList(["hr-attendance.view", "hr-attendance.edit"], 6)).toEqual(
+      expect.arrayContaining(["hr-ot-settings.create", "hr-ot-settings.edit", "hr-ot-settings.delete"])
+    );
   });
 
   it("opens Labour Payroll to roles that saw labour wages, and paying them only to roles that could pay salaries", () => {

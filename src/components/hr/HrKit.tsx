@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import Select from "@/components/ui/Select";
@@ -121,6 +121,25 @@ export function MonthPicker({ year, month, onChange }: { year: number; month: nu
 export interface Option {
   id: string;
   label: string;
+  /** Set on employee options: which of the Loan / Advance screens list the employee. */
+  loanApplicable?: boolean;
+  advanceApplicable?: boolean;
+}
+
+export const ADVANCE_TYPE_OPTIONS = [
+  { value: "ADVANCE", label: "Salary advance" },
+  { value: "LOAN", label: "Loan" },
+] as const;
+
+/** The types an employee may be given: the ones ticked on their record. */
+export function advanceTypesFor(o: { loanApplicable?: boolean; advanceApplicable?: boolean } | undefined | null) {
+  return ADVANCE_TYPE_OPTIONS.filter((t) => (t.value === "LOAN" ? o?.loanApplicable : o?.advanceApplicable));
+}
+
+/** Employees who can be given a loan or an advance (either box ticked), for the Loan / Advance screens. */
+export function useAdvanceEmployeeOptions(): Option[] | null {
+  const all = useEmployeeOptions();
+  return useMemo(() => (all ? all.filter((o) => o.loanApplicable || o.advanceApplicable) : null), [all]);
 }
 
 /** Active employees as select options, "EMP-000001 · Asha Rao". */
@@ -128,10 +147,10 @@ export function useEmployeeOptions(): Option[] | null {
   const [opts, setOpts] = useState<Option[] | null>(null);
   useEffect(() => {
     let cancelled = false;
-    apiFetch<{ items: { id: string; employeeCode: string; name: string; employmentStatus?: string }[] }>("/api/masters/hr-employees?pageSize=200&status=ACTIVE&sortBy=employeeCode&sortDir=asc")
+    apiFetch<{ items: { id: string; employeeCode: string; name: string; employmentStatus?: string; loanApplicable?: boolean; advanceApplicable?: boolean }[] }>("/api/masters/hr-employees?pageSize=200&status=ACTIVE&sortBy=employeeCode&sortDir=asc")
       .then((r) => {
         const current = r.items.filter((e) => !["RESIGNED", "TERMINATED", "RETIRED"].includes(e.employmentStatus ?? ""));
-        if (!cancelled) setOpts(current.map((e) => ({ id: e.id, label: `${e.employeeCode} · ${e.name}` })));
+        if (!cancelled) setOpts(current.map((e) => ({ id: e.id, label: `${e.employeeCode} · ${e.name}`, loanApplicable: Boolean(e.loanApplicable), advanceApplicable: Boolean(e.advanceApplicable) })));
       })
       .catch(() => {
         if (!cancelled) setOpts([]);

@@ -16,7 +16,7 @@ import SearchSelect from "@/components/resource/SearchSelect";
 import { useToast } from "@/components/ui/Toast";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
-import { fmtDate, todayKey, MONTH_NAMES, useEmployeeOptions, apiErrorText } from "@/components/hr/HrKit";
+import { fmtDate, todayKey, MONTH_NAMES, useAdvanceEmployeeOptions, advanceTypesFor, apiErrorText } from "@/components/hr/HrKit";
 import { formatMoney } from "@/lib/format/number";
 import { IconCheck, IconClose, IconPlus, IconRefresh } from "@/components/icons";
 import Select from "@/components/ui/Select";
@@ -70,7 +70,9 @@ export default function AdvanceRequestsPage() {
   const [raise, setRaise] = useState({ employeeId: "", loanType: "ADVANCE", amount: "", emiAmount: "", reason: "" });
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
-  const employees = useEmployeeOptions();
+  // Only employees ticked "Loan applicable" / "Advance applicable" on their record are offered.
+  const employees = useAdvanceEmployeeOptions();
+  const raiseTypes = advanceTypesFor(employees?.find((o) => o.id === raise.employeeId));
   const canDecide = hasPermission("hr-loan-requests.approve");
 
   useEffect(() => {
@@ -405,15 +407,21 @@ export default function AdvanceRequestsPage() {
                 id="rq-emp"
                 value={raise.employeeId}
                 options={(employees ?? []).map((o) => ({ value: o.id, label: o.label }))}
-                onChange={(v) => setRaise({ ...raise, employeeId: v })}
+                onChange={(v) => {
+                  const allowed = advanceTypesFor(employees?.find((o) => o.id === v));
+                  setRaise({ ...raise, employeeId: v, loanType: allowed.length > 0 && !allowed.some((t) => t.value === raise.loanType) ? allowed[0].value : raise.loanType });
+                }}
                 placeholder="Search employee"
               />
             </div>
             <div className="field">
               <label htmlFor="rq-type">Type</label>
               <Select id="rq-type" className="select" value={raise.loanType} onChange={(e) => setRaise({ ...raise, loanType: e.target.value })}>
-                <option value="ADVANCE">Salary advance</option>
-                <option value="LOAN">Loan</option>
+                {(raiseTypes.length > 0 ? raiseTypes : [{ value: "ADVANCE", label: "Salary advance" }, { value: "LOAN", label: "Loan" }]).map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
               </Select>
             </div>
             <div className="field">

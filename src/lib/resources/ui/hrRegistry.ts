@@ -172,6 +172,7 @@ const shifts = master("hr-shifts", "Shifts", "Shift", {
 });
 
 const HOLIDAY_CALENDAR_REF = { resource: "hr-holiday-calendars", labelField: "name" };
+const OT_SETTING_REF = { resource: "hr-ot-settings", labelField: "name" };
 
 const holidays = master("hr-holidays", "Holidays", "Holiday", {
   columns: [
@@ -327,6 +328,28 @@ const attendanceReasons = master("hr-attendance-reasons", "Attendance Reg. Reaso
   ],
 });
 
+const otSettings = master("hr-ot-settings", "OT Settings", "OT setting", {
+  columns: [
+    { key: "name", label: "OT setting", filterParam: "name", sortField: "name" },
+    { key: "rateMultiplier", label: "Pay rate (× hourly)" },
+    { key: "minMinutes", label: "Starts after (min)", type: "number" },
+    statusColumn,
+  ],
+  sections: [
+    {
+      label: "OT setting",
+      description: "Pick one of these on an employee marked OT applicable.",
+      fields: [
+        { name: "name", label: "Name", type: "text", required: true, placeholder: "Standard OT" },
+        { name: "rateMultiplier", label: "Pay rate (× hourly rate)", type: "text", required: true, defaultValue: "2", hint: "1.5 = time and a half, 2 = double" },
+        { name: "minMinutes", label: "OT starts after (minutes)", type: "number", defaultValue: 0, hint: "Minutes worked past the shift before OT counts" },
+        statusField,
+        { name: "description", label: "Description", type: "textarea", fullWidth: true },
+      ],
+    },
+  ],
+});
+
 const announcements = master("hr-announcements", "Announcements", "Announcement", {
   titleField: "title",
   columns: [
@@ -411,16 +434,48 @@ const employees = master("hr-employees", "Employee Records", "Employee", {
         { name: "departmentId", label: "Department", type: "reference", reference: DEPARTMENT_REF, required: true },
         { name: "designationId", label: "Designation", type: "reference", reference: DESIGNATION_REF, required: true },
         { name: "gradeId", label: "Grade", type: "reference", reference: GRADE_REF, hint: "Sets leave days through its leave group", required: true },
-        { name: "reportingManagerId", label: "Reports to", type: "reference", reference: EMPLOYEE_REF },
-        { name: "shiftId", label: "Shift", type: "reference", reference: { resource: "hr-shifts", labelField: "name" }, hint: "Blank uses the default shift" },
-        { name: "holidayCalendarId", label: "Holiday calendar", type: "reference", reference: HOLIDAY_CALENDAR_REF, hint: "Blank uses the default calendar", sendBlank: true },
-        { name: "workLocation", label: "Work location", type: "text" },
-        { name: "employmentType", label: "Employment type", type: "select", defaultValue: "FULL_TIME", options: opts(EMPLOYMENT_TYPE_LABELS) },
-        { name: "employmentStatus", label: "Employment status", type: "select", defaultValue: "PROBATION", options: opts(EMPLOYMENT_STATUS_LABELS) },
-        { name: "probationEndDate", label: "Probation ends", type: "date" },
-        { name: "confirmationDate", label: "Confirmed on", type: "date" },
+        { name: "reportingManagerId", label: "Reports to", type: "reference", reference: EMPLOYEE_REF, required: true },
+        { name: "shiftId", label: "Shift", type: "reference", reference: { resource: "hr-shifts", labelField: "name" }, required: true },
+        { name: "holidayCalendarId", label: "Holiday calendar", type: "reference", reference: HOLIDAY_CALENDAR_REF, sendBlank: true, required: true },
+        { name: "workLocation", label: "Work location", type: "text", required: true },
+        { name: "employmentType", label: "Employment type", type: "select", defaultValue: "FULL_TIME", options: opts(EMPLOYMENT_TYPE_LABELS), required: true },
+        { name: "employmentStatus", label: "Employment status", type: "select", defaultValue: "PROBATION", options: opts(EMPLOYMENT_STATUS_LABELS), required: true },
+        { name: "probationEndDate", label: "Probation ends", type: "date", required: true },
+        { name: "confirmationDate", label: "Confirmed on", type: "date", required: true },
         { name: "dateOfExit", label: "Last working day", type: "date", showWhen: { field: "employmentStatus", values: ["ON_NOTICE", "RESIGNED", "TERMINATED", "RETIRED"] } },
         { name: "exitReason", label: "Exit reason", type: "textarea", fullWidth: true, showWhen: { field: "employmentStatus", values: ["ON_NOTICE", "RESIGNED", "TERMINATED", "RETIRED"] } },
+      ],
+    },
+    {
+      label: "Punch card & overtime",
+      description: "The number on the employee's punch card, whether overtime is paid and by which rule, and whether they work from home.",
+      fields: [
+        { name: "punchCardNo", label: "Punch card no", type: "text", hint: "Must be unique" },
+        { name: "otApplicable", label: "OT applicable", type: "checkbox" },
+        {
+          name: "otSettingId",
+          label: "Assign OT settings",
+          type: "reference",
+          reference: OT_SETTING_REF,
+          hint: "HR Settings → OT Settings",
+          required: true,
+          showWhen: { field: "otApplicable", values: ["true"] },
+        },
+        { name: "permanentWfh", label: "Permanent WFH", type: "checkbox" },
+      ],
+    },
+    {
+      label: "Other details",
+      description: "How salary is paid, and who can be given a bonus, a loan or an advance. An employee is listed on the Loan / Advance screens only while the matching box is ticked.",
+      fields: [
+        { name: "salaryPaymentMode", label: "Payment mode", type: "select", defaultValue: "BANK", options: opts(PAY_MODE_LABELS), required: true },
+        { name: "bankName", label: "Bank", type: "text", showWhen: { field: "salaryPaymentMode", values: ["BANK"] } },
+        { name: "bankAccountNumber", label: "Account number", type: "text", showWhen: { field: "salaryPaymentMode", values: ["BANK"] } },
+        { name: "ifscCode", label: "IFSC", type: "text", placeholder: "HDFC0001234", showWhen: { field: "salaryPaymentMode", values: ["BANK"] } },
+        { name: "crnNumber", label: "CRN number", type: "text", hint: "Bank's corporate reference number" },
+        { name: "bonusApplicable", label: "Bonus applicable", type: "checkbox" },
+        { name: "loanApplicable", label: "Loan applicable", type: "checkbox", hint: "Lists the employee under Loans" },
+        { name: "advanceApplicable", label: "Advance applicable", type: "checkbox", hint: "Lists the employee under Advances" },
       ],
     },
     {
@@ -457,17 +512,13 @@ const employees = master("hr-employees", "Employee Records", "Employee", {
       ],
     },
     {
-      label: "Statutory & bank",
+      label: "Statutory",
       fields: [
         { name: "panNumber", label: "PAN", type: "text", placeholder: "ABCDE1234F" },
         { name: "aadhaarNumber", label: "Aadhaar", type: "text", placeholder: "12 digits" },
         { name: "uanNumber", label: "UAN", type: "text", placeholder: "12 digits" },
         { name: "pfNumber", label: "PF account no.", type: "text" },
         { name: "esiNumber", label: "ESI IP number", type: "text" },
-        { name: "salaryPaymentMode", label: "Salary paid by", type: "select", defaultValue: "BANK", options: opts(PAY_MODE_LABELS) },
-        { name: "bankName", label: "Bank", type: "text", showWhen: { field: "salaryPaymentMode", values: ["BANK"] } },
-        { name: "bankAccountNumber", label: "Account number", type: "text", showWhen: { field: "salaryPaymentMode", values: ["BANK"] } },
-        { name: "ifscCode", label: "IFSC", type: "text", placeholder: "HDFC0001234", showWhen: { field: "salaryPaymentMode", values: ["BANK"] } },
         statusField,
         { name: "notes", label: "Notes", type: "textarea", fullWidth: true },
       ],
@@ -1073,6 +1124,7 @@ export const HR_RESOURCE_UI: Record<string, ResourceUi> = {
   "hr-leave-groups": leaveGroups,
   "hr-grade-leave-groups": gradeLeaveGroups,
   "hr-attendance-reasons": attendanceReasons,
+  "hr-ot-settings": otSettings,
   "hr-announcements": announcements,
   "hr-employees": employees,
   "hr-contractors": contractors,

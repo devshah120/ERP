@@ -392,7 +392,8 @@ textarea.input {
   color: var(--text-tertiary);
 }
 
-.input[aria-invalid="true"] {
+.input[aria-invalid="true"],
+.select[aria-invalid="true"] {
   border-color: var(--danger-solid);
 }
 

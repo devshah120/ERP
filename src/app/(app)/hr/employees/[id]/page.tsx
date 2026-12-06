@@ -47,6 +47,14 @@ interface Profile {
   manager: { id: string; name: string } | null;
   shift: { name: string; startTime: string; endTime: string } | null;
   workLocation?: string;
+  punchCardNo?: string;
+  otApplicable?: boolean;
+  otSetting?: { name: string } | null;
+  permanentWfh?: boolean;
+  crnNumber?: string;
+  bonusApplicable?: boolean;
+  loanApplicable?: boolean;
+  advanceApplicable?: boolean;
   employmentType: string;
   employmentStatus: string;
   dateOfJoining: string;
@@ -286,6 +294,9 @@ export default function EmployeeProfilePage() {
                 ["Shift", p.shift ? `${p.shift.name} (${p.shift.startTime}–${p.shift.endTime})` : "Default shift"],
                 ["Work location", p.workLocation],
                 ["Probation ends", fmtDate(p.probationEndDate)],
+                ["Punch card no", p.punchCardNo],
+                ["OT applicable", p.otApplicable ? (p.otSetting ? `Yes · ${p.otSetting.name}` : "Yes") : "No"],
+                ["Permanent WFH", p.permanentWfh ? "Yes" : "No"],
               ]}
             />
           </Card>
@@ -346,6 +357,10 @@ export default function EmployeeProfilePage() {
                 ["Bank", p.bankName],
                 ["Account", p.bankAccountNumber],
                 ["IFSC", p.ifscCode],
+                ["CRN number", p.crnNumber],
+                ["Bonus applicable", p.bonusApplicable ? "Yes" : "No"],
+                ["Loan applicable", p.loanApplicable ? "Yes" : "No"],
+                ["Advance applicable", p.advanceApplicable ? "Yes" : "No"],
               ]}
             />
           </Card>

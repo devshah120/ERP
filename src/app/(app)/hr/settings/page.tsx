@@ -47,6 +47,7 @@ const CATEGORIES: Category[] = [
       { href: "/hr-grade-leave-groups", title: "Assign Leave Group to Grade", description: "Leave entitlement by grade." },
       { href: "/hr/attendance/regularization", title: "Attendance Regularization", description: "Which days employees may ask to correct." },
       { href: "/hr-attendance-reasons", title: "Attendance Reg. Reasons", description: "Reasons offered on correction requests." },
+      { href: "/hr-ot-settings", title: "OT Settings", description: "Overtime pay rules to assign to employees." },
     ],
   },
   {

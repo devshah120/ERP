@@ -2,7 +2,7 @@ import { Types } from "mongoose";
 import Decimal from "decimal.js";
 import { z } from "zod";
 import { AppError } from "@/lib/errors/AppError";
-import { Employee, HrAsset, HrDepartment, Shift, LeaveApplication, EmployeeLoan, Announcement, WORKING_STATUSES } from "@/models/hr";
+import { Employee, HrAsset, HrDepartment, OvertimeSetting, Shift, LeaveApplication, EmployeeLoan, Announcement, WORKING_STATUSES } from "@/models/hr";
 import { Branch } from "@/models/Branch";
 import { photoUrl } from "./photos";
 import { upcomingHolidaysFor } from "./holidayCalendars";
@@ -130,7 +130,7 @@ export async function employeeProfile(ctx: AuthContext, id: string) {
   await applyDueChanges(ctx.businessId);
   const emp = await findEmployee(ctx.businessId, id);
   const year = new Date().getUTCFullYear();
-  const [labels, manager, shift, balances, leaves, loans, assets, payslips, reports, portalUser] = await Promise.all([
+  const [labels, manager, shift, balances, leaves, loans, assets, payslips, reports, portalUser, otSetting] = await Promise.all([
     employeeLabels(ctx.businessId, [emp._id]),
     emp.reportingManagerId ? employeeLabels(ctx.businessId, [emp.reportingManagerId]) : Promise.resolve(new Map()),
     emp.shiftId ? Shift.findOne({ _id: emp.shiftId, businessId: ctx.businessId }, { name: 1, startTime: 1, endTime: 1 }).lean<AnyDoc>() : Promise.resolve(null),
@@ -141,6 +141,7 @@ export async function employeeProfile(ctx: AuthContext, id: string) {
     employeePayslips(ctx, emp._id),
     Employee.find({ businessId: ctx.businessId, reportingManagerId: emp._id, deletedAt: null, employmentStatus: { $in: WORKING_STATUSES } }, { name: 1, employeeCode: 1 }).lean<AnyDoc[]>(),
     emp.userId ? User.findOne({ _id: emp.userId, businessId: ctx.businessId }, { email: 1, status: 1, lastLoginAt: 1 }).lean<AnyDoc>() : Promise.resolve(null),
+    emp.otSettingId ? OvertimeSetting.findOne({ _id: emp.otSettingId, businessId: ctx.businessId }, { name: 1 }).lean<AnyDoc>() : Promise.resolve(null),
   ]);
   const label = labels.get(String(emp._id));
   const plain = serializeDoc(emp) as Record<string, unknown>;
@@ -150,6 +151,7 @@ export async function employeeProfile(ctx: AuthContext, id: string) {
     designation: label?.designation ?? "",
     manager: emp.reportingManagerId ? { id: String(emp.reportingManagerId), name: manager.get(String(emp.reportingManagerId))?.name ?? "" } : null,
     shift: shift ? { name: shift.name, startTime: shift.startTime, endTime: shift.endTime } : null,
+    otSetting: otSetting ? { name: otSetting.name } : null,
     monthlyGross: monthlyGross(emp).toFixed(2),
     annualCtc: monthlyGross(emp).times(12).toFixed(2),
     leaveBalances: balances.get(String(emp._id)) ?? [],
@@ -270,6 +272,9 @@ export async function myProfile(ctx: AuthContext) {
       bankAccountNumber: emp.bankAccountNumber ? `••••${String(emp.bankAccountNumber).slice(-4)}` : "",
       panNumber: emp.panNumber ?? "",
       uanNumber: emp.uanNumber ?? "",
+      /** What the employee may ask for under My Advances. */
+      loanApplicable: Boolean(emp.loanApplicable),
+      advanceApplicable: Boolean(emp.advanceApplicable),
     },
     company: business?.tradeName ?? "",
     leaveBalances: balances.get(String(emp._id)) ?? [],

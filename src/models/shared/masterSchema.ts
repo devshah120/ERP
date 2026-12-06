@@ -16,6 +16,8 @@ export function defineMasterModel(
     uniqueField?: string;
     /** Extra compound indexes (businessId is prepended automatically). */
     indexes?: Record<string, 1 | -1>[];
+    /** Optional text fields that must be unique per tenant among live rows once filled in (blank allowed any number of times), e.g. "punchCardNo". */
+    uniqueWhenSet?: string[];
   } = {}
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): Model<any> {
@@ -41,6 +43,13 @@ export function defineMasterModel(
       // $type rather than `deletedAt: null`: partial indexes accept $type, and
       // every live row stores an explicit null (see the default above).
       { unique: true, partialFilterExpression: { deletedAt: { $type: "null" } } }
+    );
+  }
+  for (const field of options.uniqueWhenSet ?? []) {
+    // `$gt: ""` matches only non-empty strings, so blanks and missing values stay out of the index.
+    schema.index(
+      { businessId: 1, [field]: 1 },
+      { unique: true, partialFilterExpression: { deletedAt: { $type: "null" }, [field]: { $gt: "" } } }
     );
   }
   for (const idx of options.indexes ?? []) schema.index({ businessId: 1, ...idx });

@@ -31,12 +31,15 @@ interface FormState {
   userIds: string[];
 }
 
+/** What a member without a department shows as, and is found by when searching. */
+const NO_DEPARTMENT = "No department";
+
 export default function ApprovalGroupsPage() {
   const { hasPermission } = useAuth();
   const toast = useToast();
   const canManage = hasPermission("approval-groups.manage");
   const [groups, setGroups] = useState<Group[] | null>(null);
-  const [users, setUsers] = useState<{ id: string; name: string; email: string }[]>([]);
+  const [users, setUsers] = useState<{ id: string; name: string; email: string; department?: string }[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [form, setForm] = useState<FormState | null>(null);
   const [filter, setFilter] = useState("");
@@ -48,7 +51,7 @@ export default function ApprovalGroupsPage() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [g, u] = await Promise.all([apiFetch<Group[]>("/api/approvals/groups"), apiFetch<{ id: string; name: string; email: string }[]>("/api/approvals/users")]);
+      const [g, u] = await Promise.all([apiFetch<Group[]>("/api/approvals/groups"), apiFetch<{ id: string; name: string; email: string; department?: string }[]>("/api/approvals/users")]);
       setGroups(g);
       setUsers(u);
     } catch (err) {
@@ -106,7 +109,7 @@ export default function ApprovalGroupsPage() {
 
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
 
-  const shown = users.filter((u) => !filter || `${u.name} ${u.email}`.toLowerCase().includes(filter.toLowerCase()));
+  const shown = users.filter((u) => !filter || `${u.name} ${u.email} ${u.department || NO_DEPARTMENT}`.toLowerCase().includes(filter.toLowerCase()));
 
   return (
     <>
@@ -221,13 +224,19 @@ export default function ApprovalGroupsPage() {
               <label>
                 Members<span className="req">*</span> <span className="hrMuted">({form.userIds.length} selected)</span>
               </label>
-              <SearchBox value={filter} onChange={setFilter} placeholder="Find a user…" width="100%" />
+              <SearchBox value={filter} onChange={setFilter} placeholder="Find by name, email or department…" width="100%" />
               <div style={{ maxHeight: "16rem", overflowY: "auto", border: "1px solid var(--border)", borderRadius: "var(--radius, 8px)", marginTop: "0.5rem", padding: "0.25rem 0.5rem" }}>
                 {shown.map((u) => (
-                  <label key={u.id} style={{ display: "flex", gap: "0.5rem", alignItems: "center", padding: "0.3rem 0" }}>
+                  <label key={u.id} style={{ display: "flex", gap: "0.5rem", alignItems: "center", padding: "0.35rem 0" }}>
                     <input type="checkbox" checked={form.userIds.includes(u.id)} onChange={() => toggle(u.id)} />
-                    <span>{u.name}</span>
-                    <span className="hrMuted">{u.email}</span>
+                    <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                      <span>
+                        {u.name} <span className="hrMuted">{u.email}</span>
+                      </span>
+                      <span className="hrMuted" style={{ fontSize: "0.75rem" }}>
+                        {u.department || NO_DEPARTMENT}
+                      </span>
+                    </span>
                   </label>
                 ))}
                 {shown.length === 0 && <div className="hrMuted" style={{ padding: "0.5rem 0" }}>No users match.</div>}

@@ -27,6 +27,7 @@ import {
   AttendanceReason,
   Announcement,
   Employee,
+  OvertimeSetting,
   JobOpening,
   Candidate,
   HrAsset,
@@ -94,6 +95,10 @@ function define(
     ...rest,
   };
 }
+
+/** A yyyy-mm-dd date that must be given; a blank one gets only the "enter it" message. */
+const filledDate = (message: string) =>
+  z.string({ error: message }).trim().min(1, message).refine((v) => v === "" || !Number.isNaN(Date.parse(v)), "Enter a valid date");
 
 function dateOrder(fromKey: string, toKey: string, message: string) {
   return (v: Record<string, unknown>, ctx: z.RefinementCtx) => {
@@ -348,6 +353,31 @@ const attendanceReasons: ResourceDefinition = {
   permissions: permissionsFor("hr-attendance-reasons"),
 };
 
+/** Overtime rules ("Assign OT Settings" on the employee form), with their own permissions. */
+const otSettings: ResourceDefinition = {
+  ...define("hr-ot-settings", "OT setting", {
+    model: OvertimeSetting,
+    fields: {
+      name: z.string().trim().min(2).max(100),
+      rateMultiplier: z
+        .string({ error: "Enter the OT rate" })
+        .trim()
+        .regex(/^\d{1,2}(\.\d{1,2})?$/, "Enter a rate like 1.5 or 2")
+        .refine((v) => Number(v) >= 1, "OT pays at least the normal rate (1)"),
+      minMinutes: z.coerce.number().int("Whole minutes only").min(0).max(1440).default(0),
+      description: optionalText(300),
+      status,
+    },
+    searchFields: ["name"],
+    filterFields: { name: "name" },
+    sortableFields: ["name", "createdAt"],
+    defaultSort: "name",
+    defaultSortDir: "asc",
+    toDocument: documentConverter({ money: ["rateMultiplier"] }),
+  }),
+  permissions: permissionsFor("hr-ot-settings"),
+};
+
 const announcements = define("hr-announcements", "Announcement", {
   model: Announcement,
   fields: {
@@ -388,6 +418,30 @@ export async function assertEmployeeSeats(businessId: Types.ObjectId, adding: nu
   }
 }
 
+/**
+ * Checks the punch card number is not another live employee's and that the chosen
+ * OT setting is one of this workspace's active settings (references are not
+ * tenant-checked by the generic handlers). `selfId` is the employee being edited.
+ */
+async function assertEmployeePunchAndOt(ctx: { businessId: Types.ObjectId }, input: Record<string, unknown>, selfId?: unknown): Promise<void> {
+  const punchCardNo = typeof input.punchCardNo === "string" ? input.punchCardNo.trim() : "";
+  if (punchCardNo) {
+    const taken = await Employee.exists({ businessId: ctx.businessId, punchCardNo, deletedAt: null, ...(selfId ? { _id: { $ne: selfId } } : {}) });
+    if (taken) throw AppError.conflict(`Punch card ${punchCardNo} already belongs to another employee`, "PUNCH_CARD_TAKEN");
+  }
+  const otSettingId = typeof input.otSettingId === "string" ? input.otSettingId : "";
+  if (input.otApplicable && otSettingId) {
+    const ok = await OvertimeSetting.exists({ businessId: ctx.businessId, _id: otSettingId, deletedAt: null, status: "ACTIVE" });
+    if (!ok) throw AppError.badRequest("Choose an active OT setting", "OT_SETTING_INVALID");
+  }
+}
+
+const employeeDocument = documentConverter({
+  money: ["basic", "hra", "conveyance", "specialAllowance", "otherAllowance", "professionalTax", "monthlyTds", "salaryAmount"],
+  refs: ["departmentId", "designationId", "gradeId", "reportingManagerId", "shiftId", "holidayCalendarId", "branchId", "salaryStructureId", "otSettingId"],
+  dates: ["dateOfBirth", "dateOfJoining", "probationEndDate", "confirmationDate", "dateOfExit"],
+});
+
 const employees = define("hr-employees", "Employee", {
   model: Employee,
   autoCode: { field: "employeeCode", prefix: "EMP", entityType: "HR_EMPLOYEE" },
@@ -412,18 +466,23 @@ const employees = define("hr-employees", "Employee", {
     departmentId: idRef("Choose a department"),
     designationId: idRef("Choose a designation"),
     gradeId: idRef("Choose a grade"),
-    reportingManagerId: optionalRef,
-    shiftId: optionalRef,
-    holidayCalendarId: optionalRef,
+    reportingManagerId: idRef("Choose who the employee reports to"),
+    shiftId: idRef("Choose a shift"),
+    holidayCalendarId: idRef("Choose a holiday calendar"),
     branchId: optionalRef,
-    workLocation: optionalText(120),
+    workLocation: z.string({ error: "Enter the work location" }).trim().min(1, "Enter the work location").max(120),
     employmentType: z.enum(EMPLOYMENT_TYPES).default("FULL_TIME"),
     employmentStatus: z.enum(EMPLOYMENT_STATUSES).default("PROBATION"),
     dateOfJoining: requiredDate,
-    probationEndDate: optionalDate,
-    confirmationDate: optionalDate,
+    probationEndDate: filledDate("Enter the probation end date"),
+    confirmationDate: filledDate("Enter the confirmation date"),
     dateOfExit: optionalDate,
     exitReason: optionalText(500),
+
+    punchCardNo: optionalText(30),
+    otApplicable: z.coerce.boolean().default(false),
+    otSettingId: optionalRef,
+    permanentWfh: z.coerce.boolean().default(false),
 
     panNumber: z.string().trim().toUpperCase().regex(/^([A-Z]{5}\d{4}[A-Z])?$/, "PAN looks like ABCDE1234F").optional(),
     aadhaarNumber: z.string().trim().regex(/^(\d{12})?$/, "Aadhaar is 12 digits").optional(),
@@ -435,6 +494,10 @@ const employees = define("hr-employees", "Employee", {
     bankName: optionalText(120),
     bankAccountNumber: optionalText(30),
     ifscCode: z.string().trim().toUpperCase().regex(/^([A-Z]{4}0[A-Z0-9]{6})?$/, "IFSC looks like HDFC0001234").optional(),
+    crnNumber: optionalText(30),
+    bonusApplicable: z.coerce.boolean().default(false),
+    loanApplicable: z.coerce.boolean().default(false),
+    advanceApplicable: z.coerce.boolean().default(false),
 
     basic: money,
     hra: money,
@@ -453,8 +516,12 @@ const employees = define("hr-employees", "Employee", {
     notes,
     status,
   },
-  refine: dateOrder("dateOfJoining", "dateOfExit", "Exit date is before the joining date"),
-  searchFields: ["name", "employeeCode", "workEmail", "phone", "panNumber"],
+  refine: (v, c) => {
+    dateOrder("dateOfJoining", "dateOfExit", "Exit date is before the joining date")(v, c);
+    // Overtime needs a rule to pay it by.
+    if (v.otApplicable && !/^[a-f\d]{24}$/i.test(String(v.otSettingId ?? ""))) c.addIssue({ code: "custom", path: ["otSettingId"], message: "Choose an OT setting" });
+  },
+  searchFields: ["name", "employeeCode", "workEmail", "phone", "panNumber", "punchCardNo"],
   filterFields: {
     employeeCode: "employeeCode",
     name: "name",
@@ -471,11 +538,13 @@ const employees = define("hr-employees", "Employee", {
   prepareWrite: prepareEmployeeSalary,
   // The "Existing user" picker: linking a team member has its own permission and checks, so it is not a plain field write.
   sideFields: ["userId"],
-  validateCreate: async (ctx, side) => {
+  validateCreate: async (ctx, side, input) => {
+    await assertEmployeePunchAndOt(ctx, input);
     const userId = linkedUserFrom(side);
     if (userId) await checkUserLink(ctx, userId);
   },
-  validateUpdate: async (ctx, side, before) => {
+  validateUpdate: async (ctx, side, before, input) => {
+    await assertEmployeePunchAndOt(ctx, input, before._id);
     const userId = linkedUserFrom(side);
     if (userId !== undefined && userId !== (before.userId ? String(before.userId) : "")) await checkUserLink(ctx, userId, before._id);
   },
@@ -485,11 +554,12 @@ const employees = define("hr-employees", "Employee", {
     const userId = linkedUserFrom(side);
     if (userId !== undefined) await linkUser(ctx, doc, userId);
   },
-  toDocument: documentConverter({
-    money: ["basic", "hra", "conveyance", "specialAllowance", "otherAllowance", "professionalTax", "monthlyTds", "salaryAmount"],
-    refs: ["departmentId", "designationId", "gradeId", "reportingManagerId", "shiftId", "holidayCalendarId", "branchId", "salaryStructureId"],
-    dates: ["dateOfBirth", "dateOfJoining", "probationEndDate", "confirmationDate", "dateOfExit"],
-  }),
+  toDocument: (input) => {
+    const out = employeeDocument(input);
+    // Not on overtime: no rule stays attached, even one picked earlier.
+    if (out.otApplicable === false) out.otSettingId = null;
+    return out;
+  },
 });
 
 /* ------------------------------------------------------------------ */
@@ -913,6 +983,7 @@ export const HR_RESOURCES: Record<string, ResourceDefinition> = {
   "hr-leave-groups": leaveGroups,
   "hr-grade-leave-groups": gradeLeaveGroups,
   "hr-attendance-reasons": attendanceReasons,
+  "hr-ot-settings": otSettings,
   "hr-announcements": announcements,
   "hr-employees": employees,
   "hr-contractors": contractors,

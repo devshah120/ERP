@@ -197,6 +197,23 @@ export const Announcement = defineMasterModel(
 /* Employee                                                            */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Overtime rule an employee can be put on ("Assign OT Settings" on the employee form):
+ * what an overtime hour pays and how long they must work past the shift before it counts.
+ */
+export const OvertimeSetting = defineMasterModel(
+  "OvertimeSetting",
+  {
+    name: { type: String, required: true, trim: true },
+    /** Pay for an overtime hour as a multiple of the hourly rate (1.5 = time and a half). */
+    rateMultiplier: { type: Schema.Types.Decimal128, default: "2" },
+    /** Minutes past the shift's end before overtime starts counting. */
+    minMinutes: { type: Number, default: 0, min: 0 },
+    description: { type: String, trim: true },
+  },
+  { uniqueField: "name" }
+);
+
 export const Employee = defineMasterModel(
   "Employee",
   {
@@ -233,6 +250,14 @@ export const Employee = defineMasterModel(
     dateOfExit: { type: Date, default: null },
     exitReason: { type: String, trim: true },
 
+    /** Number on the employee's punch / biometric card; unique per workspace among live employees when filled in. */
+    punchCardNo: { type: String, trim: true },
+    otApplicable: { type: Boolean, default: false },
+    /** The overtime rule to apply; only set while otApplicable. */
+    otSettingId: { type: Schema.Types.ObjectId, ref: "OvertimeSetting", default: null },
+    /** Works from home every working day, so needs no office punch. */
+    permanentWfh: { type: Boolean, default: false },
+
     panNumber: { type: String, trim: true, uppercase: true },
     aadhaarNumber: { type: String, trim: true },
     uanNumber: { type: String, trim: true },
@@ -243,6 +268,13 @@ export const Employee = defineMasterModel(
     bankName: { type: String, trim: true },
     bankAccountNumber: { type: String, trim: true },
     ifscCode: { type: String, trim: true, uppercase: true },
+    /** Corporate reference number the bank knows the employee's salary account by. */
+    crnNumber: { type: String, trim: true },
+    bonusApplicable: { type: Boolean, default: false },
+    /** Can be given a loan; only then is the employee offered on the Loan screens and accepted by loan requests. */
+    loanApplicable: { type: Boolean, default: false },
+    /** Can be given a salary advance; same rule as loanApplicable. */
+    advanceApplicable: { type: Boolean, default: false },
 
     /** Monthly salary structure (full month, before loss-of-pay proration). */
     basic: money,
@@ -270,7 +302,8 @@ export const Employee = defineMasterModel(
   },
   {
     uniqueField: "employeeCode",
-    indexes: [{ departmentId: 1 }, { employmentStatus: 1 }, { userId: 1 }, { reportingManagerId: 1 }, { gradeId: 1 }, { holidayCalendarId: 1 }],
+    uniqueWhenSet: ["punchCardNo"],
+    indexes: [{ departmentId: 1 }, { employmentStatus: 1 }, { userId: 1 }, { reportingManagerId: 1 }, { gradeId: 1 }, { holidayCalendarId: 1 }, { otSettingId: 1 }],
   }
 );
 

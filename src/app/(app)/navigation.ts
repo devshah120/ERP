@@ -48,6 +48,12 @@ export interface NavGroup {
   icon: ComponentType<SVGProps<SVGSVGElement>>;
   /** Groups without children link directly (Dashboard, Activity Log). */
   href?: string;
+  /**
+   * A group that keeps its children (permissions, breadcrumbs, command palette,
+   * role editor) but shows in the sidebar as one link to this page, which lists
+   * the children itself (e.g. HR Reports).
+   */
+  hubHref?: string;
   /** A top-level link whose module isn't built yet. */
   soon?: boolean;
   /** Shown in the sidebar only when the workspace has this product. The role
@@ -224,6 +230,7 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         key: "hr-reports",
         label: "HR Reports",
+        hubHref: "/hr/reports",
         keywords: "hr report salary register pf esi statement headcount attendance bank transfer",
         icon: IconClipboard,
         children: HR_REPORTS.filter((r) => !INCENTIVE_REPORT_KEYS.has(r.key) && !STATUTORY_FORM_KEYS.has(r.key)).map((r) => ({ href: `/hr/reports/${r.key}`, label: r.label, enabled: true, keywords: r.keywords })),
@@ -246,6 +253,7 @@ export const NAV_SECTIONS: NavSection[] = [
           { href: "/hr-holiday-calendars", label: "Holiday Calendars", enabled: true, createHref: "/hr-holiday-calendars/new", keywords: "holiday calendar state location list" },
           { href: "/hr/holidays/assign", label: "Assign Holiday Calendar", enabled: true, keywords: "assign holiday calendar employees location state" },
           { href: "/hr-attendance-reasons", label: "Attendance Reg. Reasons", enabled: true, createHref: "/hr-attendance-reasons/new", keywords: "regularization reason forgot to punch client visit on duty training" },
+          { href: "/hr-ot-settings", label: "OT Settings", enabled: true, createHref: "/hr-ot-settings/new", keywords: "overtime ot setting rate multiplier employee punch card" },
           { href: "/hr/shifts/assign/employees", label: "Assign Shift to Employees", enabled: true, keywords: "assign shift employees timing roster general night" },
           { href: "/hr-incentive-matrices", label: "Incentive Matrix", enabled: true, createHref: "/hr-incentive-matrices/new", keywords: "attendance incentive matrix slab days present reward" },
           { href: "/hr/shifts/assign/contractors", label: "Assign Shift to Contractors", enabled: true, keywords: "assign shift contractor contract labour workers timing overtime" },
@@ -532,8 +540,9 @@ function matches(pathname: string, href: string): boolean {
 export function findNavMatch(pathname: string): { group: NavGroup; child?: NavChild } | null {
   let best: { group: NavGroup; child?: NavChild; len: number } | null = null;
   for (const group of NAV_GROUPS) {
-    if (group.href && !group.soon && matches(pathname, group.href) && (!best || group.href.length > best.len)) {
-      best = { group, len: group.href.length };
+    const own = group.href ?? group.hubHref;
+    if (own && !group.soon && matches(pathname, own) && (!best || own.length > best.len)) {
+      best = { group, len: own.length };
     }
     for (const child of group.children ?? []) {
       if (child.enabled && matches(pathname, child.href) && (!best || child.href.length > best.len)) {
@@ -555,9 +564,13 @@ export function breadcrumbsFor(pathname: string): Crumb[] {
   if (!match) return [];
 
   const crumbs: Crumb[] = [{ label: match.group.label }];
-  const base = match.child?.href ?? match.group.href ?? "";
-  if (match.child) crumbs.push({ label: match.child.label, href: match.child.href });
-  else if (match.group.href) crumbs[0] = { label: match.group.label, href: match.group.href };
+  const groupHref = match.group.href ?? match.group.hubHref;
+  const base = match.child?.href ?? groupHref ?? "";
+  if (match.child) {
+    // A hub group's own crumb leads back to the page that lists its entries.
+    if (match.group.hubHref) crumbs[0] = { label: match.group.label, href: match.group.hubHref };
+    crumbs.push({ label: match.child.label, href: match.child.href });
+  } else if (groupHref) crumbs[0] = { label: match.group.label, href: groupHref };
 
   const rest = pathname.slice(base.length).split("/").filter(Boolean);
   if (rest[0] === "new") crumbs.push({ label: "New" });
@@ -708,6 +721,7 @@ const ROUTE_PERMISSIONS: Record<string, string> = {
   "/hr/attendance/requests": "hr-attendance-corrections.view",
   "/hr/attendance/regularization": "hr-attendance-regularization.view",
   "/hr-attendance-reasons": "hr-attendance-reasons.view",
+  "/hr-ot-settings": "hr-ot-settings.view",
   "/hr/leaves": "hr-leaves.view",
   "/hr/leaves/balances": "hr-leave-balances.view",
   "/hr-leave-types": "hr-leave-types.view",
@@ -822,6 +836,7 @@ const CREATE_PERMISSIONS: Record<string, string> = {
   "/hr-pt-slabs/new": "hr-pt-slabs.create",
   "/hr-pay-components/new": "hr-pay-components.create",
   "/hr-attendance-reasons/new": "hr-attendance-reasons.create",
+  "/hr-ot-settings/new": "hr-ot-settings.create",
   "/hr-shifts/new": "hr-shifts.create",
   "/hr-holidays/new": "hr-holidays.create",
   "/hr-holiday-calendars/new": "hr-holiday-calendars.create",

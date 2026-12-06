@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import { IconUpload } from "@/components/icons";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { CLAIM_CATEGORY_LABELS, todayKey, type Option } from "./HrKit";
 import Select from "@/components/ui/Select";
@@ -24,6 +25,7 @@ export default function ClaimForm({
   const toast = useToast();
   const [form, setForm] = useState({ employeeId: "", claimDate: todayKey(), category: "TRAVEL", amount: "", description: "", billReference: "" });
   const [file, setFile] = useState<File | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -110,9 +112,35 @@ export default function ClaimForm({
           <input id="cl-bill" className="input" value={form.billReference} onChange={(e) => setForm({ ...form, billReference: e.target.value })} />
         </div>
         <div className="field">
-          <label htmlFor="cl-file">Attach bill / receipt</label>
-          <input id="cl-file" type="file" className="input" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" onChange={(e) => pickFile(e.target.files?.[0] ?? null)} />
-          <span className="fieldHint">{file ? `${file.name} · ${(file.size / 1024).toFixed(0)} KB` : "JPG, PNG or PDF, up to 10 MB"}</span>
+          <label id="cl-file-label">Attach bill / receipt</label>
+          {/* The browser's own file control can't be styled to match the form, so it stays hidden and the app's button opens it. */}
+          <input
+            ref={fileInput}
+            type="file"
+            hidden
+            aria-labelledby="cl-file-label"
+            accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+            onChange={(e) => {
+              pickFile(e.target.files?.[0] ?? null);
+              e.target.value = "";
+            }}
+          />
+          <div style={{ display: "flex", alignItems: "center", gap: "0.625rem", minHeight: "2.5rem", minWidth: 0 }}>
+            <button type="button" className="button buttonSecondary" onClick={() => fileInput.current?.click()} aria-labelledby="cl-file-label">
+              <IconUpload /> {file ? "Change file" : "Choose file"}
+            </button>
+            {file && (
+              <>
+                <span className="hrMuted" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }} title={file.name}>
+                  {file.name} · {(file.size / 1024).toFixed(0)} KB
+                </span>
+                <button type="button" className="textLink" style={{ background: "none", border: 0, padding: 0, cursor: "pointer", flexShrink: 0 }} onClick={() => setFile(null)}>
+                  Remove
+                </button>
+              </>
+            )}
+          </div>
+          {!file && <span className="fieldHint">JPG, PNG or PDF, up to 10 MB</span>}
         </div>
         <div className="field fieldSpanFull">
           <label htmlFor="cl-desc">

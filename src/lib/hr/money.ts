@@ -91,8 +91,23 @@ function loanRow(l: AnyDoc, label?: { name: string; code: string; department: st
   };
 }
 
+/**
+ * An employee can only be given a loan / an advance when the matching box is
+ * ticked on their record ("Loan applicable" / "Advance applicable").
+ */
+export function assertAdvanceApplicable(emp: AnyDoc, loanType: string): void {
+  const loan = loanType === "LOAN";
+  if (!(loan ? emp.loanApplicable : emp.advanceApplicable)) {
+    throw AppError.badRequest(
+      `${emp.employeeCode} ${emp.name} is not marked "${loan ? "Loan" : "Advance"} applicable". Tick it on the employee record first.`,
+      loan ? "LOAN_NOT_APPLICABLE" : "ADVANCE_NOT_APPLICABLE"
+    );
+  }
+}
+
 export async function createLoan(ctx: AuthContext, input: z.infer<typeof loanCreateSchema>, opts: ApprovedRun = {}) {
   const emp = await findEmployee(ctx.businessId, input.employeeId);
+  assertAdvanceApplicable(emp, input.loanType);
   if (!opts.approved) {
     const held = await holdForApproval(ctx, {
       document: "hr-advance-issue",
@@ -466,6 +481,7 @@ export const advanceRequestSchema = z
 /** An employee's request for a salary advance or loan; nothing is issued until HR approves it. */
 export async function requestAdvance(ctx: AuthContext, input: z.infer<typeof advanceRequestSchema>, opts: { self: boolean }) {
   const emp = opts.self ? await selfEmployee(ctx) : await findEmployee(ctx.businessId, input.employeeId ?? "");
+  assertAdvanceApplicable(emp, input.loanType);
   if (await EmployeeLoan.exists({ businessId: ctx.businessId, employeeId: emp._id, status: "REQUESTED" })) {
     throw AppError.conflict("There is already a request waiting for a decision. Withdraw it or wait for HR.", "REQUEST_PENDING");
   }
@@ -517,6 +533,8 @@ export async function decideAdvance(ctx: AuthContext, id: string, input: z.infer
   const loan = await EmployeeLoan.findOne({ _id: id, businessId: ctx.businessId });
   if (!loan) throw AppError.notFound("Request not found");
   if (loan.status !== "REQUESTED") throw AppError.badRequest(`This request is already ${String(loan.status).toLowerCase()}`, "REQUEST_DECIDED");
+  // Rejecting is always possible; issuing needs the employee to still be applicable.
+  if (input.action === "approve") assertAdvanceApplicable(await findEmployee(ctx.businessId, loan.employeeId), String(loan.loanType));
   const gate = await approvalGate(ctx, "hr-advance", advanceApprovalRecord(loan), input.action, input.note);
   if (!gate.proceed) return { id, status: "REQUESTED", approvalMessage: gate.message };
   const base = { decidedByUserId: ctx.userId, decidedAt: new Date(), decisionNote: input.note, updatedBy: ctx.userId };

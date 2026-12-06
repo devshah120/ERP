@@ -224,7 +224,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       // One module per Employees sub-menu: the directory & profiles, the org tree, and the employee records themselves.
       m("hr-employee-directory", "Employee directory", ["view", "edit"]),
       m("hr-org-tree", "Organization tree", VIEW),
-      m("hr-employees", "Employee records", CRUD, ["hr-grades.view", "hr-holiday-calendars.view", "hr-salary-structures.view"]),
+      m("hr-employees", "Employee records", CRUD, ["hr-grades.view", "hr-holiday-calendars.view", "hr-salary-structures.view", "hr-ot-settings.view"]),
       m("hr-departments", "HR departments"),
       m("hr-designations", "Designations"),
       m("hr-grades", "Grades"),
@@ -243,6 +243,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-attendance-corrections", "Attendance corrections", ["view", "approve"]),
       m("hr-attendance-regularization", "Attendance regularization policy", SETTING),
       m("hr-attendance-reasons", "Attendance regularization reasons"),
+      m("hr-ot-settings", "OT settings"),
       m("hr-shifts", "Shifts"),
       m("hr-shift-assign-employees", "Assign shift to employees", ["view", "edit"]),
       m("hr-shift-assign-contractors", "Assign shift to contractors", ["view", "edit"]),
@@ -394,7 +395,7 @@ export function isSelfServiceKey(key: string): boolean {
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 6;
+export const PERMISSIONS_VERSION = 7;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
 export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
@@ -554,6 +555,16 @@ function legacyGrantsV6(): Record<string, string[]> {
   };
 }
 
+/** Version 7: OT Settings, for whoever manages attendance (the other time-and-leave lookups follow it too). */
+function legacyGrantsV7(): Record<string, string[]> {
+  return {
+    "hr-ot-settings.view": ["hr-attendance.view"],
+    "hr-ot-settings.create": ["hr-attendance.edit"],
+    "hr-ot-settings.edit": ["hr-attendance.edit"],
+    "hr-ot-settings.delete": ["hr-attendance.edit"],
+  };
+}
+
 /**
  * Grants per catalog version. A role is given only the grants of versions
  * newer than its own, so a right revoked after an earlier upgrade is never
@@ -566,6 +577,7 @@ export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<s
   4: legacyGrantsV4(),
   5: legacyGrantsV5(),
   6: legacyGrantsV6(),
+  7: legacyGrantsV7(),
 };
 
 /** Every legacy grant of every version (new key → old keys). */

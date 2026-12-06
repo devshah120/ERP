@@ -339,10 +339,41 @@ export async function deleteGroup(ctx: AuthContext, id: string) {
   await recordAudit({ businessId: ctx.businessId, userId: ctx.userId, action: "DELETE", module: "approvals", documentType: "ApprovalUserGroup", documentId: new Types.ObjectId(id) });
 }
 
-/** Active users of the workspace, for the user pickers. */
+/**
+ * Active users of the workspace, for the user pickers, each with the department
+ * of the employee record linked to their login ("" when they have none, e.g. an
+ * ERP-only user).
+ */
 export async function pickableUsers(ctx: AuthContext) {
   const users = await User.find({ businessId: ctx.businessId, status: { $ne: "DISABLED" } }, { name: 1, email: 1 }).sort({ name: 1 }).lean<AnyDoc[]>();
-  return users.map((u) => ({ id: String(u._id), name: u.name as string, email: u.email as string }));
+  const emails = users.map((u) => String(u.email ?? "").toLowerCase()).filter(Boolean);
+  // The employee linked to the login; failing that, the one whose work or personal email is the login's email.
+  const employees = await Employee.find(
+    {
+      businessId: ctx.businessId,
+      deletedAt: null,
+      $or: [{ userId: { $in: users.map((u) => u._id) } }, { workEmail: { $in: emails } }, { personalEmail: { $in: emails } }],
+    },
+    { userId: 1, workEmail: 1, personalEmail: 1, departmentId: 1 }
+  ).lean<AnyDoc[]>();
+  const departments = await HrDepartment.find(
+    { businessId: ctx.businessId, _id: { $in: employees.map((e) => e.departmentId).filter(Boolean) } },
+    { name: 1 }
+  ).lean<AnyDoc[]>();
+  const departmentName = new Map(departments.map((d) => [String(d._id), d.name as string]));
+  const nameOf = (e: AnyDoc) => (e.departmentId ? departmentName.get(String(e.departmentId)) ?? "" : "");
+  const byUser = new Map<string, string>();
+  const byEmail = new Map<string, string>();
+  for (const e of employees) {
+    if (e.userId) byUser.set(String(e.userId), nameOf(e));
+    for (const m of [e.workEmail, e.personalEmail]) if (m && !byEmail.has(String(m).toLowerCase())) byEmail.set(String(m).toLowerCase(), nameOf(e));
+  }
+  return users.map((u) => ({
+    id: String(u._id),
+    name: u.name as string,
+    email: u.email as string,
+    department: byUser.get(String(u._id)) || byEmail.get(String(u.email ?? "").toLowerCase()) || "",
+  }));
 }
 
 /** Roles of the workspace with how many active users hold each, for the "Designated Role" picker. */

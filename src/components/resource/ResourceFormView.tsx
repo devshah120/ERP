@@ -778,7 +778,7 @@ export default function ResourceFormView({
     }
 
     return (
-      <div key={field.name} className={`field ${field.fullWidth ? "fieldSpanFull" : ""}`} data-field={field.name}>
+      <div key={field.name} className={`field ${field.fullWidth ? "fieldSpanFull" : ""}`} data-field={field.name} title={error === "Required" ? "This field is required" : undefined}>
         <label htmlFor={`f-${field.name}`}>
           {field.label}
           {field.required && <span className="req" aria-hidden>*</span>}
@@ -795,7 +795,8 @@ export default function ResourceFormView({
             first.
           </span>
         )}
-        {error && <span className="fieldError">{error}</span>}
+        {/* A blank required field only gets the hover tooltip above; other problems are spelled out. */}
+        {error && error !== "Required" && <span className="fieldError">{error}</span>}
       </div>
     );
   }

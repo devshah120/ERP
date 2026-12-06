@@ -14,6 +14,7 @@ import {
   NAV_SECTIONS,
   NAV_GROUPS,
   breadcrumbsFor,
+  findNavMatch,
   creatableModules,
   getRequiredPermission,
   getCreatePermission,
@@ -46,13 +47,21 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(href + "/");
 }
 
-/** The child whose href is the longest prefix of the path — so /reports/x doesn't also light up /reports. */
+/**
+ * The child whose href is the longest prefix of the path, across every group
+ * (the same match the breadcrumbs use) — so /reports/x doesn't also light up
+ * /reports, and /hr/payroll/incentive belongs to Incentive Reports rather than
+ * also lighting up Payroll's /hr/payroll.
+ */
 function activeChildHref(pathname: string, group: NavGroup): string | null {
-  let best: string | null = null;
-  for (const c of group.children ?? []) {
-    if (c.enabled && isActive(pathname, c.href) && (!best || c.href.length > best.length)) best = c.href;
-  }
-  return best;
+  const match = findNavMatch(pathname);
+  return match?.child && match.group.key === group.key ? match.child.href : null;
+}
+
+/** The group a path belongs to, when it is one of a group's children. */
+function activeGroupOf(pathname: string): NavGroup | undefined {
+  const match = findNavMatch(pathname);
+  return match?.child ? match.group : undefined;
 }
 
 function hit(text: string | undefined, q: string) {
@@ -80,7 +89,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuQuery, setMenuQuery] = useState("");
   const [openGroups, setOpenGroups] = useState<Set<string>>(() => {
-    const g = NAV_GROUPS.find((grp) => grp.children?.some((c) => isActive(pathname, c.href)));
+    const g = activeGroupOf(pathname);
     return new Set(g ? [g.key] : []);
   });
   const [flyout, setFlyout] = useState<Flyout>(null);
@@ -97,7 +106,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   // Navigating opens the group you landed in (closing the others) and closes the mobile drawer.
   useEffect(() => {
-    const g = NAV_GROUPS.find((grp) => grp.children?.some((c) => isActive(pathname, c.href)));
+    const g = activeGroupOf(pathname);
     if (g) setOpenGroups((prev) => (prev.size === 1 && prev.has(g.key) ? prev : new Set([g.key])));
     setMobileOpen(false);
     setFlyout(null);
@@ -327,6 +336,28 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     <Link
                       key={group.key}
                       href={group.href}
+                      className={`sbItem ${active ? "sbItemActive" : ""}`}
+                      aria-current={active ? "page" : undefined}
+                      onMouseEnter={(e) => showFlyout(group.key, e.currentTarget, "tip")}
+                      onMouseLeave={hideFlyoutSoon}
+                      onFocus={(e) => showFlyout(group.key, e.currentTarget, "tip")}
+                      onBlur={hideFlyoutSoon}
+                    >
+                      <span className="sbItemIcon">
+                        <Icon />
+                      </span>
+                      <span className="sbItemLabel">{group.label}</span>
+                    </Link>
+                  );
+                }
+
+                // A hub group is one link to a page that lists its entries; lit while on that page or any of its entries.
+                if (group.hubHref) {
+                  const active = findNavMatch(pathname)?.group.key === group.key;
+                  return (
+                    <Link
+                      key={group.key}
+                      href={group.hubHref}
                       className={`sbItem ${active ? "sbItemActive" : ""}`}
                       aria-current={active ? "page" : undefined}
                       onMouseEnter={(e) => showFlyout(group.key, e.currentTarget, "tip")}

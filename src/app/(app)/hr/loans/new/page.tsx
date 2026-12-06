@@ -10,7 +10,7 @@ import { useAuth } from "@/app/(app)/AuthProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
 import AccessDenied from "@/components/ui/AccessDenied";
-import { MonthPicker, todayKey, useEmployeeOptions, MONTH_NAMES } from "@/components/hr/HrKit";
+import { MonthPicker, todayKey, useAdvanceEmployeeOptions, advanceTypesFor, MONTH_NAMES } from "@/components/hr/HrKit";
 import { formatMoney } from "@/lib/format/number";
 import { IconArrowLeft } from "@/components/icons";
 import Select from "@/components/ui/Select";
@@ -35,7 +35,8 @@ function NewLoan() {
   const params = useSearchParams();
   const toast = useToast();
   const { hasPermission } = useAuth();
-  const employees = useEmployeeOptions();
+  // Only employees ticked "Loan applicable" / "Advance applicable" on their record are offered.
+  const employees = useAdvanceEmployeeOptions();
   const [form, setForm] = useState({
     employeeId: params.get("employeeId") ?? "",
     loanType: "ADVANCE",
@@ -57,6 +58,15 @@ function NewLoan() {
       return null;
     }
   }, [form.amount, form.emiAmount]);
+
+  const chosen = employees?.find((o) => o.id === form.employeeId);
+  const types = advanceTypesFor(chosen);
+
+  /** Picking someone who can only take a loan (or only an advance) switches the type to match. */
+  function chooseEmployee(id: string) {
+    const allowed = advanceTypesFor(employees?.find((o) => o.id === id));
+    setForm((f) => ({ ...f, employeeId: id, loanType: allowed.length > 0 && !allowed.some((t) => t.value === f.loanType) ? allowed[0].value : f.loanType }));
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -104,7 +114,7 @@ function NewLoan() {
                 <label htmlFor="ln-emp">
                   Employee<span className="req">*</span>
                 </label>
-                <Select id="ln-emp" className="select" value={form.employeeId} onChange={(e) => setForm({ ...form, employeeId: e.target.value })} required>
+                <Select id="ln-emp" className="select" value={form.employeeId} onChange={(e) => chooseEmployee(e.target.value)} required>
                   <option value="">— choose —</option>
                   {employees?.map((o) => (
                     <option key={o.id} value={o.id}>
@@ -116,8 +126,11 @@ function NewLoan() {
               <div className="field">
                 <label htmlFor="ln-type">Type</label>
                 <Select id="ln-type" className="select" value={form.loanType} onChange={(e) => setForm({ ...form, loanType: e.target.value })}>
-                  <option value="ADVANCE">Salary advance</option>
-                  <option value="LOAN">Loan</option>
+                  {(types.length > 0 ? types : [{ value: "ADVANCE", label: "Salary advance" }, { value: "LOAN", label: "Loan" }]).map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
                 </Select>
               </div>
               <div className="field">

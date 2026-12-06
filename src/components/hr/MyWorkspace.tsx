@@ -14,7 +14,7 @@ import LeaveForm, { type LeaveBalance } from "@/components/hr/LeaveForm";
 import ClaimForm from "@/components/hr/ClaimForm";
 import ClaimAttachment, { type ClaimAttachmentInfo } from "@/components/hr/ClaimAttachment";
 import { dayLabel, type CorrectionRow } from "@/components/hr/CorrectionRequests";
-import { AttCode, AttLegend, Card, Kpi, MonthPicker, WEEKDAY_SHORT, fmtDate, minutesLabel, CLAIM_CATEGORY_LABELS, apiErrorText } from "@/components/hr/HrKit";
+import { AttCode, AttLegend, Card, Kpi, MonthPicker, WEEKDAY_SHORT, fmtDate, minutesLabel, CLAIM_CATEGORY_LABELS, apiErrorText, advanceTypesFor } from "@/components/hr/HrKit";
 import { formatMoney } from "@/lib/format/number";
 import { IconPlus, IconClock, IconDownload } from "@/components/icons";
 import Select from "@/components/ui/Select";
@@ -33,6 +33,8 @@ interface Me {
     bankAccountNumber: string;
     panNumber: string;
     uanNumber: string;
+    loanApplicable?: boolean;
+    advanceApplicable?: boolean;
   };
   company: string;
   leaveBalances: LeaveBalance[];
@@ -319,7 +321,7 @@ export default function MyWorkspace({ section }: { section: MySection }) {
       {tab === "leave" && <MyLeave balances={me.leaveBalances} onChanged={loadMe} />}
       {tab === "payslips" && <MyPayslips />}
       {tab === "claims" && <MyClaims />}
-      {tab === "advances" && <MyAdvances />}
+      {tab === "advances" && <MyAdvances allowed={me.employee} />}
     </>
   );
 }
@@ -872,11 +874,12 @@ interface AdvanceRow {
 const ADVANCE_TYPE_LABELS: Record<string, string> = { ADVANCE: "Salary advance", LOAN: "Loan" };
 
 /** The employee's own advances and loans, with a request form. */
-function MyAdvances() {
+function MyAdvances({ allowed }: { allowed: { loanApplicable?: boolean; advanceApplicable?: boolean } }) {
   const toast = useToast();
+  const types = advanceTypesFor(allowed);
   const [rows, setRows] = useState<AdvanceRow[] | null>(null);
   const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState({ loanType: "ADVANCE", amount: "", emiAmount: "", reason: "" });
+  const [form, setForm] = useState({ loanType: types[0]?.value ?? "ADVANCE", amount: "", emiAmount: "", reason: "" });
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -901,7 +904,7 @@ function MyAdvances() {
       const r = await apiFetch<{ loanNumber: string }>("/api/hr/self/loans", { method: "POST", body: JSON.stringify(form) });
       toast.success(`${r.loanNumber} sent to HR`, "You'll see their decision here.");
       setAdding(false);
-      setForm({ loanType: "ADVANCE", amount: "", emiAmount: "", reason: "" });
+      setForm({ loanType: types[0]?.value ?? "ADVANCE", amount: "", emiAmount: "", reason: "" });
       load();
     } catch (err) {
       setFormError(apiErrorText(err, "Could not send the request"));
@@ -925,7 +928,10 @@ function MyAdvances() {
   return (
     <>
       <div className="toolbar">
-        <button type="button" className="button buttonPrimary" onClick={() => (setFormError(null), setAdding(true))} disabled={waiting} title={waiting ? "You already have a request waiting for HR" : undefined}>
+        <button type="button" className="button buttonPrimary" onClick={() => (setFormError(null), setAdding(true))}
+          disabled={waiting || types.length === 0}
+          title={types.length === 0 ? "Advances and loans are not enabled for you. Ask HR." : waiting ? "You already have a request waiting for HR" : undefined}
+        >
           <IconPlus /> Request advance
         </button>
       </div>
@@ -1005,8 +1011,11 @@ function MyAdvances() {
             <div className="field">
               <label htmlFor="ma-type">Type</label>
               <Select id="ma-type" className="select" value={form.loanType} onChange={(e) => setForm({ ...form, loanType: e.target.value })}>
-                <option value="ADVANCE">Salary advance</option>
-                <option value="LOAN">Loan</option>
+                {types.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
               </Select>
             </div>
             <div className="field">

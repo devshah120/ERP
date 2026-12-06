@@ -168,3 +168,16 @@ export const STATUTORY_FORM_KEYS: ReadonlySet<string> = new Set(["form-10", "for
 export function hrReport(key: string) {
   return HR_REPORTS.find((r) => r.key === key);
 }
+
+/**
+ * How the HR Reports page groups the reports (keys of HR_REPORTS). A report
+ * that is in no group still shows, under "Other reports", so a new one is
+ * never lost from the page.
+ */
+export const HR_REPORT_CATEGORIES: readonly { key: string; label: string; keys: readonly string[] }[] = [
+  { key: "people", label: "People & Attendance", keys: ["headcount", "attendance-summary", "yearly-attendance", "weekoff-working", "leave-calendar", "leave-register", "exits"] },
+  { key: "payroll", label: "Payroll & Salary", keys: ["salary-register", "salary-breakdown", "bank-transfer", "attendance-incentive", "loans-outstanding"] },
+  { key: "statutory", label: "PF & ESI", keys: ["pf-statement", "esi-statement"] },
+  { key: "forms", label: "Statutory Forms", keys: ["form-10", "form-12", "form-15", "form-16-leave-book", "form-16"] },
+  { key: "assets", label: "Assets", keys: ["asset-register", "assets-with-employees", "asset-movement"] },
+];

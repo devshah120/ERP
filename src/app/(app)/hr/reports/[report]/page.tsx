@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { notFound, useParams } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { hrReport, type HrReportPayload } from "@/lib/hr/reportCatalog";
@@ -16,7 +17,7 @@ import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
 import { MonthPicker, downloadHref, fmtDate } from "@/components/hr/HrKit";
 import { formatMoney, formatQuantity } from "@/lib/format/number";
-import { IconDownload, IconPrint, IconRefresh } from "@/components/icons";
+import { IconArrowLeft, IconDownload, IconPrint, IconRefresh } from "@/components/icons";
 import Select from "@/components/ui/Select";
 
 function lastMonth() {
@@ -96,6 +97,9 @@ function HrReportView({ reportKey: key }: { reportKey: string }) {
     };
   }, [key, qs, tick]);
 
+  // PF statement only: with no member whose UAN the portal would accept, there is nothing to hand over, so every export is off (the screen still lists who to fix).
+  const nothingToFile = Boolean(report?.ecr && report.ecr.ready === 0);
+  const nothingToFileHint = report?.ecr && report.ecr.failing > 0 ? "No member can be filed yet. Add the missing UANs on the employee records." : "There is no PF member to file for this month.";
   const ecrHref = (skip: boolean) => `/api/hr/reports/pf-statement?${new URLSearchParams({ year: String(period.year), month: String(period.month), format: "txt", ...(skip ? { skip: "1" } : {}) }).toString()}`;
 
   // The columns of a subtotal row would only add noise to the filter lists.
@@ -132,6 +136,11 @@ function HrReportView({ reportKey: key }: { reportKey: string }) {
         <span>{report?.title}</span>
       </div>
       <PageHeader
+        eyebrow={
+          <Link href="/hr/reports" className="textLink" style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
+            <IconArrowLeft /> HR Reports
+          </Link>
+        }
         title={def.label}
         description={def.description}
         help={key}
@@ -140,12 +149,30 @@ function HrReportView({ reportKey: key }: { reportKey: string }) {
             <button type="button" className="button buttonSecondary" onClick={() => window.print()} title="Print (Ctrl + P)">
               <IconPrint /> Print
             </button>
-            <a ref={excelRef} href={downloadHref(`/api/hr/reports/${key}`, fileParams, "xlsx")} className="button buttonSecondary" title="Download what is shown (Ctrl + E)">
+            {/* A link can't be disabled: without an href it goes nowhere (Ctrl + E clicks it too), and aria-disabled greys it. */}
+            <a
+              ref={excelRef}
+              href={nothingToFile ? undefined : downloadHref(`/api/hr/reports/${key}`, fileParams, "xlsx")}
+              className="button buttonSecondary"
+              aria-disabled={nothingToFile || undefined}
+              title={nothingToFile ? nothingToFileHint : "Download what is shown (Ctrl + E)"}
+            >
               <IconDownload /> Excel
             </a>
-            <a href={downloadHref(`/api/hr/reports/${key}`, fileParams, "csv")} className="button buttonSecondary">
+            <a
+              href={nothingToFile ? undefined : downloadHref(`/api/hr/reports/${key}`, fileParams, "csv")}
+              className="button buttonSecondary"
+              aria-disabled={nothingToFile || undefined}
+              title={nothingToFile ? nothingToFileHint : undefined}
+            >
               <IconDownload /> CSV
             </a>
+            {nothingToFile && (
+              // Always visible so the file is easy to find; it unlocks once at least one member's line can be accepted.
+              <button type="button" className="button buttonPrimary" disabled title={nothingToFileHint}>
+                <IconDownload /> ECR text file
+              </button>
+            )}
             {report?.ecr &&
               report.ecr.ready > 0 &&
               (report.ecr.failing === 0 ? (

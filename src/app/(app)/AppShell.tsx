@@ -98,6 +98,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // Restore per-browser sidebar preferences after hydration.
   useEffect(() => {
     try {
+      // Read after hydration so the server and client render the same first frame.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       if (localStorage.getItem(COLLAPSE_KEY) === "1") setCollapsed(true);
     } catch {
       /* storage unavailable — keep defaults */
@@ -107,6 +109,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // Navigating opens the group you landed in (closing the others) and closes the mobile drawer.
   useEffect(() => {
     const g = activeGroupOf(pathname);
+    // Syncing the sidebar to the router: the pathname is external state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (g) setOpenGroups((prev) => (prev.size === 1 && prev.has(g.key) ? prev : new Set([g.key])));
     setMobileOpen(false);
     setFlyout(null);

@@ -15,7 +15,11 @@
 
 # next.js
 /.next/
+# side build folders used by the deploy (see next.config.ts)
+/.next-*/
 /out/
+# which migrations/ files the server has run (scripts/run-migrations.mjs)
+/.migrations-applied
 
 # production
 /build

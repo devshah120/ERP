@@ -277,3 +277,9 @@ Before considering any task complete:
 - [ ] **Navigation & Breadcrumbs**: Verify any new page resolves properly in `navigation.ts` and `findNavMatch()`.
 - [ ] **Test Suite**: Run `npm test` / Vitest tests to ensure existing tests pass.
 
+### CI/CD (`.github/workflows/deploy.yml`)
+- **Every PR and push to `main`** runs `npm run typecheck`, `npm run lint` (errors fail, warnings don't), `npm test` and `npm run build` with placeholder env. A lint error blocks the deploy, so a deliberate `setState` in an effect needs `// eslint-disable-next-line react-hooks/set-state-in-effect` with a one-line reason, as elsewhere in the code.
+- **A push to `main` that passes** deploys over SSH (`git reset --hard origin/main`, `npm ci` only when `package-lock.json` changed), builds into `.next-build` (`NEXT_DIST_DIR`, see `next.config.ts`), runs pending `migrations/*.{js,mjs}` (`npm run migrate`: once each, in filename order, with the server's `.env*` loaded, recorded in `.migrations-applied`), then swaps `.next-build` → `.next` and `pm2 reload`s. A failed build or migration leaves the old build serving.
+- **Repository secrets**: `SERVER_HOST`, `SERVER_USER`, `SERVER_SSH_KEY`, `SERVER_PORT` (default 22), `APP_PATH` (the server checkout), `PM2_APP_NAME` (default `nexora`).
+- **Migrations** are for one-off data changes that must happen before new code runs; make them safe to re-run, since a failed one is retried on the next deploy. Lazy upgrades (like `roleUpgrade.ts`) need no migration.
+

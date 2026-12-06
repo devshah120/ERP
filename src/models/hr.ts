@@ -207,8 +207,12 @@ export const OvertimeSetting = defineMasterModel(
     name: { type: String, required: true, trim: true },
     /** Pay for an overtime hour as a multiple of the hourly rate (1.5 = time and a half). */
     rateMultiplier: { type: Schema.Types.Decimal128, default: "2" },
-    /** Minutes past the shift's end before overtime starts counting. */
+    /** A day's overtime counts only when it reaches this many minutes (then all of it counts). */
     minMinutes: { type: Number, default: 0, min: 0 },
+    /** Time worked on a weekly off counts wholly as overtime. */
+    weeklyOffAsOt: { type: Boolean, default: false },
+    /** Time worked on a holiday counts wholly as overtime. */
+    holidayAsOt: { type: Boolean, default: false },
     description: { type: String, trim: true },
   },
   { uniqueField: "name" }

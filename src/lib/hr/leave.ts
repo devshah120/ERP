@@ -5,11 +5,12 @@ import { Attendance, LeaveApplication, LeaveAllocation, LeaveType, LeaveGroup, H
 import { migrateLegacyGradeGroups } from "./leaveGroups";
 import { recordAudit } from "@/lib/services/auditService";
 import { hasPermission, type AuthContext } from "@/lib/auth/context";
-import { toDay, dayKey, loadCalendar, shiftFor, workingDays } from "./calendar";
+import { toDay, dayKey, loadCalendar, shiftFor, workingDays, todayIn } from "./calendar";
+import { attendancePolicy, assertLeaveCancellable } from "./attendancePolicy";
 import { assertPayrollOpen, type ApprovedRun } from "./attendance";
 import { approvalGate, openApproval, cancelApproval, approvalFingerprint, holdForApproval } from "@/lib/approvals/service";
 import { addColumnFilters, refName } from "@/lib/table/serverFilters";
-import { nextHrNumber, findEmployee, selfEmployee, employeeLabels, employeeWhere, objectId, escapeRegex, pageQuery, type AnyDoc } from "./common";
+import { nextHrNumber, findEmployee, selfEmployee, employeeLabels, employeeWhere, objectId, escapeRegex, pageQuery, businessTimeZone, type AnyDoc } from "./common";
 
 export const applyLeaveSchema = z
   .object({
@@ -376,6 +377,9 @@ export async function cancelLeave(ctx: AuthContext, id: string, opts: { self: bo
   if (app.status === "APPROVED") {
     const rows = await Attendance.find({ businessId: ctx.businessId, leaveApplicationId: app._id }, { date: 1 }).lean<AnyDoc[]>();
     await assertPayrollOpen(ctx.businessId, rows.map((r) => toDay(r.date)));
+    // Attendance Settings → Leave cancellation. A change an approver is releasing was checked when it was raised.
+    const policy = await attendancePolicy(ctx.businessId);
+    if (!opts.approved) assertLeaveCancellable(policy, app, todayIn(await businessTimeZone(ctx.businessId)));
     // Cancelling approved leave gives the days back and clears them from attendance: it may need approval.
     if (!opts.approved) {
       const emp = await Employee.findOne({ _id: app.employeeId, businessId: ctx.businessId }, { employeeCode: 1, name: 1 }).lean<AnyDoc>();
@@ -401,7 +405,31 @@ export async function cancelLeave(ctx: AuthContext, id: string, opts: { self: bo
     const session = await mongoose.startSession();
     try {
       await session.withTransaction(async () => {
-        await Attendance.deleteMany({ businessId: ctx.businessId, leaveApplicationId: app._id }, { session });
+        if (policy.leaveCancelDayStatus === "NULL") {
+          await Attendance.deleteMany({ businessId: ctx.businessId, leaveApplicationId: app._id }, { session });
+        } else {
+          // The settings say the freed days are marked Present or Absent rather than left blank.
+          await Attendance.updateMany(
+            { businessId: ctx.businessId, leaveApplicationId: app._id },
+            {
+              $set: {
+                status: policy.leaveCancelDayStatus,
+                leaveApplicationId: null,
+                leaveIsPaid: true,
+                checkIn: "",
+                checkOut: "",
+                workedMinutes: 0,
+                lateMinutes: 0,
+                earlyMinutes: 0,
+                overtimeMinutes: 0,
+                source: "MANUAL",
+                notes: `Leave ${app.leaveNumber} cancelled`,
+                updatedBy: ctx.userId,
+              },
+            },
+            { session }
+          );
+        }
         app.set({ status: "CANCELLED", decisionNote: opts.note ?? app.decisionNote, updatedBy: ctx.userId });
         await app.save({ session });
       });

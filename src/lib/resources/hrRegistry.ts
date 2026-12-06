@@ -365,6 +365,8 @@ const otSettings: ResourceDefinition = {
         .regex(/^\d{1,2}(\.\d{1,2})?$/, "Enter a rate like 1.5 or 2")
         .refine((v) => Number(v) >= 1, "OT pays at least the normal rate (1)"),
       minMinutes: z.coerce.number().int("Whole minutes only").min(0).max(1440).default(0),
+      weeklyOffAsOt: z.coerce.boolean().default(false),
+      holidayAsOt: z.coerce.boolean().default(false),
       description: optionalText(300),
       status,
     },

@@ -144,6 +144,7 @@ export const NAV_SECTIONS: NavSection[] = [
         children: [
           { href: "/hr/payroll", label: "Generate Payroll", enabled: true, keywords: "salary process payslip pf esi pt tds monthly payroll run" },
           { href: "/hr/payroll/variables", label: "Variable Pay", enabled: true, keywords: "variable others bonus incentive overtime arrears canteen deduction monthly" },
+          { href: "/hr/payroll/overtime", label: "Overtime Calculation", enabled: true, isNew: true, keywords: "overtime ot calculation hours employee extra pay add to payroll weekly off holiday" },
           { href: "/hr/payroll/variables/import", label: "Import Variable Pay", enabled: true, keywords: "import variable others excel upload bonus incentive" },
           { href: "/hr/payroll/approve", label: "Approve / Reject Payroll", enabled: true, keywords: "approve reject draft payroll review" },
           { href: "/hr/payroll/disburse", label: "Disburse Payroll", enabled: true, keywords: "disburse pay salary bank transfer mark paid" },
@@ -738,6 +739,7 @@ const ROUTE_PERMISSIONS: Record<string, string> = {
   "/hr/payroll/variables": "hr-variable-pay.view",
   "/hr/payroll/variables/import": "hr-variable-pay-import.view",
   "/hr/payroll/incentive": "hr-incentive.view",
+  "/hr/payroll/overtime": "hr-overtime.view",
   "/hr-incentive-matrices": "hr-incentive-matrices.view",
   "/hr/payroll/approve": "hr-payroll-approve.view",
   "/hr/payroll/disburse": "hr-payroll-disburse.view",

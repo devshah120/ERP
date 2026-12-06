@@ -264,6 +264,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       // One module per Payroll sub-menu.
       m("hr-payroll", "Generate payroll", ["view", "process"]),
       m("hr-variable-pay", "Variable pay", ["view", "edit"]),
+      m("hr-overtime", "Overtime calculation", ["view", "process"]),
       m("hr-variable-pay-import", "Import variable pay", ["view", "edit"]),
       m("hr-payroll-approve", "Approve / reject payroll", ["view", "approve"]),
       m("hr-payroll-disburse", "Disburse payroll", ["view", "edit"]),
@@ -395,7 +396,7 @@ export function isSelfServiceKey(key: string): boolean {
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 7;
+export const PERMISSIONS_VERSION = 8;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
 export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
@@ -565,6 +566,14 @@ function legacyGrantsV7(): Record<string, string[]> {
   };
 }
 
+/** Version 8: Overtime Calculation, for whoever sees payroll (view) or processes it (post the overtime). */
+function legacyGrantsV8(): Record<string, string[]> {
+  return {
+    "hr-overtime.view": ["hr-payroll.view"],
+    "hr-overtime.process": ["hr-payroll.process"],
+  };
+}
+
 /**
  * Grants per catalog version. A role is given only the grants of versions
  * newer than its own, so a right revoked after an earlier upgrade is never
@@ -578,6 +587,7 @@ export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<s
   5: legacyGrantsV5(),
   6: legacyGrantsV6(),
   7: legacyGrantsV7(),
+  8: legacyGrantsV8(),
 };
 
 /** Every legacy grant of every version (new key → old keys). */

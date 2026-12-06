@@ -44,7 +44,7 @@ export default function SettingsFormView({ sectionKey }: { sectionKey: string })
       .then((v) => !cancelled && setValues(v))
       .catch((err) => !cancelled && setError(err instanceof ApiError ? err.message : "Could not load settings"));
 
-    const refs = section.fields.filter((f) => f.type === "reference" && f.reference);
+    const refs = section.fields.filter((f) => (f.type === "reference" || f.type === "multiReference") && f.reference);
     Promise.all(
       refs.map(async (f) => {
         const res = await apiFetch<{ items: Record<string, unknown>[] }>(`/api/masters/${f.reference!.resource}?pageSize=200&status=ACTIVE`);

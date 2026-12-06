@@ -38,6 +38,28 @@ export default function SimpleField({
     );
   }
 
+  if (field.type === "multiReference") {
+    const chosen = Array.isArray(value) ? (value as string[]) : [];
+    return (
+      <div className={`field ${field.fullWidth ? "fieldSpanFull" : ""}`}>
+        <label id={`${id}-label`}>
+          {field.label}
+          {field.hint && <span className="hint"> · {field.hint}</span>}
+        </label>
+        <div role="group" aria-labelledby={`${id}-label`} style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem 1.25rem" }}>
+          {(options ?? []).length === 0 && <span className="hint">Nothing to choose from yet.</span>}
+          {(options ?? []).map((o) => (
+            <label key={o.value} className="checkboxRow">
+              <input type="checkbox" checked={chosen.includes(o.value)} onChange={(e) => onChange(e.target.checked ? [...chosen, o.value] : chosen.filter((v) => v !== o.value))} />
+              {o.label}
+            </label>
+          ))}
+        </div>
+        {error && <span className="fieldError">{error}</span>}
+      </div>
+    );
+  }
+
   let control;
   switch (field.type) {
     case "textarea":

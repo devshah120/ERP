@@ -79,6 +79,28 @@ export function dayStatusFromHours<T extends string>(p: Pick<AttendancePolicy, "
 }
 
 /**
+ * Refuses cancelling an approved leave the settings don't allow: cancellation
+ * switched off, a leave type that isn't on the list, or a leave that started
+ * further back than the limit. `app` is the leave application; `today` is the
+ * workspace's current day.
+ */
+export function assertLeaveCancellable(
+  p: Pick<AttendancePolicy, "leaveCancelAllowed" | "leaveCancelTypes" | "leaveCancelPastDaysLimit">,
+  app: { leaveTypeId?: unknown; fromDate: Date },
+  today: Date
+): void {
+  if (!p.leaveCancelAllowed) {
+    throw AppError.badRequest("Cancelling approved leave is turned off in Attendance Settings.", "LEAVE_CANCEL_OFF");
+  }
+  if (p.leaveCancelTypes.length > 0 && !p.leaveCancelTypes.includes(String(app.leaveTypeId ?? ""))) {
+    throw AppError.badRequest("This leave type can't be cancelled once approved (Attendance Settings → Leave cancellation).", "LEAVE_CANCEL_TYPE");
+  }
+  if (p.leaveCancelPastDaysLimit > 0 && app.fromDate < addDays(today, -p.leaveCancelPastDaysLimit)) {
+    throw AppError.badRequest(`Leave that started more than ${p.leaveCancelPastDaysLimit} day(s) ago can't be cancelled.`, "LEAVE_CANCEL_PAST_LIMIT");
+  }
+}
+
+/**
  * Refuses HR marking attendance further back than the settings allow: not at
  * all before today when backdating is off, or beyond N days when it has a
  * limit. `today` is the workspace's current day.

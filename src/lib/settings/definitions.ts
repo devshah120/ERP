@@ -105,6 +105,15 @@ export const attendanceRegularizationSchema = z.object({
   allowHalfDay: flag(true),
   markBackdatedApplicable: flag(true),
   markPastDaysLimit: days(0),
+  // Overtime Calculation (src/lib/hr/overtime.ts): per day, or the month's total set against the shift's hours.
+  overtimeMethod: z.enum(["DAILY", "SUMMARY"]).default("DAILY"),
+
+  // Leave cancellation (src/lib/hr/leave.ts, cancelLeave): defaults keep today's behaviour — any approved leave can be
+  // cancelled, whenever, and its days go back to blank.
+  leaveCancelAllowed: flag(true),
+  leaveCancelTypes: z.array(z.string().trim().regex(/^[a-f\d]{24}$/i)).default([]),
+  leaveCancelPastDaysLimit: days(0),
+  leaveCancelDayStatus: z.enum(["NULL", "PRESENT", "ABSENT"]).default("NULL"),
 
   // Shift rounding (minutes)
   roundBeforeIn: z.coerce.number().int().min(0).max(240).default(0),
@@ -376,7 +385,7 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSection> = {
       return issues;
     },
     groups: [
-      { title: "Basic", description: "What attendance may be marked.", fields: ["allowHalfDay", "markBackdatedApplicable", "markPastDaysLimit"] },
+      { title: "Basic", description: "What attendance may be marked.", fields: ["allowHalfDay", "markBackdatedApplicable", "markPastDaysLimit", "overtimeMethod"] },
       {
         title: "Regularization",
         description: "Which days employees may ask to have corrected, and how many.",
@@ -407,6 +416,11 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSection> = {
         fields: ["earlyActivate", "earlyThreshold1", "earlyOccurrences", "earlyPeriodMonths", "earlyPeriodStartMonth", "earlyPenalty", "earlyToleranceActivate", "earlyThreshold2", "earlyTolerancePenalty"],
       },
       {
+        title: "Leave cancellation",
+        description: "Rules for cancelling leave that was already approved. Withdrawing a request that is still pending is never restricted.",
+        fields: ["leaveCancelAllowed", "leaveCancelTypes", "leaveCancelPastDaysLimit", "leaveCancelDayStatus"],
+      },
+      {
         title: "Shift rounding",
         description: "A punch within these minutes of the shift's start or end counts as exactly on time. 0 = no rounding. Applies to punches recorded after you save.",
         fields: ["roundBeforeIn", "roundAfterIn", "roundBeforeOut", "roundAfterOut"],
@@ -416,10 +430,45 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSection> = {
       { name: "allowHalfDay", label: "Allow half day", type: "checkbox", fullWidth: true, hint: "Off: half days can't be marked or requested, and hours short of a full day count as absent" },
       { name: "markBackdatedApplicable", label: "Allow backdated attendance", type: "checkbox", fullWidth: true, hint: "Off: HR can mark only today and later days" },
       { name: "markPastDaysLimit", label: "Past days attendance marking limit (in days)", type: "number", hint: "0 = no limit", showWhen: { field: "markBackdatedApplicable", values: ["true"] } },
+      {
+        name: "overtimeMethod",
+        label: "Overtime calculation method",
+        type: "select",
+        defaultValue: "DAILY",
+        options: [
+          { value: "DAILY", label: "Daily (each day's time past the shift hours)" },
+          { value: "SUMMARY", label: "Summary (the month's total set against the shift hours)" },
+        ],
+        hint: "Used by Payroll → Overtime Calculation",
+      },
       { name: "roundBeforeIn", label: "Before shift in time (minutes)", type: "number", hint: "Punching in this early counts as the shift start" },
       { name: "roundAfterIn", label: "After shift in time (minutes)", type: "number", hint: "Punching in this late counts as the shift start" },
       { name: "roundBeforeOut", label: "Before shift out time (minutes)", type: "number", hint: "Punching out this early counts as the shift end" },
       { name: "roundAfterOut", label: "After shift out time (minutes)", type: "number", hint: "Punching out this late counts as the shift end" },
+      { name: "leaveCancelAllowed", label: "Leave cancellation allowed", type: "checkbox", fullWidth: true, hint: "Off: approved leave can't be cancelled" },
+      {
+        name: "leaveCancelTypes",
+        label: "Leave types that can be cancelled",
+        type: "multiReference",
+        reference: { resource: "hr-leave-types", labelField: "name" },
+        fullWidth: true,
+        hint: "None ticked = every leave type",
+        showWhen: { field: "leaveCancelAllowed", values: ["true"] },
+      },
+      { name: "leaveCancelPastDaysLimit", label: "Limit for backdated leave cancellation (days)", type: "number", hint: "A leave that started more than this many days ago can't be cancelled; 0 = no limit", showWhen: { field: "leaveCancelAllowed", values: ["true"] } },
+      {
+        name: "leaveCancelDayStatus",
+        label: "Attendance status after leave cancellation",
+        type: "select",
+        defaultValue: "NULL",
+        options: [
+          { value: "NULL", label: "Blank (nothing marked)" },
+          { value: "PRESENT", label: "Present" },
+          { value: "ABSENT", label: "Absent" },
+        ],
+        hint: "What each cancelled leave day becomes",
+        showWhen: { field: "leaveCancelAllowed", values: ["true"] },
+      },
       { name: "penaltiesFrom", label: "Rules apply from", type: "date", fullWidth: true, hint: "Late and early rules count days from this date on, so months already paid are never changed. Needed once a rule is on" },
       ...penaltyFields("late"),
       ...penaltyFields("early"),

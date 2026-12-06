@@ -332,7 +332,9 @@ const otSettings = master("hr-ot-settings", "OT Settings", "OT setting", {
   columns: [
     { key: "name", label: "OT setting", filterParam: "name", sortField: "name" },
     { key: "rateMultiplier", label: "Pay rate (× hourly)" },
-    { key: "minMinutes", label: "Starts after (min)", type: "number" },
+    { key: "minMinutes", label: "Minimum (min)", type: "number" },
+    { key: "weeklyOffAsOt", label: "Weekly offs", type: "yesno" },
+    { key: "holidayAsOt", label: "Holidays", type: "yesno" },
     statusColumn,
   ],
   sections: [
@@ -342,7 +344,9 @@ const otSettings = master("hr-ot-settings", "OT Settings", "OT setting", {
       fields: [
         { name: "name", label: "Name", type: "text", required: true, placeholder: "Standard OT" },
         { name: "rateMultiplier", label: "Pay rate (× hourly rate)", type: "text", required: true, defaultValue: "2", hint: "1.5 = time and a half, 2 = double" },
-        { name: "minMinutes", label: "OT starts after (minutes)", type: "number", defaultValue: 0, hint: "Minutes worked past the shift before OT counts" },
+        { name: "minMinutes", label: "Minimum time for OT to count (minutes)", type: "number", defaultValue: 0, hint: "A day's overtime counts only when it reaches this; then all of it counts" },
+        { name: "weeklyOffAsOt", label: "Consider working on weekly offs as OT", type: "checkbox", fullWidth: true },
+        { name: "holidayAsOt", label: "Consider working on holidays as OT", type: "checkbox", fullWidth: true },
         statusField,
         { name: "description", label: "Description", type: "textarea", fullWidth: true },
       ],

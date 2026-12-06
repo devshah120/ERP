@@ -1,5 +1,5 @@
 import type { AuthContext } from "@/lib/auth/context";
-import { getSettings, updateSettings } from "@/lib/settings/service";
+import { assertSectionValid, getSettings, updateSettings } from "@/lib/settings/service";
 import { SETTINGS_SECTIONS } from "@/lib/settings/definitions";
 import { holdForApproval } from "./service";
 import { fieldLabel } from "./resourceApprovals";
@@ -30,6 +30,7 @@ export async function saveSettingsSection(ctx: AuthContext, section: string, inp
   const document = SETTINGS_APPROVALS[section];
   if (def && document && !opts.approved) {
     const value = def.schema.parse(input) as Record<string, unknown>;
+    assertSectionValid(section, value);
     const before = (await getSettings(ctx.businessId, section)) as Record<string, unknown>;
     const changed = Object.keys(value).filter((k) => JSON.stringify(value[k]) !== JSON.stringify(before[k]));
     if (changed.length > 0) {

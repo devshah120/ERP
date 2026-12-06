@@ -33,7 +33,7 @@ interface Sheet {
   employee: { id: string; name: string; code: string; department: string; designation: string; shift: { name: string; startTime: string; endTime: string } } | null;
   locked: boolean;
   days: Day[];
-  summary: { present: number; absent: number; halfDays: number; paidLeave: number; unpaidLeave: number; holidays: number; weeklyOffs: number; onDuty: number; unmarked: number; lateDays: number; lopDays: number } | null;
+  summary: { present: number; absent: number; halfDays: number; paidLeave: number; unpaidLeave: number; holidays: number; weeklyOffs: number; onDuty: number; unmarked: number; lateDays: number; lopDays: number; penaltyDays?: number } | null;
 }
 
 interface Draft {
@@ -251,6 +251,7 @@ export default function EmployeeMonthAttendancePage() {
               ["Weekly offs", s.weeklyOffs],
               ["Not marked", s.unmarked],
               ["Loss of pay", s.lopDays],
+              ...(s.penaltyDays ? ([["  of which late / early penalty", s.penaltyDays]] as [string, number][]) : []),
             ] as [string, number][]
           ).map(([label, value]) => (
             <div key={label} className="hrKpi">

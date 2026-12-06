@@ -1,0 +1,97 @@
+import type { Types } from "mongoose";
+import { AppError } from "@/lib/errors/AppError";
+import { getSettings } from "@/lib/settings/service";
+import type { AttendanceRegularizationSettings } from "@/lib/settings/definitions";
+import { addDays, dayKey } from "./calendar";
+
+/*
+ * Attendance Settings, the rules outside regularization. The screen stores
+ * everything under one section (see attendanceRegularizationSchema); the
+ * regularization fields are read by regularization.ts, the rest here.
+ *
+ *  - Allow half day: HR marking, correction requests and the web punch.
+ *  - Backdated marking: HR's daily and monthly attendance sheets.
+ *  - Shift rounding: wherever check-in / check-out times are turned into late,
+ *    worked and overtime minutes (computeTimes).
+ *
+ * Every default leaves behaviour as it was before the setting existed.
+ */
+
+export type AttendancePolicy = AttendanceRegularizationSettings;
+
+export function attendancePolicy(businessId: Types.ObjectId): Promise<AttendancePolicy> {
+  return getSettings<AttendancePolicy>(businessId, "attendance-regularization");
+}
+
+/* ------------------------------------------------------------------ */
+/* Shift rounding                                                      */
+/* ------------------------------------------------------------------ */
+
+export interface ShiftRounding {
+  beforeIn: number;
+  afterIn: number;
+  beforeOut: number;
+  afterOut: number;
+}
+
+/** The rounding to apply, or undefined when every window is 0 (the common case). */
+export function roundingOf(p: Pick<AttendancePolicy, "roundBeforeIn" | "roundAfterIn" | "roundBeforeOut" | "roundAfterOut">): ShiftRounding | undefined {
+  const r = { beforeIn: p.roundBeforeIn, afterIn: p.roundAfterIn, beforeOut: p.roundBeforeOut, afterOut: p.roundAfterOut };
+  return r.beforeIn || r.afterIn || r.beforeOut || r.afterOut ? r : undefined;
+}
+
+const DAY = 24 * 60;
+
+/** Signed minutes from b to a on a 24-hour clock, in (-720, 720]. */
+export function clockGap(a: number, b: number): number {
+  let d = (((a - b) % DAY) + DAY) % DAY;
+  if (d > DAY / 2) d -= DAY;
+  return d;
+}
+
+/**
+ * A punch (minutes after midnight) within `before` minutes ahead of, or
+ * `after` minutes past, the anchor (the shift's start or end) counts as exactly
+ * the anchor. Works across midnight, so night shifts round too.
+ */
+export function roundPunch(punch: number, anchor: number, before: number, after: number): number {
+  const g = clockGap(punch, anchor);
+  if (g < 0 && -g <= before) return anchor;
+  if (g > 0 && g <= after) return anchor;
+  return punch;
+}
+
+/* ------------------------------------------------------------------ */
+/* Half day and backdated marking                                      */
+/* ------------------------------------------------------------------ */
+
+/** Refuses a half day when the workspace doesn't allow them. */
+export function assertHalfDayAllowed(p: Pick<AttendancePolicy, "allowHalfDay">, statuses: Iterable<string>): void {
+  if (p.allowHalfDay) return;
+  for (const s of statuses) {
+    if (s === "HALF_DAY") throw AppError.badRequest("Half days are not allowed in Attendance Settings.", "HALF_DAY_NOT_ALLOWED");
+  }
+}
+
+/** With half days off, hours short of a full day count as absent instead of a half day. */
+export function dayStatusFromHours<T extends string>(p: Pick<AttendancePolicy, "allowHalfDay">, status: T): T | "ABSENT" {
+  return status === "HALF_DAY" && !p.allowHalfDay ? "ABSENT" : status;
+}
+
+/**
+ * Refuses HR marking attendance further back than the settings allow: not at
+ * all before today when backdating is off, or beyond N days when it has a
+ * limit. `today` is the workspace's current day.
+ */
+export function assertMarkingDatesAllowed(p: Pick<AttendancePolicy, "markBackdatedApplicable" | "markPastDaysLimit">, dates: Date[], today: Date): void {
+  if (p.markBackdatedApplicable && p.markPastDaysLimit === 0) return;
+  const oldest = p.markBackdatedApplicable ? addDays(today, -p.markPastDaysLimit) : today;
+  const tooOld = dates.filter((d) => d < oldest).sort((a, b) => a.getTime() - b.getTime())[0];
+  if (!tooOld) return;
+  throw AppError.badRequest(
+    p.markBackdatedApplicable
+      ? `Attendance can be marked only for the last ${p.markPastDaysLimit} day(s). ${dayKey(tooOld)} is earlier than ${dayKey(oldest)}.`
+      : `Backdated attendance is not allowed in Attendance Settings. ${dayKey(tooOld)} is before today.`,
+    "BACKDATED_ATTENDANCE_NOT_ALLOWED"
+  );
+}

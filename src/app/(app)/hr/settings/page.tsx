@@ -45,7 +45,7 @@ const CATEGORIES: Category[] = [
       { href: "/hr-leave-types", title: "Leave Types", description: "Casual, sick, earned leave and their quotas." },
       { href: "/hr-leave-groups", title: "Leave Groups", description: "Bundles of leave entitlements." },
       { href: "/hr-grade-leave-groups", title: "Assign Leave Group to Grade", description: "Leave entitlement by grade." },
-      { href: "/hr/attendance/regularization", title: "Attendance Regularization", description: "Which days employees may ask to correct." },
+      { href: "/hr/attendance/settings", title: "Attendance Settings", description: "Half days, backdated marking, correction rules and shift rounding." },
       { href: "/hr-attendance-reasons", title: "Attendance Reg. Reasons", description: "Reasons offered on correction requests." },
       { href: "/hr-ot-settings", title: "OT Settings", description: "Overtime pay rules to assign to employees." },
     ],

@@ -34,8 +34,9 @@ export default function SettingsFormView({ sectionKey }: { sectionKey: string })
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
-  // Accordion: the first group starts open.
+  // Accordion: the first group starts open. Tabs: the first tab shows.
   const [openGroup, setOpenGroup] = useState<string | null>(section.groups?.[0]?.title ?? null);
+  const [tab, setTab] = useState(section.groups?.[0]?.title ?? "");
 
   useEffect(() => {
     let cancelled = false;
@@ -99,6 +100,8 @@ export default function SettingsFormView({ sectionKey }: { sectionKey: string })
   }
 
   function renderField(f: FieldConfig) {
+    // A field that depends on a box above it (showWhen) appears only while that box has one of the listed values.
+    if (f.showWhen && !f.showWhen.values.includes(String(values?.[f.showWhen.field] ?? ""))) return null;
     return (
       <SimpleField
         key={f.name}
@@ -152,7 +155,40 @@ export default function SettingsFormView({ sectionKey }: { sectionKey: string })
         {values && (
           <form onSubmit={save}>
             <fieldset disabled={!canEdit} style={{ border: 0, padding: 0, margin: 0 }}>
-              {section.groups ? (
+              {section.groups && section.tabs ? (
+                <>
+                  <div className="tabBar" role="tablist">
+                    {section.groups.map((g) => {
+                      const hasError = g.fields.some((n) => fieldErrors[n]);
+                      return (
+                        <button key={g.title} type="button" role="tab" className="tabBarItem" aria-selected={tab === g.title} onClick={() => setTab(g.title)}>
+                          {g.title}
+                          {hasError && <span className="fieldError" aria-label="has an error"> •</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {section.groups
+                    .filter((g) => g.title === tab)
+                    .map((g) => (
+                      <section key={g.title} className="formSection">
+                        {g.description && (
+                          <div className="formSectionHead">
+                            <div className="formSectionDesc">{g.description}</div>
+                          </div>
+                        )}
+                        <div className="formSectionBody">
+                          <div className="formGrid">
+                            {g.fields
+                              .map((n) => section.fields.find((f) => f.name === n))
+                              .filter((f): f is FieldConfig => Boolean(f))
+                              .map(renderField)}
+                          </div>
+                        </div>
+                      </section>
+                    ))}
+                </>
+              ) : section.groups ? (
                 section.groups.map((g) => {
                   const open = openGroup === g.title;
                   const fields = g.fields.map((n) => section.fields.find((f) => f.name === n)).filter((f): f is FieldConfig => Boolean(f));

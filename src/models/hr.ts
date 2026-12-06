@@ -796,6 +796,8 @@ const attendanceSchema = new Schema(
     checkOut: { type: String, default: "" },
     workedMinutes: { type: Number, default: 0 },
     lateMinutes: { type: Number, default: 0 },
+    /** Minutes the check-out was before the shift's end (0 for days recorded before this was kept). */
+    earlyMinutes: { type: Number, default: 0 },
     overtimeMinutes: { type: Number, default: 0 },
     source: { type: String, enum: ATTENDANCE_SOURCES, default: "MANUAL" },
     leaveApplicationId: { type: Schema.Types.ObjectId, ref: "LeaveApplication", default: null },

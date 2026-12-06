@@ -129,7 +129,7 @@ export const ACTION_EXECUTORS: Record<string, ActionRunner> = {
   },
   "hr-regularization-policy": async (ctx, p) => {
     await saveSettingsSection(withPermissions(ctx, [SETTINGS_SECTIONS[String(p.section)]?.editPermission]), String(p.section), p.input, APPROVED);
-    return "Regularization policy saved";
+    return "Attendance settings saved";
   },
   "hr-leave-cancel": async (ctx, p) => {
     done(await cancelLeave(ctx, String(p.id), { self: false, note: String(p.note ?? ""), approved: true }));

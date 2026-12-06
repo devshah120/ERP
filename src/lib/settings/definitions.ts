@@ -69,13 +69,23 @@ export const printFormatSettingsSchema = z.object(
 );
 
 /**
- * Attendance regularization (correction requests) policy. Read by
- * src/lib/hr/regularization.ts when a request is raised and again when it is
- * approved. Defaults keep the rules that applied before this screen existed:
- * past days, blank days, weekly offs, holidays and punch times allowed;
- * future days and half-day-leave days not. 0 in a limit means no limit.
+ * Attendance Settings (stored under the key "attendance-regularization", which
+ * it started as, so saved values, permissions and approval schemes carry on).
+ * Three groups, each read where the attendance is written:
+ *  - Regularization (correction requests): src/lib/hr/regularization.ts, when a
+ *    request is raised and again when it is approved. Defaults keep the rules
+ *    that applied before: past days, blank days, weekly offs, holidays and
+ *    punch times allowed; future days and half-day-leave days not.
+ *  - Basic (half days, backdated marking): src/lib/hr/attendancePolicy.ts, for
+ *    HR marking, correction requests and the web punch.
+ *  - Shift rounding: src/lib/hr/attendancePolicy.ts, when punch times are read.
+ * 0 in a limit means no limit. Every default keeps the behaviour from before
+ * the setting existed.
  */
 const flag = (def: boolean) => z.coerce.boolean().default(def);
+const periodMonths = z.coerce.number().int().refine((n) => [1, 2, 3, 4, 6, 12].includes(n), "Choose 1, 2, 3, 4, 6 or 12").default(1);
+const penaltyKind = z.enum(["HALF_ABSENT", "ABSENT"]).default("HALF_ABSENT");
+
 export const attendanceRegularizationSchema = z.object({
   applicable: flag(true),
   pastDaysLimit: days(0),
@@ -90,6 +100,41 @@ export const attendanceRegularizationSchema = z.object({
   punchPastDaysLimit: days(0),
   applyOnHalfDayLeave: flag(false),
   skipPolicyOnApproval: flag(false),
+
+  // Basic
+  allowHalfDay: flag(true),
+  markBackdatedApplicable: flag(true),
+  markPastDaysLimit: days(0),
+
+  // Shift rounding (minutes)
+  roundBeforeIn: z.coerce.number().int().min(0).max(240).default(0),
+  roundAfterIn: z.coerce.number().int().min(0).max(240).default(0),
+  roundBeforeOut: z.coerce.number().int().min(0).max(240).default(0),
+  roundAfterOut: z.coerce.number().int().min(0).max(240).default(0),
+
+  // Late coming and early leaving (src/lib/hr/attendancePenalties.ts). Both rules count from this date.
+  penaltiesFrom: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2})?$/, "Enter a date").default(""),
+  // Late coming: a day is late past Threshold 1 minutes (after the shift's grace); every N such days in a period costs the penalty.
+  // Tolerance: a day later than Threshold 2 minutes costs its own penalty at once.
+  lateActivate: flag(false),
+  lateThreshold1: days(0),
+  lateOccurrences: days(0),
+  latePeriodMonths: periodMonths,
+  latePeriodStartMonth: z.coerce.number().int().min(1).max(12).default(1),
+  latePenalty: penaltyKind,
+  lateToleranceActivate: flag(false),
+  lateThreshold2: days(0),
+  lateTolerancePenalty: penaltyKind,
+  // Early leaving: the same, for minutes the check-out is before the shift's end.
+  earlyActivate: flag(false),
+  earlyThreshold1: days(0),
+  earlyOccurrences: days(0),
+  earlyPeriodMonths: periodMonths,
+  earlyPeriodStartMonth: z.coerce.number().int().min(1).max(12).default(1),
+  earlyPenalty: penaltyKind,
+  earlyToleranceActivate: flag(false),
+  earlyThreshold2: days(0),
+  earlyTolerancePenalty: penaltyKind,
 });
 
 /** Dashboard insight keys each notification switch controls. */
@@ -153,6 +198,10 @@ export interface SettingsSection {
   back?: { href: string; label: string };
   /** Collapsible groups (accordion), each listing its field names; without them the fields show as one form. */
   groups?: { title: string; description?: string; fields: string[] }[];
+  /** Show the groups as tabs (one at a time, like a tabbed policy screen) instead of an accordion. */
+  tabs?: boolean;
+  /** Checks that span several fields, run (after the schema) before saving or holding the change for approval; returns the problems found. */
+  validate?: (value: Record<string, unknown>) => { field: string; message: string }[];
   /** Key into PAYROLL_HELP (src/lib/hr/payrollHelp.ts) for the "How this works" panel. */
   help?: string;
 }
@@ -172,6 +221,28 @@ const GENDERS = [
   { value: "BOYS", label: "Boys" },
   { value: "GIRLS", label: "Girls" },
 ];
+
+const MONTH_OPTIONS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].map((label, i) => ({ value: String(i + 1), label }));
+const PENALTY_OPTIONS = [
+  { value: "HALF_ABSENT", label: "Half absent (half a loss-of-pay day)" },
+  { value: "ABSENT", label: "Absent (one loss-of-pay day)" },
+];
+
+/** The form fields of a late-coming ("late") or early-leaving ("early") rule: each box switches on the fields under it. */
+function penaltyFields(p: "late" | "early"): FieldConfig[] {
+  const late = p === "late";
+  return [
+    { name: `${p}Activate`, label: late ? "Activate late marking policy" : "Activate early leaving policy", type: "checkbox", fullWidth: true, hint: late ? "Late days add up to loss-of-pay days" : "Early check-outs add up to loss-of-pay days" },
+    { name: `${p}Threshold1`, label: late ? "Threshold 1 (minutes)" : "Max early allowed (minutes)", type: "number", hint: late ? "A day is late when it is later than this, after the shift's grace" : "A day counts when the check-out is earlier than the shift's end by more than this", showWhen: { field: `${p}Activate`, values: ["true"] } },
+    { name: `${p}Occurrences`, label: "No. of occurrences", type: "number", hint: "Every this many days in a period earn one penalty", showWhen: { field: `${p}Activate`, values: ["true"] } },
+    { name: `${p}PeriodMonths`, label: "Threshold count for penalty (months)", type: "select", defaultValue: "1", options: [1, 2, 3, 4, 6, 12].map((n) => ({ value: String(n), label: String(n) })), hint: "How long a period is", showWhen: { field: `${p}Activate`, values: ["true"] } },
+    { name: `${p}PeriodStartMonth`, label: "Period starts from", type: "select", defaultValue: "1", options: MONTH_OPTIONS, hint: "The month the first period begins; later periods follow", showWhen: { field: `${p}Activate`, values: ["true"] } },
+    { name: `${p}Penalty`, label: "Penalty", type: "select", defaultValue: "HALF_ABSENT", options: PENALTY_OPTIONS, showWhen: { field: `${p}Activate`, values: ["true"] } },
+    { name: `${p}ToleranceActivate`, label: late ? "Activate late coming tolerance" : "Activate early leaving tolerance", type: "checkbox", fullWidth: true, hint: "Penalize a very bad day at once, without waiting for the count" },
+    { name: `${p}Threshold2`, label: late ? "Threshold 2 (minutes)" : "Tolerance limit (minutes)", type: "number", hint: "A day beyond this costs its own penalty and is not counted above", showWhen: { field: `${p}ToleranceActivate`, values: ["true"] } },
+    { name: `${p}TolerancePenalty`, label: "Tolerance penalty", type: "select", defaultValue: "HALF_ABSENT", options: PENALTY_OPTIONS, showWhen: { field: `${p}ToleranceActivate`, values: ["true"] } },
+  ];
+}
 
 export const SETTINGS_SECTIONS: Record<string, SettingsSection> = {
   items: {
@@ -285,13 +356,73 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSection> = {
     key: "attendance-regularization",
     viewPermission: "hr-attendance-regularization.view",
     editPermission: "hr-attendance-regularization.edit",
-    title: "Attendance Regularization",
-    description: "Which days employees may ask to have their attendance corrected, and how many.",
+    title: "Attendance Settings",
+    description: "One place for the attendance rules: what HR may mark, which days employees may ask to correct, and how punch times are rounded.",
     usedBy:
-      "Checked when an employee raises a correction request and again when a manager or HR approves it. Limits count days back (or ahead) from the day the request is raised; 0 means no limit.",
+      "Basic: HR's daily and monthly attendance sheets, correction requests and the web punch. Regularization: checked when an employee raises a correction request and again when a manager or HR approves it (limits count days back or ahead from the day it is raised). Shift rounding: when check-in and check-out times are read, before late minutes, hours worked and overtime are worked out. Late coming and Early leaving: turned into loss-of-pay days in the attendance register, payroll and full and final settlement, from the \"Rules apply from\" date. 0 in a limit means no limit.",
     schema: attendanceRegularizationSchema,
-    back: { href: "/hr/attendance/requests", label: "Attendance corrections" },
+    back: { href: "/hr/attendance", label: "Daily attendance" },
+    tabs: true,
+    validate: (v) => {
+      const issues: { field: string; message: string }[] = [];
+      const on = (k: string) => Boolean(v[k]);
+      if ((on("lateActivate") || on("lateToleranceActivate") || on("earlyActivate") || on("earlyToleranceActivate")) && !v.penaltiesFrom) {
+        issues.push({ field: "penaltiesFrom", message: "Choose the date these rules start from" });
+      }
+      for (const p of ["late", "early"]) {
+        if (on(`${p}Activate`) && !(Number(v[`${p}Occurrences`]) >= 1)) issues.push({ field: `${p}Occurrences`, message: "Enter how many days earn a penalty (1 or more)" });
+        if (on(`${p}ToleranceActivate`) && !(Number(v[`${p}Threshold2`]) >= 1)) issues.push({ field: `${p}Threshold2`, message: "Enter the minutes (1 or more)" });
+      }
+      return issues;
+    },
+    groups: [
+      { title: "Basic", description: "What attendance may be marked.", fields: ["allowHalfDay", "markBackdatedApplicable", "markPastDaysLimit"] },
+      {
+        title: "Regularization",
+        description: "Which days employees may ask to have corrected, and how many.",
+        fields: [
+          "applicable",
+          "pastDaysLimit",
+          "maxDaysPerMonth",
+          "futureApplicable",
+          "futureDaysLimit",
+          "punchPastDaysLimit",
+          "pastBlankAttendance",
+          "futureBlankAttendance",
+          "allowOnWeeklyOffs",
+          "allowOnHolidays",
+          "punchApplicable",
+          "applyOnHalfDayLeave",
+          "skipPolicyOnApproval",
+        ],
+      },
+      {
+        title: "Late coming",
+        description: "Late days add up to loss-of-pay days in the attendance register, payroll and full and final settlement.",
+        fields: ["penaltiesFrom", "lateActivate", "lateThreshold1", "lateOccurrences", "latePeriodMonths", "latePeriodStartMonth", "latePenalty", "lateToleranceActivate", "lateThreshold2", "lateTolerancePenalty"],
+      },
+      {
+        title: "Early leaving",
+        description: "Early check-outs add up the same way. Counted from check-outs recorded after this screen started keeping them; \"Rules apply from\" is on the Late coming tab.",
+        fields: ["earlyActivate", "earlyThreshold1", "earlyOccurrences", "earlyPeriodMonths", "earlyPeriodStartMonth", "earlyPenalty", "earlyToleranceActivate", "earlyThreshold2", "earlyTolerancePenalty"],
+      },
+      {
+        title: "Shift rounding",
+        description: "A punch within these minutes of the shift's start or end counts as exactly on time. 0 = no rounding. Applies to punches recorded after you save.",
+        fields: ["roundBeforeIn", "roundAfterIn", "roundBeforeOut", "roundAfterOut"],
+      },
+    ],
     fields: [
+      { name: "allowHalfDay", label: "Allow half day", type: "checkbox", fullWidth: true, hint: "Off: half days can't be marked or requested, and hours short of a full day count as absent" },
+      { name: "markBackdatedApplicable", label: "Allow backdated attendance", type: "checkbox", fullWidth: true, hint: "Off: HR can mark only today and later days" },
+      { name: "markPastDaysLimit", label: "Past days attendance marking limit (in days)", type: "number", hint: "0 = no limit", showWhen: { field: "markBackdatedApplicable", values: ["true"] } },
+      { name: "roundBeforeIn", label: "Before shift in time (minutes)", type: "number", hint: "Punching in this early counts as the shift start" },
+      { name: "roundAfterIn", label: "After shift in time (minutes)", type: "number", hint: "Punching in this late counts as the shift start" },
+      { name: "roundBeforeOut", label: "Before shift out time (minutes)", type: "number", hint: "Punching out this early counts as the shift end" },
+      { name: "roundAfterOut", label: "After shift out time (minutes)", type: "number", hint: "Punching out this late counts as the shift end" },
+      { name: "penaltiesFrom", label: "Rules apply from", type: "date", fullWidth: true, hint: "Late and early rules count days from this date on, so months already paid are never changed. Needed once a rule is on" },
+      ...penaltyFields("late"),
+      ...penaltyFields("early"),
       { name: "applicable", label: "Attendance regularization applicable", type: "checkbox", fullWidth: true, hint: "Off: employees cannot raise correction requests" },
       { name: "pastDaysLimit", label: "Past days limit (in days)", type: "number", hint: "0 = no limit" },
       { name: "maxDaysPerMonth", label: "Max. regularization days in a month", type: "number", hint: "Pending and approved requests; 0 = no limit" },

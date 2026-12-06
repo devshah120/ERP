@@ -22,7 +22,7 @@ interface Register {
     name: string;
     department: string;
     codes: string[];
-    summary: { present: number; absent: number; halfDays: number; paidLeave: number; unpaidLeave: number; holidays: number; weeklyOffs: number; unmarked: number; lateDays: number; lopDays: number };
+    summary: { present: number; absent: number; halfDays: number; paidLeave: number; unpaidLeave: number; holidays: number; weeklyOffs: number; unmarked: number; lateDays: number; lopDays: number; penaltyDays?: number };
     payableDays: number;
   }[];
 }
@@ -153,8 +153,13 @@ export default function AttendanceRegisterPage() {
                   <td className="regTotal">{r.summary.absent}</td>
                   <td className="regTotal">{r.summary.paidLeave}</td>
                   <td className="regTotal">{r.summary.lateDays}</td>
-                  <td className="regTotal" style={r.summary.lopDays ? { color: "var(--danger)" } : undefined}>
+                  <td
+                    className="regTotal"
+                    style={r.summary.lopDays ? { color: "var(--danger)" } : undefined}
+                    title={r.summary.penaltyDays ? `Includes ${r.summary.penaltyDays} day(s) for late coming / early leaving (Attendance Settings)` : undefined}
+                  >
                     {r.summary.lopDays}
+                    {r.summary.penaltyDays ? <sup> +{r.summary.penaltyDays}</sup> : null}
                   </td>
                   <td className="regTotal">{r.payableDays}</td>
                 </tr>

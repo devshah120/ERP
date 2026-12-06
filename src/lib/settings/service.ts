@@ -11,6 +11,14 @@ import {
   type PrintFormatSettings,
 } from "./definitions";
 
+/** Problems a section's cross-field checks find in already-parsed values; throws a 400 the settings screen shows beside the fields. */
+export function assertSectionValid(section: string, value: Record<string, unknown>): void {
+  const issues = SETTINGS_SECTIONS[section]?.validate?.(value) ?? [];
+  if (issues.length > 0) {
+    throw AppError.badRequest(issues[0].message, "SETTINGS_INVALID", issues.map((i) => ({ path: [i.field], message: i.message })));
+  }
+}
+
 /** Reads one settings section, filling defaults for anything never saved. */
 export async function getSettings<T = Record<string, unknown>>(businessId: Types.ObjectId, section: string): Promise<T> {
   const def = SETTINGS_SECTIONS[section];
@@ -34,6 +42,7 @@ export async function updateSettings(
   const def = SETTINGS_SECTIONS[section];
   if (!def) throw AppError.notFound("Unknown settings section");
   const value = def.schema.parse(input);
+  assertSectionValid(section, value as Record<string, unknown>);
   const before = await getSettings(businessId, section);
 
   await BusinessSettings.updateOne(

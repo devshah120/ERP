@@ -8,6 +8,7 @@ import { toDecimal128 } from "@/lib/documents/decimal128";
 import type { AuthContext } from "@/lib/auth/context";
 import { toDay, dayKey, eachDay, monthRange, loadCalendar, employedDuringFilter } from "./calendar";
 import { summarizeMonth, type AttendanceRow } from "./attendance";
+import { monthPenalties } from "./attendancePenalties";
 import { computePayslip } from "./payrollMath";
 import { statutoryRules } from "./payrollSettings";
 import { approvalGate, cancelApproval, approvalFingerprint } from "@/lib/approvals/service";
@@ -185,7 +186,8 @@ async function calculate(ctx: AuthContext, emp: AnyDoc, input: FnfInput) {
       salaryForMonth(ctx.businessId, [emp], start, end),
     ]);
     const records = new Map<string, AttendanceRow>(rows.map((r) => [dayKey(toDay(r.date)), r]));
-    const { summary } = summarizeMonth(leaving, cal, days, records);
+    const penalty = (await monthPenalties(ctx.businessId, [emp], y, m)).get(String(emp._id))?.lopDays ?? 0;
+    const { summary } = summarizeMonth(leaving, cal, days, records, penalty);
     unmarked += summary.unmarked;
     const s = salaries.get(String(emp._id))!;
     const slip = computePayslip({ structure: s, daysInMonth: days.length, lopDays: summary.lopDays, loans: [], reimbursements: "0", rules, month: m });

@@ -67,6 +67,11 @@ export async function assertRegularizationAllowed(
   if (kind === "WEEKLY_OFF" && !policy.allowOnWeeklyOffs) refuse("That day is a weekly off, which can't be regularized.", "WEEKLY_OFF");
   if (kind === "HOLIDAY" && !policy.allowOnHolidays) refuse(`That day is a holiday (${rule.holidays?.get(dayKey(date))}), which can't be regularized.`, "HOLIDAY");
 
+  // Half days off in Attendance Settings; the worked half of a half-day leave is still the leave's own half day.
+  if (!policy.allowHalfDay && ask.status === "HALF_DAY" && !current?.leaveApplicationId) {
+    refuse("Half days are not allowed in Attendance Settings.", "HALF_DAY_NOT_ALLOWED");
+  }
+
   if (current?.leaveApplicationId) {
     const halfDayLeave = current.status === "HALF_DAY";
     if (!halfDayLeave || !policy.applyOnHalfDayLeave) {
@@ -106,6 +111,7 @@ export async function regularizationOptions(businessId: Types.ObjectId, today: D
   const maxDate = !policy.futureApplicable ? today : policy.futureDaysLimit > 0 ? addDays(today, policy.futureDaysLimit) : null;
   return {
     applicable: policy.applicable,
+    allowHalfDay: policy.allowHalfDay,
     minDate: policy.pastDaysLimit > 0 ? dayKey(addDays(today, -policy.pastDaysLimit)) : null,
     maxDate: maxDate ? dayKey(maxDate) : null,
     punchApplicable: policy.punchApplicable,

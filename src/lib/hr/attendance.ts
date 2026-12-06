@@ -22,6 +22,8 @@ import {
 } from "./calendar";
 import { employeeLabels, selfEmployee, businessTimeZone, objectId, type AnyDoc } from "./common";
 import { holdForApproval } from "@/lib/approvals/service";
+import { attendancePolicy, roundingOf, roundPunch, clockGap, assertHalfDayAllowed, assertMarkingDatesAllowed, dayStatusFromHours, type ShiftRounding } from "./attendancePolicy";
+import { monthPenalties } from "./attendancePenalties";
 
 /** Set by the approval engine when it runs a change its scheme has approved, so it is not held again. */
 export interface ApprovedRun {
@@ -39,11 +41,22 @@ function statusLines(rows: { status: string }[]): { label: string; value: string
 /* Pure rules                                                          */
 /* ------------------------------------------------------------------ */
 
-/** Worked, late and overtime minutes for a day from check-in/out times and the shift. */
-export function computeTimes(shift: ShiftRule, checkIn?: string, checkOut?: string) {
-  const inMin = minutesOf(checkIn);
-  const outMin = minutesOf(checkOut);
+/**
+ * Worked, late, early and overtime minutes for a day from check-in/out times
+ * and the shift. `rounding` (Attendance Settings → Shift rounding) first snaps
+ * a punch near the shift's start or end to exactly that time. Early minutes are
+ * how far before the shift's end the check-out was.
+ */
+export function computeTimes(shift: ShiftRule, checkIn?: string, checkOut?: string, rounding?: ShiftRounding) {
+  let inMin = minutesOf(checkIn);
+  let outMin = minutesOf(checkOut);
   const start = minutesOf(shift.startTime) ?? 0;
+  const end = minutesOf(shift.endTime);
+  if (rounding) {
+    if (inMin !== null) inMin = roundPunch(inMin, start, rounding.beforeIn, rounding.afterIn);
+    if (outMin !== null && end !== null) outMin = roundPunch(outMin, end, rounding.beforeOut, rounding.afterOut);
+  }
+  const earlyMinutes = inMin !== null && outMin !== null && end !== null ? Math.max(0, -clockGap(outMin, end)) : 0;
   const lateMinutes = inMin !== null ? Math.max(0, inMin - start - shift.graceMinutes) : 0;
   let workedMinutes = 0;
   if (inMin !== null && outMin !== null) {
@@ -51,7 +64,7 @@ export function computeTimes(shift: ShiftRule, checkIn?: string, checkOut?: stri
     workedMinutes = outMin >= inMin ? outMin - inMin : outMin + 24 * 60 - inMin;
   }
   const overtimeMinutes = Math.max(0, workedMinutes - shift.fullDayHours * 60);
-  return { workedMinutes, lateMinutes, overtimeMinutes };
+  return { workedMinutes, lateMinutes, earlyMinutes, overtimeMinutes };
 }
 
 /** Day status implied by hours worked: full day, half day, or absent. */
@@ -75,8 +88,10 @@ export interface MonthSummary {
   lateDays: number;
   /** Days before joining or after the last working day. */
   notEmployed: number;
-  /** Loss-of-pay days: absences, unpaid leave, half of each unpaid half day, and days not employed. */
+  /** Loss-of-pay days: absences, unpaid leave, half of each unpaid half day, days not employed, and late / early penalties. */
   lopDays: number;
+  /** Of lopDays, what Attendance Settings' late coming and early leaving rules cost this month. */
+  penaltyDays: number;
 }
 
 export interface AttendanceRow {
@@ -95,12 +110,14 @@ export function summarizeMonth(
   emp: { dateOfJoining: Date; dateOfExit?: Date | null; shiftId?: unknown; holidayCalendarId?: unknown },
   cal: HrCalendar,
   days: Date[],
-  records: Map<string, AttendanceRow>
+  records: Map<string, AttendanceRow>,
+  /** Loss-of-pay days the late / early rules cost this month (monthPenalties); never more than the month has left to lose. */
+  penaltyDays = 0
 ): { codes: string[]; summary: MonthSummary } {
   const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId);
   const joined = toDay(emp.dateOfJoining);
   const exited = emp.dateOfExit ? toDay(emp.dateOfExit) : null;
-  const s: MonthSummary = { present: 0, absent: 0, halfDays: 0, paidLeave: 0, unpaidLeave: 0, holidays: 0, weeklyOffs: 0, onDuty: 0, unmarked: 0, lateDays: 0, notEmployed: 0, lopDays: 0 };
+  const s: MonthSummary = { present: 0, absent: 0, halfDays: 0, paidLeave: 0, unpaidLeave: 0, holidays: 0, weeklyOffs: 0, onDuty: 0, unmarked: 0, lateDays: 0, notEmployed: 0, lopDays: 0, penaltyDays: 0 };
   const codes: string[] = [];
 
   for (const d of days) {
@@ -172,6 +189,10 @@ export function summarizeMonth(
       s.unmarked += 1;
       codes.push("-");
     }
+  }
+  if (penaltyDays > 0) {
+    s.penaltyDays = Math.min(penaltyDays, Math.max(0, days.length - s.lopDays));
+    s.lopDays += s.penaltyDays;
   }
   return { codes, summary: s };
 }
@@ -262,9 +283,16 @@ const WORKING_MARKS = new Set(["PRESENT", "HALF_DAY", "ON_DUTY"]);
  * employee's shift for working statuses and cleared otherwise. Days on
  * approved leave are never passed here.
  */
-function markDayOp(ctx: AuthContext, emp: AnyDoc, shift: ShiftRule, date: Date, row: { status: string; checkIn: string; checkOut: string; notes: string }) {
+function markDayOp(
+  ctx: AuthContext,
+  emp: AnyDoc,
+  shift: ShiftRule,
+  date: Date,
+  row: { status: string; checkIn: string; checkOut: string; notes: string },
+  rounding?: ShiftRounding
+) {
   const working = WORKING_MARKS.has(row.status);
-  const times = working ? computeTimes(shift, row.checkIn, row.checkOut) : { workedMinutes: 0, lateMinutes: 0, overtimeMinutes: 0 };
+  const times = working ? computeTimes(shift, row.checkIn, row.checkOut, rounding) : { workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, overtimeMinutes: 0 };
   return {
     updateOne: {
       filter: { businessId: ctx.businessId, employeeId: emp._id, date },
@@ -311,6 +339,13 @@ export const saveSheetSchema = z.object({
 export async function saveDailySheet(ctx: AuthContext, input: z.infer<typeof saveSheetSchema>, opts: ApprovedRun = {}) {
   const date = toDay(input.date);
   await assertPayrollOpen(ctx.businessId, [date]);
+  const policy = await attendancePolicy(ctx.businessId);
+  // A change an approver is releasing was checked when it was raised.
+  if (!opts.approved) {
+    assertHalfDayAllowed(policy, input.rows.map((r) => r.status));
+    assertMarkingDatesAllowed(policy, [date], todayIn(await businessTimeZone(ctx.businessId)));
+  }
+  const rounding = roundingOf(policy);
 
   const ids = input.rows.map((r) => new Types.ObjectId(r.employeeId));
   const [emps, cal, existing] = await Promise.all([
@@ -331,7 +366,7 @@ export async function saveDailySheet(ctx: AuthContext, input: z.infer<typeof sav
       skipped += 1;
       continue;
     }
-    ops.push(markDayOp(ctx, emp, shiftFor(cal, emp.shiftId, emp.holidayCalendarId), date, row));
+    ops.push(markDayOp(ctx, emp, shiftFor(cal, emp.shiftId, emp.holidayCalendarId), date, row, rounding));
     saved += 1;
   }
   if (!opts.approved && ops.length > 0) {
@@ -410,7 +445,8 @@ export async function employeeMonthSheet(ctx: AuthContext, query: z.infer<typeof
   const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId);
   const joined = toDay(emp.dateOfJoining);
   const exited = emp.dateOfExit ? toDay(emp.dateOfExit) : null;
-  const { summary } = summarizeMonth(emp, cal, days, byDay);
+  const penalty = (await monthPenalties(ctx.businessId, [emp], query.year, query.month)).get(String(emp._id))?.lopDays ?? 0;
+  const { summary } = summarizeMonth(emp, cal, days, byDay, penalty);
   const label = labels.get(String(emp._id));
 
   return {
@@ -472,6 +508,12 @@ export async function saveEmployeeMonth(ctx: AuthContext, input: z.infer<typeof 
     throw AppError.badRequest(`${emp.name} was not on the rolls on some of these days`, "EMPLOYEE_NOT_EMPLOYED");
   }
   await assertPayrollOpen(ctx.businessId, dates);
+  const policy = await attendancePolicy(ctx.businessId);
+  if (!opts.approved) {
+    assertHalfDayAllowed(policy, input.rows.map((r) => r.status));
+    assertMarkingDatesAllowed(policy, dates, todayIn(await businessTimeZone(ctx.businessId)));
+  }
+  const rounding = roundingOf(policy);
 
   const [cal, onLeave] = await Promise.all([
     loadCalendar(ctx.businessId, start, end),
@@ -494,7 +536,7 @@ export async function saveEmployeeMonth(ctx: AuthContext, input: z.infer<typeof 
     });
     if (held) return held;
   }
-  if (rows.length > 0) await Attendance.bulkWrite(rows.map((r) => markDayOp(ctx, emp, shift, toDay(r.date), r)));
+  if (rows.length > 0) await Attendance.bulkWrite(rows.map((r) => markDayOp(ctx, emp, shift, toDay(r.date), r, rounding)));
 
   await recordAudit({
     businessId: ctx.businessId,
@@ -519,10 +561,11 @@ export async function monthlyRegister(ctx: AuthContext, year: number, month: num
   if (filter.employeeId) emps = emps.filter((e) => String(e._id) === filter.employeeId);
   if (filter.departmentId) emps = emps.filter((e) => String(e.departmentId ?? "") === filter.departmentId);
 
-  const [cal, records, labels] = await Promise.all([
+  const [cal, records, labels, penalties] = await Promise.all([
     loadCalendar(ctx.businessId, start, end),
     Attendance.find({ businessId: ctx.businessId, date: { $gte: start, $lte: end }, employeeId: { $in: emps.map((e) => e._id) } }).lean<AnyDoc[]>(),
     employeeLabels(ctx.businessId, emps.map((e) => e._id)),
+    monthPenalties(ctx.businessId, emps, year, month),
   ]);
   const byEmp = new Map<string, Map<string, AnyDoc>>();
   for (const r of records) {
@@ -532,7 +575,7 @@ export async function monthlyRegister(ctx: AuthContext, year: number, month: num
   }
 
   const rows = emps.map((e) => {
-    const { codes, summary } = summarizeMonth(e, cal, days, byEmp.get(String(e._id)) ?? new Map());
+    const { codes, summary } = summarizeMonth(e, cal, days, byEmp.get(String(e._id)) ?? new Map(), penalties.get(String(e._id))?.lopDays ?? 0);
     const label = labels.get(String(e._id));
     return {
       employeeId: String(e._id),
@@ -567,6 +610,8 @@ export async function punch(ctx: AuthContext) {
 
   const cal = await loadCalendar(ctx.businessId, date, date);
   const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId);
+  const policy = await attendancePolicy(ctx.businessId);
+  const rounding = roundingOf(policy);
   const rec = await Attendance.findOne({ businessId: ctx.businessId, employeeId: emp._id, date });
 
   if (rec?.leaveApplicationId && rec.status === "LEAVE") {
@@ -574,7 +619,7 @@ export async function punch(ctx: AuthContext) {
   }
 
   if (!rec || !rec.checkIn) {
-    const times = computeTimes(shift, now, "");
+    const times = computeTimes(shift, now, "", rounding);
     await Attendance.updateOne(
       { businessId: ctx.businessId, employeeId: emp._id, date },
       {
@@ -588,9 +633,9 @@ export async function punch(ctx: AuthContext) {
 
   if (rec.checkOut) throw AppError.badRequest(`You already checked out at ${rec.checkOut} today.`, "ALREADY_CHECKED_OUT");
 
-  const times = computeTimes(shift, rec.checkIn, now);
-  // A half-day leave keeps its status; otherwise the hours decide.
-  const status = rec.leaveApplicationId ? rec.status : statusFromHours(shift, times.workedMinutes);
+  const times = computeTimes(shift, rec.checkIn, now, rounding);
+  // A half-day leave keeps its status; otherwise the hours decide (a half day only where half days are allowed).
+  const status = rec.leaveApplicationId ? rec.status : dayStatusFromHours(policy, statusFromHours(shift, times.workedMinutes));
   rec.set({ checkOut: now, ...times, status, updatedBy: ctx.userId });
   await rec.save();
   return { action: "CHECK_OUT" as const, time: now, date: dayKey(date), workedMinutes: times.workedMinutes, status };
@@ -609,7 +654,8 @@ export async function myAttendance(ctx: AuthContext, year: number, month: number
     LeaveApplication.countDocuments({ businessId: ctx.businessId, employeeId: emp._id, status: "PENDING" }),
   ]);
   const map = new Map(records.map((r) => [dayKey(toDay(r.date)), r]));
-  const { codes, summary } = summarizeMonth(emp, cal, days, map);
+  const penalty = (await monthPenalties(ctx.businessId, [emp], year, month)).get(String(emp._id))?.lopDays ?? 0;
+  const { codes, summary } = summarizeMonth(emp, cal, days, map, penalty);
   const todayRec = await Attendance.findOne({ businessId: ctx.businessId, employeeId: emp._id, date: today }).lean<AnyDoc>();
   const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId);
   return {

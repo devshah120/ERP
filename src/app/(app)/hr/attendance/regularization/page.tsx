@@ -1,6 +1,6 @@
-import SettingsFormView from "@/components/settings/SettingsFormView";
+import { redirect } from "next/navigation";
 
-/** Attendance Regularization: the policy for attendance correction requests (a settings section HR edits). */
-export default function AttendanceRegularizationPage() {
-  return <SettingsFormView sectionKey="attendance-regularization" />;
+/** The regularization policy is now the Regularization tab of Attendance Settings; old links and bookmarks land there. */
+export default function AttendanceRegularizationRedirect() {
+  redirect("/hr/attendance/settings");
 }

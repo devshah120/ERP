@@ -6,6 +6,7 @@ import { recordAudit } from "@/lib/services/auditService";
 import type { AuthContext } from "@/lib/auth/context";
 import { toDay, dayKey, todayIn, loadCalendar, shiftFor } from "./calendar";
 import { computeTimes, assertPayrollOpen } from "./attendance";
+import { roundingOf } from "./attendancePolicy";
 import { directReports } from "./leave";
 import { approvalGate, openApproval, cancelApproval, approvalFingerprint } from "@/lib/approvals/service";
 import { regularizationPolicy, assertRegularizationAllowed, reasonFor } from "./regularization";
@@ -151,7 +152,7 @@ export async function approveCorrection(ctx: AuthContext, id: string, note: stri
   }
 
   const cal = await loadCalendar(ctx.businessId, date, date);
-  const times = computeTimes(shiftFor(cal, emp.shiftId, emp.holidayCalendarId), req.checkIn, req.checkOut);
+  const times = computeTimes(shiftFor(cal, emp.shiftId, emp.holidayCalendarId), req.checkIn, req.checkOut, roundingOf(policy));
   const decidedAs = opts.asManager ? "MANAGER" : "HR";
   const session = await mongoose.startSession();
   try {

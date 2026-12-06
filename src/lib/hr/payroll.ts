@@ -14,6 +14,7 @@ import { toDay, dayKey, eachDay, monthRange, loadCalendar } from "./calendar";
 import { payrollEmployees } from "./holds";
 import { monthVariables, variableKey } from "./variables";
 import { summarizeMonth, type AttendanceRow, type MonthSummary, type ApprovedRun } from "./attendance";
+import { monthPenalties } from "./attendancePenalties";
 import { computePayslip } from "./payrollMath";
 import { statutoryRules, getPayrollSettings } from "./payrollSettings";
 import { approvalGate, cancelApproval, approvalFingerprint, holdForApproval } from "@/lib/approvals/service";
@@ -64,13 +65,14 @@ async function liveSummaries(businessId: Types.ObjectId, year: number, month: nu
   const { start, end } = monthRange(year, month);
   const days = eachDay(start, end);
   const emps = await payrollEmployees(businessId, year, month);
-  const [cal, attendanceBy] = await Promise.all([
+  const [cal, attendanceBy, penalties] = await Promise.all([
     loadCalendar(businessId, start, end),
     monthAttendance(businessId, emps.map((e) => e._id), start, end),
+    monthPenalties(businessId, emps, year, month),
   ]);
   const out = new Map<string, { emp: AnyDoc; summary: MonthSummary }>();
   for (const e of emps) {
-    out.set(String(e._id), { emp: e, summary: summarizeMonth(e, cal, days, attendanceBy.get(String(e._id)) ?? new Map()).summary });
+    out.set(String(e._id), { emp: e, summary: summarizeMonth(e, cal, days, attendanceBy.get(String(e._id)) ?? new Map(), penalties.get(String(e._id))?.lopDays ?? 0).summary });
   }
   return out;
 }
@@ -101,7 +103,7 @@ async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSe
     }
   }
 
-  const [cal, attendanceBy, loans, claims, labels, salaries, variables] = await Promise.all([
+  const [cal, attendanceBy, loans, claims, labels, salaries, variables, penalties] = await Promise.all([
     loadCalendar(ctx.businessId, start, end),
     monthAttendance(ctx.businessId, ids, start, end, session),
     EmployeeLoan.find({
@@ -127,6 +129,7 @@ async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSe
     employeeLabels(ctx.businessId, ids),
     salaryForMonth(ctx.businessId, emps, start, end, session),
     monthVariables(ctx.businessId, run.year, run.month, ids, session),
+    monthPenalties(ctx.businessId, emps, run.year, run.month),
   ]);
   const arrears = await pendingArrearLines(ctx.businessId, ids, session);
   const structures = await SalaryStructure.find({ businessId: ctx.businessId, _id: { $in: emps.map((e) => e.salaryStructureId).filter(Boolean) } }, { name: 1 }).lean<AnyDoc[]>();
@@ -141,7 +144,7 @@ async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSe
 
   for (const e of emps) {
     const key = String(e._id);
-    const { summary } = summarizeMonth(e, cal, days, attendanceBy.get(key) ?? new Map());
+    const { summary } = summarizeMonth(e, cal, days, attendanceBy.get(key) ?? new Map(), penalties.get(key)?.lopDays ?? 0);
     const myLoans = loans.filter((l) => String(l.employeeId) === key);
     const myClaims = claims.filter((c) => String(c.employeeId) === key);
     // The salary in effect during the month (day-weighted if it was revised mid-month).

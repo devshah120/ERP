@@ -727,6 +727,7 @@ function MyCorrections({
 
 interface CorrectionOptions {
   applicable: boolean;
+  allowHalfDay?: boolean;
   minDate: string | null;
   maxDate: string | null;
   punchApplicable: boolean;
@@ -808,7 +809,7 @@ function CorrectionForm({ initialDate, maxDate, onClose, onDone }: { initialDate
         <div className="field">
           <label htmlFor="corr-status">Should be</label>
           <Select id="corr-status" className="select" value={form.status} onChange={(e) => set({ status: e.target.value })}>
-            {CORRECTION_OPTIONS.map((o) => (
+            {CORRECTION_OPTIONS.filter((o) => o.value !== "HALF_DAY" || options?.allowHalfDay !== false).map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>
@@ -879,7 +880,7 @@ function MyAdvances({ allowed }: { allowed: { loanApplicable?: boolean; advanceA
   const types = advanceTypesFor(allowed);
   const [rows, setRows] = useState<AdvanceRow[] | null>(null);
   const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState({ loanType: types[0]?.value ?? "ADVANCE", amount: "", emiAmount: "", reason: "" });
+  const [form, setForm] = useState<{ loanType: string; amount: string; emiAmount: string; reason: string }>({ loanType: types[0]?.value ?? "ADVANCE", amount: "", emiAmount: "", reason: "" });
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 

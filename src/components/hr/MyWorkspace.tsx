@@ -1011,7 +1011,7 @@ function MyAdvances({ allowed }: { allowed: { loanApplicable?: boolean; advanceA
           <div className="formGrid">
             <div className="field">
               <label htmlFor="ma-type">Type</label>
-              <Select id="ma-type" className="select" value={form.loanType} onChange={(e) => setForm({ ...form, loanType: e.target.value })}>
+              <Select id="ma-type" className="select" value={form.loanType} onChange={(e) => setForm({ ...form, loanType: e.target.value as typeof form.loanType })}>
                 {types.map((t) => (
                   <option key={t.value} value={t.value}>
                     {t.label}

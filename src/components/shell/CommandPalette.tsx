@@ -89,6 +89,7 @@ export default function CommandPalette() {
   // Reset each time it opens.
   useEffect(() => {
     if (!paletteOpen) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setQuery("");
     setActive(0);
     setRecords([]);
@@ -163,6 +164,7 @@ export default function CommandPalette() {
     if (!paletteOpen) return;
     const q = query.trim();
     if (q.length < 2) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setRecords([]);
       setSearching(false);
       return;

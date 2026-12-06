@@ -99,6 +99,8 @@ export default function CompanyDetailPage() {
     }
   }, [id, router]);
 
+  // Fetch-on-mount: load() sets state after awaiting the request.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load(); }, [load]);
 
   async function changeStatus(newStatus: "ACTIVE" | "SUSPENDED") {

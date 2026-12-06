@@ -35,12 +35,28 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
 
   /** What every employee must have besides a name and joining date; the structure puts the whole amount in basic. */
   async function requiredEmployeeFields() {
-    const { HrDepartment, Designation, HrGrade, SalaryStructure } = await import("@/models/hr");
+    const { HrDepartment, Designation, HrGrade, SalaryStructure, Shift, Employee, HolidayCalendar } = await import("@/models/hr");
     const id = async (m: { findOne: (f: object) => { lean: <T>() => Promise<T> } }) => String((await m.findOne({ businessId }).lean<{ _id: Types.ObjectId }>())._id);
     const structure =
       (await SalaryStructure.findOne({ businessId, code: "ALL-BASIC" })) ??
       (await SalaryStructure.create({ businessId, code: "ALL-BASIC", name: "All basic", lines: [{ component: "BASIC", calcType: "BALANCE", value: 0 }] }));
-    return { phone: "9820011221", departmentId: await id(HrDepartment as never), designationId: await id(Designation as never), gradeId: await id(HrGrade as never), salaryStructureId: String(structure._id) };
+    // An empty, non-default calendar: the employee keeps the holidays everyone gets.
+    const calendar =
+      (await HolidayCalendar.findOne({ businessId, code: "HC-TEST" })) ??
+      (await HolidayCalendar.create({ businessId, code: "HC-TEST", name: "Test calendar" }));
+    return {
+      phone: "9820011221",
+      departmentId: await id(HrDepartment as never),
+      designationId: await id(Designation as never),
+      gradeId: await id(HrGrade as never),
+      salaryStructureId: String(structure._id),
+      reportingManagerId: await id(Employee as never),
+      shiftId: await id(Shift as never),
+      holidayCalendarId: String(calendar._id),
+      workLocation: "Head office",
+      probationEndDate: "2027-06-30",
+      confirmationDate: "2027-07-01",
+    };
   }
 
   it("provisions an active HRMS workspace with the HR starter setup", async () => {
@@ -119,7 +135,7 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     const { Employee } = await import("@/models/hr");
     const { assertEmployeeSeats } = await import("@/lib/resources/hrRegistry");
     const bId = new Types.ObjectId(businessId);
-    const base = { businessId: bId, dateOfJoining: new Date("2026-09-01"), employmentStatus: "CONFIRMED", pfApplicable: true, ptApplicable: true };
+    const base = { businessId: bId, dateOfJoining: new Date("2026-09-01"), employmentStatus: "CONFIRMED", pfApplicable: true, ptApplicable: true, advanceApplicable: true };
 
     emp.asha = (await Employee.create({ ...base, employeeCode: "EMP-000001", name: "Asha Rao", basic: "15000", hra: "5000", professionalTax: "200" }))._id;
     emp.ravi = (await Employee.create({ ...base, employeeCode: "EMP-000002", name: "Ravi Kumar", basic: "12000", bankAccountNumber: "1234567890", ifscCode: "HDFC0001234" }))._id;
@@ -788,6 +804,8 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     const file = (date: string) => applyLeave(ctx, { employeeId: String(meera!._id), leaveTypeId: String(lop!._id), fromDate: date, toDate: date, halfDay: false, reason: "" }, { self: false });
 
     // Meera reports to nobody yet: the manager can't decide her leave, and the list says so.
+    // (The employee form now insists on a manager, so clear the one she was saved with.)
+    await Employee.updateOne({ _id: meera!._id }, { reportingManagerId: null });
     const first = await file("2027-05-10");
     await expect(approveLeave(manager, first.id, "")).rejects.toMatchObject({ code: "NOT_REPORTING_MANAGER", statusCode: 403 });
     await expect(rejectLeave(manager, first.id, "No")).rejects.toMatchObject({ code: "NOT_REPORTING_MANAGER" });
@@ -1028,6 +1046,8 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     const bid = new Types.ObjectId(businessId);
     const working = { businessId, deletedAt: null, employmentStatus: { $in: ["PROBATION", "CONFIRMED", "ON_NOTICE"] } };
     const [a, b] = await Employee.find(working).sort({ employeeCode: 1 }).limit(2).lean<{ _id: Types.ObjectId; holidayCalendarId: Types.ObjectId | null }[]>();
+    // Start both on no calendar of their own (restored at the end).
+    for (const e of [a, b]) await Employee.updateOne({ _id: e._id }, { holidayCalendarId: null });
 
     const gujarat = await HolidayCalendar.create({ businessId, code: "HC-GJ", name: "Gujarat", isDefault: true });
     const maharashtra = await HolidayCalendar.create({ businessId, code: "HC-MH", name: "Maharashtra" });
@@ -1636,9 +1656,11 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     await updateSettings(ctx.businessId, ctx.userId, "hr-payroll-settings", { salaryAmountBasis: "MONTHLY" });
     await expect(update("hr-employees", e!._id, { ...base, salaryAmount: "1000" })).rejects.toMatchObject({ statusCode: 400 });
 
-    // Mandatory reporting manager (Payroll Settings → Employee configurations).
+    // Mandatory reporting manager (Payroll Settings → Employee configurations; the form now always asks for one).
     await updateSettings(ctx.businessId, ctx.userId, "hr-payroll-settings", { reportingManagerMandatory: true });
-    await expect(create("hr-employees", { ...base, name: "No Manager", employeeCode: "SAL-T-2", salaryAmount: "30000" })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(create("hr-employees", { ...base, name: "No Manager", employeeCode: "SAL-T-2", salaryAmount: "30000", reportingManagerId: "" })).rejects.toMatchObject({
+      issues: [expect.objectContaining({ path: ["reportingManagerId"] })],
+    });
 
     // Restrict salary when a PF-deducted employee has no UAN / PF number.
     await updateSettings(ctx.businessId, ctx.userId, "hr-payroll-settings", { restrictIfPfAccountMissing: true });

@@ -1,0 +1,93 @@
+name: ERP CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push to the same PR/branch cancels the older check run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Placeholders only: the build reads env lazily and never touches the
+    # database, and the tests start their own in-memory MongoDB replica set.
+    env:
+      MONGODB_URI: mongodb://127.0.0.1:1/ci
+      JWT_ACCESS_SECRET: ci-placeholder-access-secret-0123456789abcdef
+      JWT_REFRESH_SECRET: ci-placeholder-refresh-secret-0123456789abcdef
+      SA_JWT_SECRET: ci-placeholder-superadmin-secret-0123456789abc
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Cache MongoDB test binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: mongodb-binaries-${{ runner.os }}-
+      - run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build
+
+  deploy:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: deploy-erp
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          port: ${{ secrets.SERVER_PORT || 22 }}
+          command_timeout: 30m
+          script: |
+            set -e
+            APP="${{ secrets.PM2_APP_NAME || 'nexora' }}"
+            cd ${{ secrets.APP_PATH }}
+
+            OLD=$(git rev-parse HEAD 2>/dev/null || echo none)
+            git fetch origin main
+            git reset --hard origin/main
+
+            # Reinstall only when dependencies changed: npm ci empties
+            # node_modules, which the running app still loads routes from.
+            if [ ! -d node_modules ] || [ "$OLD" = none ] || ! git diff --quiet "$OLD" HEAD -- package-lock.json; then
+              npm ci
+            fi
+
+            # Build beside the live .next. If the build fails, set -e stops here
+            # and the running app is untouched.
+            rm -rf .next-build
+            NEXT_DIST_DIR=.next-build npm run build
+
+            # Each migrations/ file once, in order, before the new build goes
+            # live. A failure stops the deploy with the old build still serving.
+            node scripts/run-migrations.mjs
+
+            # Swap the new build in and restart (a few seconds' blip).
+            rm -rf .next-old
+            [ -d .next ] && mv .next .next-old
+            mv .next-build .next
+            pm2 reload "$APP" --update-env || pm2 start npm --name "$APP" -- start
+            pm2 save
+            rm -rf .next-old

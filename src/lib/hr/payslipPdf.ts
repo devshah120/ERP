@@ -45,6 +45,7 @@ export interface PayslipPrintData {
   netPay: string;
   netPayInWords: string;
   salaryRevisedOn?: string[];
+  leaveDetails?: { code: string; name: string; opening: number | null; credited: number | null; availed: number; balance: number | null }[];
   business: { name: string; tradeName: string; address: string };
 }
 
@@ -207,6 +208,33 @@ function drawPayslip(page: PDFPage, p: PayslipPrintData, f: Fonts, opts: Payslip
   const words = wrap(p.netPayInWords, f.regular, 8.5, width * 0.55);
   words.slice(0, 3).forEach((l, i) => right(l, A4.w - MARGIN - 10, y - 6 - i * 11, 8.5));
   y -= boxH + 10;
+
+  // Leave details
+  const leave = p.leaveDetails ?? [];
+  if (leave.length > 0) {
+    const days = (v: number | null) => (v === null ? "" : v.toFixed(2));
+    const nameW = width * 0.32;
+    const numW = (width - nameW) / 4;
+    const line = (yy: number) => rule(yy - 5);
+    text("Leave Details", MARGIN + width / 2 - f.bold.widthOfTextAtSize("Leave Details", 10) / 2, y, 10, { bold: true });
+    y -= 18;
+    page.drawRectangle({ x: MARGIN, y: y - 5, width, height: rowH, color: SHADE });
+    text("Particulars", MARGIN + 6, y, 9, { bold: true });
+    ["Opening Balance", "Leave Credited", "Leave Availed", "Balance Available"].forEach((h, i) => right(h, MARGIN + nameW + (i + 1) * numW - 6, y, 9, true));
+    y -= rowH;
+    // A page holds the first 14 rows; more leave types than that are summed up in a note.
+    for (const l of leave.slice(0, 14)) {
+      text(`${l.code} - ${l.name}`.slice(0, 34), MARGIN + 6, y, 9);
+      [l.opening, l.credited, l.availed, l.balance].forEach((v, i) => right(days(v), MARGIN + nameW + (i + 1) * numW - 6, y, 9));
+      line(y);
+      y -= rowH;
+    }
+    if (leave.length > 14) {
+      text(`${leave.length - 14} more leave type(s) not shown`, MARGIN + 6, y, 8.5, { color: MUTED });
+      y -= rowH;
+    }
+    y -= 6;
+  }
 
   // Footnotes
   const notes: string[] = [];

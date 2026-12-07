@@ -22,6 +22,7 @@ import { applyDueChanges, salaryForMonth } from "./history";
 import { postPayrollAccrual, postPayrollPayment, reversePayrollAccrual } from "./payrollPosting";
 import { pendingArrearLines, settleArrears, reopenArrears } from "./arrears";
 import type { PayslipPrintData } from "./payslipPdf";
+import { payslipLeaveDetails, type PayslipLeaveLine } from "./payslipLeave";
 import { nextHrNumber, employeeLabels, selfEmployee, monthQuery, monthLabel, type AnyDoc } from "./common";
 
 export const createRunSchema = monthQuery.extend({ notes: z.string().trim().max(500).optional().default("") });
@@ -142,6 +143,9 @@ async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSe
   let totalEmployer = new Decimal(0);
   const slips = [];
 
+  // The leave table of every payslip, as it stands when the draft is made.
+  const leaveTables = await payslipLeaveDetails(ctx.businessId, run.year, run.month, emps.map((e) => ({ employeeId: e._id })));
+
   for (const e of emps) {
     const key = String(e._id);
     const { summary } = summarizeMonth(e, cal, days, attendanceBy.get(key) ?? new Map(), penalties.get(key)?.lopDays ?? 0);
@@ -187,6 +191,7 @@ async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSe
       employeeId: e._id,
       month: run.month,
       year: run.year,
+      leaveDetails: leaveTables.get(key) ?? [],
       employee: {
         code: e.employeeCode,
         name: e.name,
@@ -341,6 +346,7 @@ export async function approveRun(ctx: AuthContext, id: string, input: { payUnmar
   const run = await loadRun(ctx, id);
   if (run.status !== "DRAFT") throw AppError.badRequest(`This payroll is already ${run.status.toLowerCase()}`, "PAYROLL_NOT_DRAFT");
   const slips = await Payslip.find({ businessId: ctx.businessId, payrollRunId: run._id }).lean<AnyDoc[]>();
+  const leaveTables = await payslipLeaveDetails(ctx.businessId, run.year, run.month, slips as { employeeId: unknown }[]);
   if (slips.length === 0) throw AppError.badRequest("This payroll has no payslips", "PAYROLL_EMPTY");
   const { unmarkedDays, unmarkedEmployees } = await assertAttendanceSettled(ctx, run, slips, input.payUnmarkedAsPresent === true);
   await assertNoPendingLeave(ctx, run);
@@ -371,6 +377,13 @@ export async function approveRun(ctx: AuthContext, id: string, input: { payUnmar
         }
       }
       await Payslip.updateMany({ businessId: ctx.businessId, payrollRunId: run._id }, { status: "APPROVED" }, { session });
+      // The leave table as it stands at approval; leave decided since the draft is included.
+      if (slips.length > 0) {
+        await Payslip.bulkWrite(
+          slips.map((s) => ({ updateOne: { filter: { _id: s._id, businessId: ctx.businessId }, update: { $set: { leaveDetails: leaveTables.get(String(s.employeeId)) ?? [] } } } })),
+          { session }
+        );
+      }
       await settleArrears(ctx.businessId, slips.flatMap((s) => s.arrearIds ?? []), run._id, session);
       run.set({ status: "APPROVED", approvedByUserId: ctx.userId, approvedAt: new Date(), unmarkedDaysPaid: unmarkedDays, updatedBy: ctx.userId });
       await run.save({ session });
@@ -614,6 +627,7 @@ function slipRow(s: AnyDoc) {
     holidays: s.holidays,
     weeklyOffs: s.weeklyOffs,
     unmarkedDays: s.unmarkedDays ?? 0,
+    leaveDetails: (s.leaveDetails ?? []).map((l: PayslipLeaveLine) => ({ code: l.code, name: l.name, opening: l.opening ?? null, credited: l.credited ?? null, availed: l.availed, balance: l.balance ?? null })),
     salaryRevisedOn: (s.structure?.revisedOn ?? []).map((x: Date) => dayKey(toDay(x))),
     earnings: lines(s.earnings),
     deductions: lines(s.deductions),
@@ -644,7 +658,16 @@ export async function getPayslip(ctx: AuthContext, id: string, opts: { self: boo
     const emp = await selfEmployee(ctx);
     if (String(slip.employeeId) !== String(emp._id) || !["APPROVED", "PAID"].includes(slip.status)) throw AppError.notFound("Payslip not found");
   }
-  return { ...slipRow(slip), business: await payslipLetterhead(ctx.businessId) };
+  const [withLeave] = await fillLeaveDetails(ctx.businessId, [slip]);
+  return { ...slipRow(withLeave), business: await payslipLetterhead(ctx.businessId) };
+}
+
+/** Payslips made before the leave table was kept get it worked out now (from today's records), without being rewritten. */
+async function fillLeaveDetails(businessId: Types.ObjectId, slips: AnyDoc[]): Promise<AnyDoc[]> {
+  const missing = slips.filter((s) => !s.leaveDetails);
+  if (missing.length === 0) return slips;
+  const tables = await payslipLeaveDetails(businessId, missing[0].year, missing[0].month, missing as { employeeId: unknown }[]);
+  return slips.map((s) => (s.leaveDetails ? s : { ...s, leaveDetails: tables.get(String(s.employeeId)) ?? [] }));
 }
 
 /** Business name and address printed at the top of every payslip. */
@@ -666,7 +689,8 @@ export async function runPayslipsForPrint(ctx: AuthContext, id: string) {
     Payslip.find({ businessId: ctx.businessId, payrollRunId: run._id }).sort({ "employee.code": 1 }).lean<AnyDoc[]>(),
     payslipLetterhead(ctx.businessId),
   ]);
-  return { period: monthLabel(run.month, run.year), runNumber: run.runNumber as string, slips: slips.map((s) => ({ ...slipRow(s), business })) };
+  const filled = await fillLeaveDetails(ctx.businessId, slips);
+  return { period: monthLabel(run.month, run.year), runNumber: run.runNumber as string, slips: filled.map((s) => ({ ...slipRow(s), business })) };
 }
 
 /** The signed-in employee's approved and paid payslips. */

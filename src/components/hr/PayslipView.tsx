@@ -52,6 +52,7 @@ interface Payslip {
   netPayInWords: string;
   /** Days in the month a new salary took effect (earnings are day-weighted). */
   salaryRevisedOn?: string[];
+  leaveDetails?: { code: string; name: string; opening: number | null; credited: number | null; availed: number; balance: number | null }[];
   business: { name: string; tradeName: string; address: string; logoUrl: string | null };
 }
 
@@ -224,6 +225,37 @@ export default function PayslipView({ apiUrl, backHref, backLabel }: { apiUrl: s
             {p.netPayInWords}
           </div>
         </div>
+
+        {p.leaveDetails && p.leaveDetails.length > 0 && (
+          <>
+            <h3 style={{ textAlign: "center", fontSize: "0.9rem", margin: "1.25rem 0 0.5rem" }}>Leave Details</h3>
+            <table className="payslipTable">
+              <thead>
+                <tr>
+                  <th>Particulars</th>
+                  <th style={{ textAlign: "right" }}>Opening Balance</th>
+                  <th style={{ textAlign: "right" }}>Leave Credited</th>
+                  <th style={{ textAlign: "right" }}>Leave Availed</th>
+                  <th style={{ textAlign: "right" }}>Balance Available</th>
+                </tr>
+              </thead>
+              <tbody>
+                {p.leaveDetails.map((l) => (
+                  <tr key={l.code}>
+                    <td title={l.name}>
+                      {l.code} <span className="hrMuted">{l.name}</span>
+                    </td>
+                    {[l.opening, l.credited, l.availed, l.balance].map((v, i) => (
+                      <td key={i} style={{ textAlign: "right" }}>
+                        {v === null ? "" : v.toFixed(2)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
 
         {p.employerContributions.length > 0 && (
           <p className="hrMuted" style={{ marginTop: "0.875rem" }}>

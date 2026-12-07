@@ -20,6 +20,7 @@ import {
   IconTool,
   IconGlobe,
   IconPlug,
+  IconRefresh,
   IconList,
   IconUser,
   IconClock,
@@ -523,6 +524,7 @@ export const NAV_SECTIONS: NavSection[] = [
       // Not built yet: hidden from the menu, search and breadcrumbs until it is.
       { key: "apps", label: "Connected Apps", icon: IconPlug, href: "/apps", soon: true, keywords: "integration connect api apps & integrations" },
       { key: "logs", label: "Audit Trail", icon: IconList, href: "/logs", keywords: "audit logs history who changed activity log" },
+      { key: "recover", label: "Recover", icon: IconRefresh, href: "/recover", keywords: "recover restore undo deleted edited recycle bin trash" },
     ],
   },
 ];
@@ -694,6 +696,7 @@ const ROUTE_PERMISSIONS: Record<string, string> = {
   "/settings/print-formats": "settings-print-formats.view",
   "/settings/notifications": "settings-notifications.view",
   "/logs": "audit-logs.view",
+  "/recover": "recover.view",
   "/approvals/schemes": "approvals.view",
   "/approvals/groups": "approval-groups.view",
 

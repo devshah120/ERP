@@ -10,7 +10,7 @@ import { keepSingleDefault } from "@/lib/hr/holidayCalendars";
 import { shiftHours } from "@/lib/hr/shiftHours";
 import { syncLegacyAssets, assertStatusChange } from "@/lib/hr/assets";
 import { migrateLegacyGradeGroups, assertGradeGroupAllowed } from "@/lib/hr/leaveGroups";
-import { assertContractorParent, assertWorkerContractors } from "@/lib/hr/contractLabour";
+import { assertContractorParent, assertWorkerContractors, dropDeletedContractors } from "@/lib/hr/contractLabour";
 import { prepareEmployeeSalary } from "@/lib/hr/payrollSettings";
 import { structureProblems, type StructureLine } from "@/lib/hr/salaryStructureMath";
 import { Contractor, ContractWorker, LabourIncentiveMatrix, CONTRACT_STATUSES, SKILL_CATEGORIES, OVERTIME_RATE_TYPES, LABOUR_INCENTIVE_PERIODS, LABOUR_INCENTIVE_BASES, PAYOUT_SAME_MONTH, PAYOUT_NEXT_MONTH } from "@/models/contractLabour";
@@ -671,6 +671,10 @@ const contractWorkers = define("hr-contract-workers", "Contract worker", {
   sortableFields: ["workerCode", "name", "dateOfJoining", "createdAt"],
   defaultSort: "workerCode",
   defaultSortDir: "asc",
+  // An edit drops contractors deleted since the worker was saved: the form can't show them, so they would block every save.
+  prepareWrite: async (ctx, input, before) => {
+    if (before) await dropDeletedContractors(ctx.businessId, input);
+  },
   validateCreate: async (ctx, _side, input) => assertWorkerContractors(ctx.businessId, input.contractorIds),
   validateUpdate: async (ctx, _side, _before, input) => assertWorkerContractors(ctx.businessId, input.contractorIds),
   toDocument: documentConverter({

@@ -11,6 +11,8 @@ import { serializeDoc } from "@/lib/resources/serialize";
 import type { ResourceDefinition } from "@/lib/resources/types";
 import type { HeldResult } from "@/lib/approvals/catalog";
 import { holdResourceWrite } from "@/lib/approvals/resourceApprovals";
+import { assertDeletable, deleteImpact, blockerText, adviceFor } from "@/lib/recover/dependencies";
+import { softDeleteWithCopy, rawRecord, copyEdit } from "@/lib/recover/store";
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -146,6 +148,8 @@ export function getHandler(def: ResourceDefinition) {
 
 /** Options for the write cores below: `approved` = the approval engine is running a change its scheme has approved, so it is not held again. */
 export interface ResourceWriteOptions {
+  /** Delete: also delete the linked records the user chose to ("delete these workers too"). */
+  cascade?: boolean;
   approved?: boolean;
   /** Approved update: the record's updatedAt when the change was sent; a later edit makes the held change stale. */
   baseUpdatedAt?: string | null;
@@ -214,11 +218,16 @@ export async function updateResourceRecord(def: ResourceDefinition, ctx: AuthCon
     if (held) return { held };
   }
 
+  // The values as they were, for Recover. Not employees: their edits also write employment history, which a plain revert would not undo.
+  const recoverable = def.key !== "hr-employees";
+  const rawBefore = recoverable ? await rawRecord(def.model, ctx.businessId, new Types.ObjectId(id)) : null;
+
   const doc = await repo.findByIdAndUpdate(ctx.businessId, id, update);
   if (!doc) throw AppError.notFound(`${def.label} not found`);
 
   await auditWrite(ctx, def, "UPDATE", doc._id, serializeDoc(before), update);
   if (def.afterWrite) await def.afterWrite(ctx, "UPDATE", doc, before, side);
+  if (recoverable) await copyEdit(ctx, { resource: def.key, label: def.label, model: def.model, id: doc._id, before: rawBefore });
   return { doc: serializeDoc(doc) as Record<string, unknown> };
 }
 
@@ -233,19 +242,39 @@ export async function deleteResourceRecord(def: ResourceDefinition, ctx: AuthCon
   const repo = new TenantRepository(def.model);
   const current = await repo.findOne(ctx.businessId, { _id: id, ...NOT_DELETED, ...def.baseFilter });
   if (!current) throw AppError.notFound(`${def.label} not found`);
+  // Linked money, stock or open work refuses the delete (checked again when an approval releases it).
+  const impact = await assertDeletable(def.key, def.label, ctx.businessId, current, { cascade: opts.cascade });
   if (!opts.approved) {
     const held = await holdResourceWrite(ctx, def, { op: "delete", id, before: current });
     if (held) return { held };
   }
-  const doc = await repo.findByIdAndUpdate(ctx.businessId, id, {
-    deletedAt: new Date(),
-    status: "INACTIVE",
-    updatedBy: ctx.userId,
-  });
-  if (!doc) throw AppError.notFound(`${def.label} not found`);
+  // Soft delete, keeping a copy (with anything deleted or unlinked along with it) for the Recover screen.
+  const documentId = new Types.ObjectId(id);
+  await softDeleteWithCopy(ctx, { resource: def.key, label: def.label, model: def.model, id: documentId, impact });
 
-  await auditWrite(ctx, def, "DELETE", doc._id, undefined, undefined);
+  await auditWrite(ctx, def, "DELETE", documentId, undefined, undefined);
   return { deleted: true };
+}
+
+/** What deleting this record would be refused for, take with it or unlink — for the confirmation dialog. */
+export function impactHandler(def: ResourceDefinition) {
+  return async (req: NextRequest, id: string) => {
+    const ctx = getAuthContext(req);
+    requirePermission(ctx, def.permissions.delete);
+    if (!Types.ObjectId.isValid(id)) throw AppError.notFound(`${def.label} not found`);
+    const current = await new TenantRepository(def.model).findOne(ctx.businessId, { _id: id, ...NOT_DELETED, ...def.baseFilter });
+    if (!current) throw AppError.notFound(`${def.label} not found`);
+    // Asked as "delete them too": the blockers left then are the ones no choice removes.
+    const [plain, withCascade] = await Promise.all([deleteImpact(def.key, ctx.businessId, current), deleteImpact(def.key, ctx.businessId, current, { cascade: true })]);
+    const group = (list: { label: string; ids: unknown[]; names: string[] }[]) => list.map((l) => ({ label: l.label, count: l.ids.length, names: l.names.slice(0, 10) }));
+    return ok({
+      blockers: withCascade.blockers.map(blockerText),
+      advice: adviceFor(def.key),
+      optional: group(plain.cascade.filter((c) => c.optional)),
+      cascade: group(plain.cascade.filter((c) => !c.optional)),
+      detach: group(plain.detach),
+    });
+  };
 }
 
 export function createHandler(def: ResourceDefinition) {
@@ -272,7 +301,7 @@ export function deleteHandler(def: ResourceDefinition) {
   return async (req: NextRequest, id: string) => {
     const ctx = getAuthContext(req);
     requirePermission(ctx, def.permissions.delete);
-    const res = await deleteResourceRecord(def, ctx, id);
+    const res = await deleteResourceRecord(def, ctx, id, { cascade: req.nextUrl.searchParams.get("cascade") === "1" });
     if ("held" in res) return ok(res.held, res.held.approvalMessage, 202);
     return ok(null, `${def.label} deleted successfully`);
   };

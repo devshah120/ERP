@@ -15,7 +15,7 @@ import ExportButton, { type ExportButtonHandle } from "@/components/table/Export
 import ImportDialog from "@/components/table/ImportDialog";
 import RowActions, { type RowAction } from "@/components/table/RowActions";
 import BulkActionBar from "@/components/table/BulkActionBar";
-import ConfirmDialog from "@/components/table/ConfirmDialog";
+import DeleteDialog from "@/components/resource/DeleteDialog";
 import { getImportDefinition } from "@/lib/import/registry";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
@@ -242,12 +242,12 @@ export default function ResourceListView({ config }: { config: ResourceUi }) {
     });
   }
 
-  async function runDelete(ids: string[]) {
+  async function runDelete(ids: string[], cascade = false) {
     setConfirmBusy(true);
     setConfirmError(null);
 
     const results = await Promise.allSettled(
-      ids.map((id) => apiFetch(`${config.apiPath}/${id}`, { method: "DELETE" }))
+      ids.map((id) => apiFetch(`${config.apiPath}/${id}${cascade ? "?cascade=1" : ""}`, { method: "DELETE" }))
     );
     const failed = results.filter((r) => r.status === "rejected");
     setConfirmBusy(false);
@@ -621,14 +621,15 @@ export default function ResourceListView({ config }: { config: ResourceUi }) {
       </div>
 
       {confirm && (
-        <ConfirmDialog
+        <DeleteDialog
+          // One record: show what it is linked to. Several: the server checks each.
+          recordUrl={confirm.ids.length === 1 ? `${config.apiPath}/${confirm.ids[0]}` : undefined}
           title={`Delete ${confirm.ids.length === 1 ? singularLower : "records"}?`}
           message={`${confirm.label} will be marked deleted and hidden from listings. Historical documents that reference it keep working — nothing is removed from the database.`}
-          confirmLabel="Delete"
           busy={confirmBusy}
           error={confirmError}
           onCancel={() => setConfirm(null)}
-          onConfirm={() => runDelete(confirm.ids)}
+          onConfirm={(cascade) => runDelete(confirm.ids, cascade)}
         />
       )}
 

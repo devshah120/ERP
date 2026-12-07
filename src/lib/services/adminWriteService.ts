@@ -11,6 +11,7 @@ import { recordAudit } from "@/lib/services/auditService";
 import { ALL_PERMISSION_KEYS, PERMISSIONS_VERSION } from "@/lib/auth/permissionCatalog";
 import { upgradeBusinessRoles } from "@/lib/auth/roleUpgrade";
 import type { AuthContext } from "@/lib/auth/context";
+import { copyBeforeHardDelete } from "@/lib/recover/store";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyDoc = any;
@@ -254,6 +255,7 @@ export async function deleteRole(id: string, ctx: AuthContext) {
     );
   }
 
+  await copyBeforeHardDelete(ctx, { resource: "roles", label: "Role", model: Role, id: role._id });
   await Role.deleteOne({ _id: role._id, businessId: ctx.businessId });
   await recordAudit({
     businessId: ctx.businessId,

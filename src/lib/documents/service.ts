@@ -15,6 +15,7 @@ import { documentApprovalRecord } from "./transitions";
 import { approvalDocument } from "@/lib/approvals/catalog";
 import { restartIfChanged, currentApproverLabel } from "@/lib/approvals/service";
 import type { AuthContext } from "@/lib/auth/context";
+import { copyBeforeHardDelete } from "@/lib/recover/store";
 
 interface LineInputShape {
   itemId: string;
@@ -458,6 +459,7 @@ export async function deleteDraftDocument(docTypeKey: string, id: string, ctx: A
   }
 
   const snapshot = serializeDoc(doc);
+  await copyBeforeHardDelete(ctx, { resource: def.key, label: def.label, model: def.model, id: doc._id });
   await def.model.deleteOne({ _id: doc._id, businessId: ctx.businessId });
 
   await recordAudit({

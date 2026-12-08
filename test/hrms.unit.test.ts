@@ -142,8 +142,8 @@ const shift: ShiftRule = { id: "s", name: "General", startTime: "09:30", endTime
 
 describe("attendance rules", () => {
   it("works out late, worked and overtime minutes", () => {
-    expect(computeTimes(shift, "09:40", "18:30")).toEqual({ workedMinutes: 530, lateMinutes: 0, overtimeMinutes: 50 });
-    expect(computeTimes(shift, "10:00", "14:00")).toEqual({ workedMinutes: 240, lateMinutes: 15, overtimeMinutes: 0 });
+    expect(computeTimes(shift, "09:40", "18:30")).toEqual({ workedMinutes: 530, lateMinutes: 0, earlyMinutes: 0, overtimeMinutes: 50 });
+    expect(computeTimes(shift, "10:00", "14:00")).toEqual({ workedMinutes: 240, lateMinutes: 15, earlyMinutes: 270, overtimeMinutes: 0 });
     expect(computeTimes(shift, "22:00", "06:00").workedMinutes).toBe(480);
     expect(statusFromHours(shift, 480)).toBe("PRESENT");
     expect(statusFromHours(shift, 300)).toBe("HALF_DAY");
@@ -440,7 +440,7 @@ describe("attendance incentive matrix", () => {
   });
 
   it("counts present days with the matrix's options", () => {
-    const s = { present: 240.5, absent: 3, halfDays: 1, paidLeave: 6, unpaidLeave: 0, holidays: 10, weeklyOffs: 52, onDuty: 4, unmarked: 5, lateDays: 0, notEmployed: 0, lopDays: 3.5 };
+    const s = { present: 240.5, absent: 3, halfDays: 1, paidLeave: 6, unpaidLeave: 0, holidays: 10, weeklyOffs: 52, onDuty: 4, unmarked: 5, lateDays: 0, notEmployed: 0, lopDays: 3.5, penaltyDays: 0 };
     expect(eligibleDays(s, { countOnDuty: true, countUnmarked: true, countPaidLeave: false })).toBe(249.5);
     expect(eligibleDays(s, { countOnDuty: true, countUnmarked: true, countPaidLeave: true })).toBe(255.5);
     expect(eligibleDays(s, { countOnDuty: false, countUnmarked: false, countPaidLeave: false })).toBe(240.5);

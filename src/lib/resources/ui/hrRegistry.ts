@@ -289,6 +289,41 @@ const leaveGroups = master("hr-leave-groups", "Leave Groups", "Leave group", {
   ],
 });
 
+const ROTATION_SHIFT_REF = { resource: "hr-shifts", labelField: "name" };
+
+const shiftRotations = master("hr-shift-rotations", "Shift Rotation", "Shift rotation", {
+  columns: [
+    { key: "employeeId", label: "Employee", type: "reference", reference: EMPLOYEE_REF, filterParam: "employee" },
+    { key: "shift1Id", label: "1st shift", type: "reference", reference: ROTATION_SHIFT_REF, filterParam: "shift" },
+    { key: "shift2Id", label: "2nd shift", type: "reference", reference: ROTATION_SHIFT_REF },
+    { key: "shift3Id", label: "3rd shift", type: "reference", reference: ROTATION_SHIFT_REF },
+    { key: "shift4Id", label: "4th shift", type: "reference", reference: ROTATION_SHIFT_REF },
+    { key: "rotateEveryDays", label: "Changes every (days)", type: "number", sortField: "rotateEveryDays" },
+    { key: "fromDate", label: "From", type: "date", sortField: "fromDate" },
+    { key: "toDate", label: "To", type: "date", sortField: "toDate" },
+    statusColumn,
+  ],
+  sections: [
+    {
+      label: "Rotation",
+      description:
+        "The employee works the 1st shift, then the 2nd, and so on, changing every so many days from the start date, then starts again with the 1st. Leave the 2nd–4th shifts blank for a fixed shift over these dates. While a rotation covers a day it replaces the employee's own shift (timings, late marks and weekly offs); where two overlap, the one starting later wins. Several employees at once: Import from Excel.",
+      fields: [
+        { name: "employeeId", label: "Employee", type: "reference", reference: EMPLOYEE_REF, required: true },
+        { name: "rotateEveryDays", label: "Change shift every (days)", type: "number", required: true, defaultValue: 7, hint: "7 = weekly rotation, 1 = daily" },
+        { name: "fromDate", label: "From date", type: "date", required: true, hint: "The 1st shift starts on this day" },
+        { name: "toDate", label: "To date", type: "date", hint: "Blank = until changed", sendBlank: true },
+        { name: "shift1Id", label: "1st shift", type: "reference", reference: ROTATION_SHIFT_REF, required: true },
+        { name: "shift2Id", label: "2nd shift", type: "reference", reference: ROTATION_SHIFT_REF, hint: "Optional", sendBlank: true },
+        { name: "shift3Id", label: "3rd shift", type: "reference", reference: ROTATION_SHIFT_REF, hint: "Optional", sendBlank: true },
+        { name: "shift4Id", label: "4th shift", type: "reference", reference: ROTATION_SHIFT_REF, hint: "Optional", sendBlank: true },
+        statusField,
+        { name: "notes", label: "Notes", type: "textarea", fullWidth: true },
+      ],
+    },
+  ],
+});
+
 const gradeLeaveGroups = master("hr-grade-leave-groups", "Assign Leave Group to Grade", "Leave group assignment", {
   columns: [
     { key: "leaveGroupId", label: "Leave group", type: "reference", reference: LEAVE_GROUP_REF, filterParam: "leaveGroup" },
@@ -1211,6 +1246,7 @@ export const HR_RESOURCE_UI: Record<string, ResourceUi> = {
   "hr-designations": designations,
   "hr-grades": grades,
   "hr-shifts": shifts,
+  "hr-shift-rotations": shiftRotations,
   "hr-holidays": holidays,
   "hr-holiday-calendars": holidayCalendars,
   "hr-leave-types": leaveTypes,

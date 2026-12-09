@@ -33,7 +33,7 @@ async function leaveMonth(ctx: AuthContext, year: number, month: number) {
   }
 
   const rows = emps.map((e) => {
-    const shift = shiftFor(cal, e.shiftId, e.holidayCalendarId);
+    const shift = shiftFor(cal, e.shiftId, e.holidayCalendarId, e._id);
     const joined = toDay(e.dateOfJoining);
     const exited = e.dateOfExit ? toDay(e.dateOfExit) : null;
     const own = appsOf.get(String(e._id)) ?? [];

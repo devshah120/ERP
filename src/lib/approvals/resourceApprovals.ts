@@ -23,6 +23,7 @@ export type ResourceOp = "create" | "update" | "delete" | "import";
 /** Resource → document for every operation. */
 const ALL_OPS: Record<string, string> = {
   "hr-shifts": "hr-shift-change",
+  "hr-shift-rotations": "hr-shift-rotation",
   "hr-holidays": "hr-holiday-change",
   "hr-holiday-calendars": "hr-holiday-change",
   "hr-salary-structures": "hr-payroll-setup",

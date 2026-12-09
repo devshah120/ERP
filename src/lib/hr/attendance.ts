@@ -14,6 +14,7 @@ import {
   nowTimeIn,
   loadCalendar,
   shiftFor,
+  ruleOn,
   holidaysFor,
   dayKind,
   employeesDuring,
@@ -68,6 +69,11 @@ export function computeTimes(shift: ShiftRule, checkIn?: string, checkOut?: stri
 }
 
 /** Day status implied by hours worked: full day, half day, or absent. */
+/** "Night 22:00–06:00". */
+function shiftLabel(s: ShiftRule): string {
+  return `${s.name} ${s.startTime}–${s.endTime}`;
+}
+
 export function statusFromHours(shift: ShiftRule, workedMinutes: number): "PRESENT" | "HALF_DAY" | "ABSENT" {
   if (workedMinutes >= shift.fullDayHours * 60) return "PRESENT";
   if (workedMinutes >= shift.halfDayHours * 60) return "HALF_DAY";
@@ -107,14 +113,14 @@ export interface AttendanceRow {
  * the records, so payroll and the register can never disagree.
  */
 export function summarizeMonth(
-  emp: { dateOfJoining: Date; dateOfExit?: Date | null; shiftId?: unknown; holidayCalendarId?: unknown },
+  emp: { _id?: unknown; dateOfJoining: Date; dateOfExit?: Date | null; shiftId?: unknown; holidayCalendarId?: unknown },
   cal: HrCalendar,
   days: Date[],
   records: Map<string, AttendanceRow>,
   /** Loss-of-pay days the late / early rules cost this month (monthPenalties); never more than the month has left to lose. */
   penaltyDays = 0
 ): { codes: string[]; summary: MonthSummary } {
-  const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId);
+  const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id);
   const joined = toDay(emp.dateOfJoining);
   const exited = emp.dateOfExit ? toDay(emp.dateOfExit) : null;
   const s: MonthSummary = { present: 0, absent: 0, halfDays: 0, paidLeave: 0, unpaidLeave: 0, holidays: 0, weeklyOffs: 0, onDuty: 0, unmarked: 0, lateDays: 0, notEmployed: 0, lopDays: 0, penaltyDays: 0 };
@@ -233,7 +239,8 @@ export async function dailySheet(ctx: AuthContext, dateStr: string) {
   const locked = await PayrollRun.exists({ businessId: ctx.businessId, year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, status: { $in: ["APPROVED", "PAID"] } });
 
   const rows = emps.map((e) => {
-    const shift = shiftFor(cal, e.shiftId, e.holidayCalendarId);
+    // The shift worked that day (a rotation's, else their own).
+    const shift = ruleOn(shiftFor(cal, e.shiftId, e.holidayCalendarId, e._id), date);
     const kind = dayKind(cal, shift, date);
     const rec = byEmp.get(String(e._id));
     const label = labels.get(String(e._id));
@@ -292,7 +299,7 @@ function markDayOp(
   rounding?: ShiftRounding
 ) {
   const working = WORKING_MARKS.has(row.status);
-  const times = working ? computeTimes(shift, row.checkIn, row.checkOut, rounding) : { workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, overtimeMinutes: 0 };
+  const times = working ? computeTimes(ruleOn(shift, date), row.checkIn, row.checkOut, rounding) : { workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, overtimeMinutes: 0 };
   return {
     updateOne: {
       filter: { businessId: ctx.businessId, employeeId: emp._id, date },
@@ -366,7 +373,7 @@ export async function saveDailySheet(ctx: AuthContext, input: z.infer<typeof sav
       skipped += 1;
       continue;
     }
-    ops.push(markDayOp(ctx, emp, shiftFor(cal, emp.shiftId, emp.holidayCalendarId), date, row, rounding));
+    ops.push(markDayOp(ctx, emp, shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id), date, row, rounding));
     saved += 1;
   }
   // An import's preview runs every check above without writing or asking for approval.
@@ -444,7 +451,7 @@ export async function employeeMonthSheet(ctx: AuthContext, query: z.infer<typeof
     employeeLabels(ctx.businessId, [emp._id]),
   ]);
   const byDay = new Map(records.map((r) => [dayKey(toDay(r.date)), r]));
-  const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId);
+  const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id);
   const joined = toDay(emp.dateOfJoining);
   const exited = emp.dateOfExit ? toDay(emp.dateOfExit) : null;
   const penalty = (await monthPenalties(ctx.businessId, [emp], query.year, query.month)).get(String(emp._id))?.lopDays ?? 0;
@@ -462,6 +469,8 @@ export async function employeeMonthSheet(ctx: AuthContext, query: z.infer<typeof
       department: label?.department ?? "",
       designation: label?.designation ?? "",
       shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime },
+      /** On a Shift Rotation in this month: each day carries the shift worked (`days[].shift`). */
+      rotating: Boolean(shift.rotations),
     },
     locked: Boolean(locked),
     days: days.map((d) => {
@@ -472,6 +481,7 @@ export async function employeeMonthSheet(ctx: AuthContext, query: z.infer<typeof
         weekday: d.getUTCDay(),
         dayKind: kind,
         holiday: shift.holidays?.get(dayKey(d)) ?? null,
+        shift: shift.rotations ? shiftLabel(ruleOn(shift, d)) : null,
         employed: d >= joined && (!exited || d <= exited),
         suggested: kind === "HOLIDAY" ? "HOLIDAY" : kind === "WEEKLY_OFF" ? "WEEKLY_OFF" : "PRESENT",
         record: rec
@@ -522,7 +532,7 @@ export async function saveEmployeeMonth(ctx: AuthContext, input: z.infer<typeof 
     Attendance.find({ businessId: ctx.businessId, employeeId: emp._id, date: { $in: dates }, leaveApplicationId: { $ne: null } }, { date: 1 }).lean<AnyDoc[]>(),
   ]);
   const leaveDays = new Set(onLeave.map((r) => dayKey(toDay(r.date))));
-  const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId);
+  const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id);
   const rows = input.rows.filter((r) => !leaveDays.has(r.date));
   const monthKey = `${input.year}-${String(input.month).padStart(2, "0")}`;
   // An import's preview runs every check above without writing or asking for approval.
@@ -613,7 +623,7 @@ export async function punch(ctx: AuthContext) {
   await assertPayrollOpen(ctx.businessId, [date]);
 
   const cal = await loadCalendar(ctx.businessId, date, date);
-  const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId);
+  const shift = ruleOn(shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id), date);
   const policy = await attendancePolicy(ctx.businessId);
   const rounding = roundingOf(policy);
   const rec = await Attendance.findOne({ businessId: ctx.businessId, employeeId: emp._id, date });
@@ -661,14 +671,14 @@ export async function myAttendance(ctx: AuthContext, year: number, month: number
   const penalty = (await monthPenalties(ctx.businessId, [emp], year, month)).get(String(emp._id))?.lopDays ?? 0;
   const { codes, summary } = summarizeMonth(emp, cal, days, map, penalty);
   const todayRec = await Attendance.findOne({ businessId: ctx.businessId, employeeId: emp._id, date: today }).lean<AnyDoc>();
-  const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId);
+  const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id);
   return {
     today: {
       date: dayKey(today),
       checkIn: todayRec?.checkIn ?? "",
       checkOut: todayRec?.checkOut ?? "",
       status: todayRec?.status ?? null,
-      shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime },
+      shift: (({ name, startTime, endTime }) => ({ name, startTime, endTime }))(ruleOn(shift, today)),
     },
     days: days.map((d, i) => ({
       date: dayKey(d),

@@ -98,7 +98,7 @@ export async function form10(ctx: AuthContext, year: number, month: number): Pro
   for (const e of emps) {
     const id = String(e._id);
     const g = byEmp.get(id)!;
-    const shiftHours = shiftFor(cal, e.shiftId, e.holidayCalendarId).fullDayHours || 8;
+    const shiftHours = shiftFor(cal, e.shiftId, e.holidayCalendarId, e._id).fullDayHours || 8;
     const normal = grossOf(salaries.get(id)).dividedBy(WAGE_DAYS).dividedBy(shiftHours);
     const rate = normal.times(OVERTIME_MULTIPLE).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
     const ot = rate.times(g.minutes).dividedBy(60).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);

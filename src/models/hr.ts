@@ -127,6 +127,33 @@ export const Shift = defineMasterModel("Shift", {
 });
 
 /**
+ * Shift Rotation: an employee works `shift1Id`, then `shift2Id`, … (blank
+ * slots skipped), changing every `rotateEveryDays` days, counted from
+ * `fromDate`, until `toDate` (null = open-ended). On a day covered by a
+ * rotation it replaces the employee's own shift; where rotations overlap the
+ * one starting latest wins, so a new rotation takes over from an old one
+ * without editing it. See `ruleOn()` in src/lib/hr/calendar.ts.
+ */
+export const ShiftRotation = defineMasterModel(
+  "ShiftRotation",
+  {
+    employeeId: { type: Schema.Types.ObjectId, ref: "Employee", required: true },
+    shift1Id: { type: Schema.Types.ObjectId, ref: "Shift", required: true },
+    shift2Id: { type: Schema.Types.ObjectId, ref: "Shift", default: null },
+    shift3Id: { type: Schema.Types.ObjectId, ref: "Shift", default: null },
+    shift4Id: { type: Schema.Types.ObjectId, ref: "Shift", default: null },
+    rotateEveryDays: { type: Number, default: 7, min: 1 },
+    fromDate: { type: Date, required: true },
+    toDate: { type: Date, default: null },
+    notes: { type: String, trim: true },
+  },
+  { indexes: [{ employeeId: 1, fromDate: -1 }, { fromDate: 1, toDate: 1 }] }
+);
+
+/** The slots of a rotation in order. */
+export const ROTATION_SHIFT_FIELDS = ["shift1Id", "shift2Id", "shift3Id", "shift4Id"] as const;
+
+/**
  * A set of holidays for a group of employees, e.g. a state or a site. An
  * employee follows their own calendar (Employee.holidayCalendarId) or, with
  * none, the default one. Holidays on no calendar apply to everyone.

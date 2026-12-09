@@ -8,6 +8,7 @@ import { linkedUserFrom, checkUserLink, linkUser } from "@/lib/hr/employeeLogin"
 import { ensureAttendanceReasons } from "@/lib/hr/regularization";
 import { keepSingleDefault } from "@/lib/hr/holidayCalendars";
 import { shiftHours } from "@/lib/hr/shiftHours";
+import { assertRotation } from "@/lib/hr/shiftRotation";
 import { syncLegacyAssets, assertStatusChange } from "@/lib/hr/assets";
 import { migrateLegacyGradeGroups, assertGradeGroupAllowed } from "@/lib/hr/leaveGroups";
 import { assertContractorParent, assertWorkerContractors, dropDeletedContractors } from "@/lib/hr/contractLabour";
@@ -20,6 +21,7 @@ import {
   Designation,
   HrGrade,
   Shift,
+  ShiftRotation,
   Holiday,
   HolidayCalendar,
   LeaveType,
@@ -247,6 +249,39 @@ const shifts = define("hr-shifts", "Shift", {
     return rest.startTime && rest.endTime ? { ...rest, ...shiftHours(String(rest.startTime), String(rest.endTime)) } : rest;
   },
 });
+
+/** Shift Rotation: an employee's shifts in turn over a date range (manual or Excel import), with its own permissions. */
+const shiftRotations: ResourceDefinition = {
+  ...define("hr-shift-rotations", "Shift rotation", {
+    model: ShiftRotation,
+    fields: {
+      employeeId: idRef("Choose the employee"),
+      shift1Id: idRef("Choose the first shift"),
+      shift2Id: optionalRef,
+      shift3Id: optionalRef,
+      shift4Id: optionalRef,
+      rotateEveryDays: z.coerce.number({ error: "Enter the number of days" }).int("Whole days only").min(1, "At least 1 day").max(366, "At most 366 days").default(7),
+      fromDate: requiredDate,
+      toDate: optionalDate,
+      notes: optionalText(500),
+      status,
+    },
+    refine: dateOrder("fromDate", "toDate", "The end date is before the start date"),
+    searchFields: ["notes"],
+    filterFields: {},
+    refFilters: {
+      employee: { path: "employeeId", model: Employee, field: "name" },
+      shift: { path: "shift1Id", model: Shift, field: "name" },
+    },
+    sortableFields: ["fromDate", "toDate", "rotateEveryDays", "createdAt"],
+    defaultSort: "fromDate",
+    defaultSortDir: "desc",
+    validateCreate: async (ctx, _side, input) => assertRotation(ctx.businessId, input),
+    validateUpdate: async (ctx, _side, before, input) => assertRotation(ctx.businessId, { ...before, ...input }),
+    toDocument: documentConverter({ refs: ["employeeId", "shift1Id", "shift2Id", "shift3Id", "shift4Id"], dates: ["fromDate", "toDate"] }),
+  }),
+  permissions: permissionsFor("hr-shift-rotations"),
+};
 
 const holidays = define("hr-holidays", "Holiday", {
   model: Holiday,
@@ -1068,6 +1103,7 @@ export const HR_RESOURCES: Record<string, ResourceDefinition> = {
   "hr-designations": designations,
   "hr-grades": grades,
   "hr-shifts": shifts,
+  "hr-shift-rotations": shiftRotations,
   "hr-holidays": holidays,
   "hr-holiday-calendars": holidayCalendars,
   "hr-leave-types": leaveTypes,

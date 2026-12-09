@@ -5,7 +5,7 @@ import type { AuthContext } from "@/lib/auth/context";
 import { parseDay, type ParsedSheet } from "@/lib/import/service";
 import type { ImportPreviewResult, ImportPreviewRow, ImportRowError } from "@/lib/import/types";
 import { Attendance } from "@/models/hr";
-import { dayKey, dayKind, eachDay, employeesDuring, loadCalendar, monthRange, shiftFor, toDay, todayIn } from "./calendar";
+import { dayKey, dayKind, eachDay, employeesDuring, loadCalendar, monthRange, ruleOn, shiftFor, toDay, todayIn } from "./calendar";
 import { computeTimes, saveDailySheet, saveEmployeeMonth, statusFromHours } from "./attendance";
 import { attendancePolicy, dayStatusFromHours, roundingOf } from "./attendancePolicy";
 import { isHeld } from "@/lib/approvals/catalog";
@@ -270,7 +270,7 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
       continue;
     }
 
-    const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId);
+    const shift = ruleOn(shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id), toDay(date));
     let derived = false;
     if (status === undefined) {
       status = dayStatusFromHours(policy, statusFromHours(shift, computeTimes(shift, checkIn as string, checkOut as string, rounding).workedMinutes));
@@ -415,7 +415,7 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
 
   const rows: string[][] = [];
   for (const e of employees) {
-    const shift = shiftFor(cal, e.shiftId, e.holidayCalendarId);
+    const shift = shiftFor(cal, e.shiftId, e.holidayCalendarId, e._id);
     for (const d of days) {
       const k = dayKey(d);
       if (!employedOn(e, k)) continue;

@@ -22,6 +22,8 @@ interface Day {
   weekday: number;
   dayKind: "WORKING" | "WEEKLY_OFF" | "HOLIDAY";
   holiday: string | null;
+  /** The shift worked that day, when the employee is on a Shift Rotation. */
+  shift?: string | null;
   employed: boolean;
   suggested: string;
   record: { status: string; checkIn: string; checkOut: string; workedMinutes: number; lateMinutes: number; notes: string; source: string; fromLeave: boolean } | null;
@@ -31,7 +33,7 @@ interface Sheet {
   year: number;
   month: number;
   employees: { id: string; name: string; code: string }[];
-  employee: { id: string; name: string; code: string; department: string; designation: string; shift: { name: string; startTime: string; endTime: string } } | null;
+  employee: { id: string; name: string; code: string; department: string; designation: string; shift: { name: string; startTime: string; endTime: string }; rotating?: boolean } | null;
   locked: boolean;
   days: Day[];
   summary: { present: number; absent: number; halfDays: number; paidLeave: number; unpaidLeave: number; holidays: number; weeklyOffs: number; onDuty: number; unmarked: number; lateDays: number; lopDays: number; penaltyDays?: number } | null;
@@ -193,7 +195,7 @@ export default function EmployeeMonthAttendancePage() {
         title="Monthly attendance"
         description={
           sheet?.employee
-            ? `${sheet.employee.name} · ${sheet.employee.code}${sheet.employee.department ? ` · ${sheet.employee.department}` : ""} · ${sheet.employee.shift.name} ${sheet.employee.shift.startTime}–${sheet.employee.shift.endTime}`
+            ? `${sheet.employee.name} · ${sheet.employee.code}${sheet.employee.department ? ` · ${sheet.employee.department}` : ""} · ${sheet.employee.rotating ? "Shift rotation (shift shown per day)" : `${sheet.employee.shift.name} ${sheet.employee.shift.startTime}–${sheet.employee.shift.endTime}`}`
             : "Mark one employee's whole month at once. Days nobody marks are paid as present."
         }
         actions={
@@ -361,7 +363,7 @@ export default function EmployeeMonthAttendancePage() {
                       <strong>{Number(d.date.slice(8, 10))}</strong> {MONTH_NAMES[period.month - 1].slice(0, 3)}
                       <span className="hrMuted"> · {WEEKDAY_SHORT[d.weekday]}</span>
                     </td>
-                    <td className="hrMuted">{d.holiday ?? (d.dayKind === "WEEKLY_OFF" ? "Weekly off" : "")}</td>
+                    <td className="hrMuted">{d.holiday ?? (d.dayKind === "WEEKLY_OFF" ? "Weekly off" : d.shift ?? "")}</td>
                     <td>
                       {!d.employed ? (
                         <span className="hrMuted">Not employed</span>

@@ -151,7 +151,6 @@ export default function OrgTreePage() {
             <div className="orgLine" title={n.designation}>
               {n.designation || <span className="cellMuted">No designation</span>}
             </div>
-            {n.location && <div className="orgLine">{n.location}</div>}
             {n.department && <div className="orgDept">{n.department}</div>}
           </div>
           {kids.length > 0 && (

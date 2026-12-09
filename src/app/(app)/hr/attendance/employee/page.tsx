@@ -66,6 +66,9 @@ function stepMonth(p: { year: number; month: number }, n: number) {
   return { year: p.year + Math.floor(m / 12), month: ((m % 12) + 12) % 12 + 1 };
 }
 
+/** The bulk bar's choice: blank times keep each selected day's own. */
+const NO_BULK = { status: "PRESENT", checkIn: "", checkOut: "" };
+
 /** Monthly attendance: mark one employee's whole month in one go. */
 export default function EmployeeMonthAttendancePage() {
   const { hasPermission } = useAuth();
@@ -76,7 +79,7 @@ export default function EmployeeMonthAttendancePage() {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [dirty, setDirty] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [bulkStatus, setBulkStatus] = useState("PRESENT");
+  const [bulk, setBulk] = useState(NO_BULK);
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   /** A switch to another employee or month waiting for "discard changes?". */
@@ -109,6 +112,7 @@ export default function EmployeeMonthAttendancePage() {
       setDrafts(next);
       setDirty(new Set());
       setSelected(new Set());
+      setBulk(NO_BULK);
     } catch (err) {
       setError(err);
     }
@@ -148,11 +152,19 @@ export default function EmployeeMonthAttendancePage() {
     setDirty(changed);
   }
 
+  /** Status for every selected day; in / out times only where one was typed (blank keeps each day's own). */
   function applyToSelected() {
     const next = { ...drafts };
     const changed = new Set(dirty);
+    const working = WORKING.has(bulk.status);
     for (const date of selected) {
-      next[date] = { ...next[date], status: bulkStatus, ...(WORKING.has(bulkStatus) ? {} : { checkIn: "", checkOut: "" }) };
+      const d = next[date];
+      next[date] = {
+        ...d,
+        status: bulk.status,
+        checkIn: working ? bulk.checkIn || d.checkIn : "",
+        checkOut: working ? bulk.checkOut || d.checkOut : "",
+      };
       changed.add(date);
     }
     setDrafts(next);
@@ -271,13 +283,19 @@ export default function EmployeeMonthAttendancePage() {
           <span>
             <strong>{selected.size}</strong> day{selected.size === 1 ? "" : "s"} selected
           </span>
-          <Select className="select" style={{ width: "auto" }} value={bulkStatus} onChange={(e) => setBulkStatus(e.target.value)} aria-label="Status for the selected days">
+          <Select className="select" style={{ width: "auto" }} value={bulk.status} onChange={(e) => setBulk({ ...bulk, status: e.target.value })} aria-label="Status for the selected days">
             {STATUSES.map((st) => (
               <option key={st.value} value={st.value}>
                 {st.label}
               </option>
             ))}
           </Select>
+          {WORKING.has(bulk.status) && (
+            <>
+              <input type="time" className="input attTime" value={bulk.checkIn} onChange={(e) => setBulk({ ...bulk, checkIn: e.target.value })} aria-label="Check in for the selected days" title="In time (blank keeps each day's own)" />
+              <input type="time" className="input attTime" value={bulk.checkOut} onChange={(e) => setBulk({ ...bulk, checkOut: e.target.value })} aria-label="Check out for the selected days" title="Out time (blank keeps each day's own)" />
+            </>
+          )}
           <button type="button" className="button buttonPrimary buttonSm" onClick={applyToSelected}>
             Apply to selected
           </button>

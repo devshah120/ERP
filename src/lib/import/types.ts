@@ -42,6 +42,8 @@ export interface ImportDefinition {
   fields: ImportFieldDef[];
   /** Field used to detect rows that already exist. */
   duplicateKey?: { path: string; header: string };
+  /** More fields that must be unique, e.g. a code typed in the file: a row whose value is taken is a duplicate too. */
+  extraDuplicateKeys?: { path: string; header: string }[];
   /**
    * Also run the resource's own pre-save checks (`prepareWrite`, `validateCreate`) on every row in the
    * preview, so a row the form would refuse (salary that can't be split, punch card already used) is

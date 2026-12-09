@@ -239,13 +239,16 @@ export async function previewImport(
   }
 
   // Existing records for duplicate detection.
+  const dupKeys = def.duplicateKey ? [def.duplicateKey, ...(def.extraDuplicateKeys ?? [])] : [];
   const existing = new Set<string>();
-  if (def.duplicateKey && resourceDef) {
+  if (dupKeys.length > 0 && resourceDef) {
     const repo = new TenantRepository(resourceDef.model);
     const docs = await repo.find(ctx.businessId, { deletedAt: null });
     for (const d of docs) {
-      const value = getPath(d.toObject ? d.toObject() : d, def.duplicateKey.path);
-      if (value) existing.add(String(value).trim().toLowerCase());
+      for (const k of dupKeys) {
+        const value = getPath(d.toObject ? d.toObject() : d, k.path);
+        if (value) existing.add(`${k.path}:${String(value).trim().toLowerCase()}`);
+      }
     }
   }
 
@@ -382,19 +385,19 @@ export async function previewImport(
 
     // Duplicates — against the database and within the file itself.
     let duplicate = false;
-    if (def.duplicateKey) {
-      const value = String(getPath(payload, def.duplicateKey.path) ?? "").trim().toLowerCase();
-      if (value) {
-        if (existing.has(value)) duplicate = true;
-        if (seenInFile.has(value)) {
-          errors.push({
-            row: raw.rowNumber,
-            column: def.duplicateKey.header,
-            message: `"${value}" appears more than once in this file`,
-          });
-        }
-        seenInFile.add(value);
+    for (const k of dupKeys) {
+      const value = String(getPath(payload, k.path) ?? "").trim().toLowerCase();
+      if (!value) continue;
+      const id = `${k.path}:${value}`;
+      if (existing.has(id)) duplicate = true;
+      if (seenInFile.has(id)) {
+        errors.push({
+          row: raw.rowNumber,
+          column: k.header,
+          message: `"${value}" appears more than once in this file`,
+        });
       }
+      seenInFile.add(id);
     }
 
     rows.push({ row: raw.rowNumber, values: payload, errors, duplicate, ...(summary && errors.length === 0 ? { summary } : {}) });

@@ -248,6 +248,46 @@ IMPORTS["hr-assets"] = {
   ],
 };
 
+/**
+ * Departments and Designations (HRMS). The two masters don't refer to each other: both are picked on the
+ * employee, so import them before the employees file. A department's head is an employee, so it can only be
+ * named once that employee exists (blank on a first import; set it later on the form).
+ */
+IMPORTS["hr-departments"] = {
+  resource: "hr-departments",
+  title: "Departments",
+  duplicateKey: { path: "name", header: "Department" },
+  extraDuplicateKeys: [{ path: "code", header: "Code" }],
+  workspaceLists: true,
+  fields: [
+    { header: "Department", path: "name", required: true, type: "text", hint: "2–150 characters. A name already in use is treated as a duplicate", example: "Human Resources" },
+    { header: "Code", path: "code", type: "text", hint: "Leave blank to number automatically (DEP-…). A code already in use is treated as a duplicate", example: "" },
+    {
+      header: "Department Head",
+      path: "headEmployeeId",
+      hint: "Optional. Employee Code or name of an employee that already exists; leave blank if there is none yet",
+      example: "",
+      lookup: { resource: "hr-employees", matchField: ["employeeCode", "name"], label: "Employee", listField: "employeeCode" },
+    },
+    { header: "Cost Centre", path: "costCenter", type: "text", hint: "Optional", example: "" },
+    { header: "Description", path: "description", type: "text", hint: "Optional", example: "" },
+    { header: "Status", path: "status", options: ["ACTIVE", "INACTIVE"], hint: "Blank = ACTIVE", example: "ACTIVE" },
+  ],
+};
+
+IMPORTS["hr-designations"] = {
+  resource: "hr-designations",
+  title: "Designations",
+  duplicateKey: { path: "name", header: "Designation" },
+  extraDuplicateKeys: [{ path: "code", header: "Code" }],
+  fields: [
+    { header: "Designation", path: "name", required: true, type: "text", hint: "2–150 characters. A name already in use is treated as a duplicate", example: "Senior Executive" },
+    { header: "Code", path: "code", type: "text", hint: "Leave blank to number automatically (DSG-…). A code already in use is treated as a duplicate", example: "" },
+    { header: "Description", path: "description", type: "text", hint: "Optional", example: "" },
+    { header: "Status", path: "status", options: ["ACTIVE", "INACTIVE"], hint: "Blank = ACTIVE", example: "ACTIVE" },
+  ],
+};
+
 const YES_NO = ["Yes", "No"];
 const byCodeOrName = (resource: string, label: string) => ({ resource, matchField: ["code", "name"], label });
 

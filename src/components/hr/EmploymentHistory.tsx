@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import Modal from "@/components/ui/Modal";
@@ -25,9 +25,12 @@ interface Change {
 
 interface History {
   items: Change[];
-  current: Record<string, string | boolean>;
-  options: Record<"departments" | "designations" | "branches" | "managers", { id: string; name: string }[]>;
+  current: Record<string, string | boolean> & { extraHeads?: { code: string; amount: string }[] };
+  options: Record<"departments" | "designations" | "branches" | "managers", { id: string; name: string }[]> & { salaryHeads?: { code: string; name: string }[] };
 }
+
+/** Form key of an added salary head (HR Settings → Salary Heads). */
+const HEAD_PREFIX = "head:";
 
 const TYPE_LABELS: Record<string, string> = {
   JOINED: "Joined",
@@ -39,7 +42,8 @@ const TYPE_LABELS: Record<string, string> = {
 };
 
 type FieldKind = "ref" | "text" | "money" | "flag" | "select";
-const FIELDS: { key: string; label: string; kind: FieldKind; options?: "departments" | "designations" | "branches" | "managers"; labels?: Record<string, string> }[] = [
+type FormField = { key: string; label: string; kind: FieldKind; options?: "departments" | "designations" | "branches" | "managers"; labels?: Record<string, string> };
+const FIELDS: FormField[] = [
   { key: "designationId", label: "Designation", kind: "ref", options: "designations" },
   { key: "departmentId", label: "Department", kind: "ref", options: "departments" },
   { key: "reportingManagerId", label: "Reporting manager", kind: "ref", options: "managers" },
@@ -60,7 +64,7 @@ const FIELDS: { key: string; label: string; kind: FieldKind; options?: "departme
 ];
 
 const SALARY = ["basic", "hra", "conveyance", "specialAllowance", "otherAllowance", "professionalTax", "monthlyTds", "pfApplicable", "esiApplicable", "ptApplicable"];
-/** Which fields each kind of change shows; a correction shows everything. */
+/** Which fields each kind of change shows; a correction shows everything. Added heads show wherever the earnings do. */
 const FIELDS_FOR: Record<string, string[]> = {
   SALARY_REVISION: SALARY,
   PROMOTION: ["designationId", "departmentId", "reportingManagerId", ...SALARY.slice(0, 5)],
@@ -69,11 +73,26 @@ const FIELDS_FOR: Record<string, string[]> = {
   CORRECTION: FIELDS.map((f) => f.key),
 };
 
+/** The fields of the form: the fixed ones, with an amount per added head right after Other allowance. */
+function formFields(heads: { code: string; name: string }[]): FormField[] {
+  const at = FIELDS.findIndex((f) => f.key === "otherAllowance") + 1;
+  const extra: FormField[] = heads.map((h) => ({ key: `${HEAD_PREFIX}${h.code}`, label: h.name, kind: "money" }));
+  return [...FIELDS.slice(0, at), ...extra, ...FIELDS.slice(at)];
+}
+
 function display(field: string, value: string, money: boolean): string {
   if (money) return formatMoney(value);
   if (field === "employmentStatus") return EMPLOYMENT_STATUS_LABELS[value] ?? value;
   if (field === "employmentType") return EMPLOYMENT_TYPE_LABELS[value] ?? value;
   return value;
+}
+
+/** The employee's current values, with each added head as a money field of its own ("0.00" when not paid it). */
+function flatCurrent(data: History): Record<string, string | boolean> {
+  const flat: Record<string, string | boolean> = {};
+  for (const [k, v] of Object.entries(data.current)) if (k !== "extraHeads") flat[k] = v as string | boolean;
+  for (const h of data.options.salaryHeads ?? []) flat[`${HEAD_PREFIX}${h.code}`] = data.current.extraHeads?.find((x) => x.code === h.code)?.amount ?? "0.00";
+  return flat;
 }
 
 function todayKey() {
@@ -211,19 +230,27 @@ function ChangeForm({ employeeId, data, onClose, onDone }: { employeeId: string;
   const [changeType, setChangeType] = useState("SALARY_REVISION");
   const [effectiveDate, setEffectiveDate] = useState(todayKey());
   const [reason, setReason] = useState("");
-  const [values, setValues] = useState<Record<string, string | boolean>>(() => ({ ...data.current }));
+  const heads = data.options.salaryHeads ?? [];
+  const current = flatCurrent(data);
+  const [values, setValues] = useState<Record<string, string | boolean>>(() => ({ ...current }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const shown = useMemo(() => FIELDS.filter((f) => FIELDS_FOR[changeType].includes(f.key)), [changeType]);
-  const changed = shown.filter((f) => String(values[f.key] ?? "") !== String(data.current[f.key] ?? ""));
+  const shownKeys = FIELDS_FOR[changeType];
+  const shown = formFields(heads).filter((f) => shownKeys.includes(f.key) || (shownKeys.includes("otherAllowance") && f.key.startsWith(HEAD_PREFIX)));
+  const changed = shown.filter((f) => String(values[f.key] ?? "") !== String(current[f.key] ?? ""));
 
   async function submit() {
     setBusy(true);
     setError(null);
     const changes: Record<string, unknown> = {};
     for (const f of changed) {
+      if (f.key.startsWith(HEAD_PREFIX)) continue;
       const v = values[f.key];
       changes[f.key] = f.kind === "ref" ? (v ? v : null) : v;
+    }
+    // Any added head changed: send the full set from that date (blank = 0, left out).
+    if (changed.some((f) => f.key.startsWith(HEAD_PREFIX))) {
+      changes.extraHeads = heads.map((h) => ({ code: h.code, amount: String(values[`${HEAD_PREFIX}${h.code}`] ?? "").trim() || "0" }));
     }
     try {
       const r = await apiFetch<{ scheduled: boolean; effectiveDate: string; arrears: number; pendingApproval?: boolean; approvalMessage?: string }>(`/api/hr/employees/${employeeId}/history`, {

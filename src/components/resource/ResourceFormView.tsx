@@ -352,7 +352,7 @@ export default function ResourceFormView({
               : undefined;
             const code = item.itemCode ? `${String(item.itemCode)} · ` : "";
             return {
-              value: String(item.id),
+              value: String(reference.valueField ? item[reference.valueField] : item.id),
               label: `${reference.resource === "items" ? code : ""}${String(item[reference.labelField] ?? item.id)}`,
               detail: reference.detailField && item[reference.detailField] ? String(item[reference.detailField]) : undefined,
               variants: variants && variants.length > 0 ? variants : undefined,
@@ -590,6 +590,8 @@ export default function ResourceFormView({
               options={referenceOptions}
               errors={fieldErrors}
               addLabel={field.addLabel}
+              // The added salary heads follow the structure, like the built-in heads above them.
+              readOnly={Boolean(salary) && field.name === "extraHeads"}
             />
           );
         case "textarea":
@@ -762,8 +764,18 @@ export default function ResourceFormView({
     })();
 
     if (field.type === "lines") {
+      // A table sharing its section with other fields gets its own label; alone, the section heading names it.
+      const shared = view.sections.some((sec) => sec.fields.length > 1 && sec.fields.some((f) => f.name === field.name));
       return (
-        <div key={field.name} className="fieldSpanFull">
+        <div key={field.name} className="fieldSpanFull" data-field={field.name}>
+          {shared && (
+            <div className="field" style={{ marginBottom: "0.375rem" }}>
+              <label>
+                {field.label}
+                {field.hint && <span className="hint"> · {field.hint}</span>}
+              </label>
+            </div>
+          )}
           {control}
         </div>
       );

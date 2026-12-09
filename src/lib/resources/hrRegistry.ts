@@ -12,7 +12,8 @@ import { syncLegacyAssets, assertStatusChange } from "@/lib/hr/assets";
 import { migrateLegacyGradeGroups, assertGradeGroupAllowed } from "@/lib/hr/leaveGroups";
 import { assertContractorParent, assertWorkerContractors, dropDeletedContractors } from "@/lib/hr/contractLabour";
 import { prepareEmployeeSalary } from "@/lib/hr/payrollSettings";
-import { structureProblems, type StructureLine } from "@/lib/hr/salaryStructureMath";
+import { structureProblems, normalizeExtraHeads, HEAD_CODE_PATTERN, type StructureLine } from "@/lib/hr/salaryStructureMath";
+import { assertStructureHeads, assertHeadCode, assertNotHeadCode } from "@/lib/hr/salaryHeads";
 import { Contractor, ContractWorker, LabourIncentiveMatrix, CONTRACT_STATUSES, SKILL_CATEGORIES, OVERTIME_RATE_TYPES, LABOUR_INCENTIVE_PERIODS, LABOUR_INCENTIVE_BASES, PAYOUT_SAME_MONTH, PAYOUT_NEXT_MONTH } from "@/models/contractLabour";
 import {
   HrDepartment,
@@ -52,7 +53,7 @@ import {
   INCENTIVE_BASES,
   INCENTIVE_SALARY_BASES,
   SalaryStructure,
-  STRUCTURE_COMPONENTS,
+  SalaryHead,
   STRUCTURE_CALC_TYPES,
   PtSlab,
 } from "@/models/hr";
@@ -75,6 +76,16 @@ const time = z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use 24-hour H
 /** A reference that must be chosen. */
 const idRef = (message: string) => z.string({ error: message }).trim().regex(/^[a-f\d]{24}$/i, message);
 const optionalCode = z.string().trim().toUpperCase().max(30).optional().or(z.literal(""));
+/** Added salary heads as typed: blank rows dropped, one row per code, zero amounts left out. */
+const extraHeadsInput = z
+  .array(
+    z.object({
+      code: z.string().trim().toUpperCase().max(12).optional().default(""),
+      amount: z.union([z.string(), z.number()]).transform((v) => String(v).trim()).refine((v) => v === "" || /^\d+(\.\d{1,2})?$/.test(v), "Enter an amount").optional(),
+    })
+  )
+  .max(30)
+  .transform((rows) => normalizeExtraHeads(rows).map((h) => ({ code: h.code, amount: h.amount.toFixed(2) })));
 
 function define(
   key: string,
@@ -97,6 +108,38 @@ function define(
 }
 
 /** A yyyy-mm-dd date that must be given; a blank one gets only the "enter it" message. */
+/** Jobs held before joining; rows without a company name are dropped. */
+const experienceInput = z
+  .array(
+    z.object({
+      company: z.string().trim().max(150).optional().default(""),
+      designation: optionalText(120),
+      fromDate: optionalDate,
+      toDate: optionalDate,
+      reasonForLeaving: optionalText(300),
+    })
+  )
+  .max(30)
+  .transform((rows) => rows.filter((r) => r.company !== ""))
+  .superRefine((rows, c) => {
+    rows.forEach((r, i) => {
+      if (r.fromDate && r.toDate && Date.parse(r.toDate) < Date.parse(r.fromDate)) c.addIssue({ code: "custom", path: [i, "toDate"], message: "Before the from date" });
+    });
+  });
+/** Degrees, diplomas and certificates; rows without a qualification name are dropped. */
+const qualificationsInput = z
+  .array(
+    z.object({
+      qualification: z.string().trim().max(120).optional().default(""),
+      specialization: optionalText(120),
+      institution: optionalText(200),
+      yearOfPassing: z.string().trim().regex(/^(\d{4})?$/, "Year like 2018").optional(),
+      grade: optionalText(30),
+    })
+  )
+  .max(30)
+  .transform((rows) => rows.filter((r) => r.qualification !== ""));
+
 const filledDate = (message: string) =>
   z.string({ error: message }).trim().min(1, message).refine((v) => v === "" || !Number.isNaN(Date.parse(v)), "Enter a valid date");
 
@@ -440,6 +483,7 @@ async function assertEmployeePunchAndOt(ctx: { businessId: Types.ObjectId }, inp
 
 const employeeDocument = documentConverter({
   money: ["basic", "hra", "conveyance", "specialAllowance", "otherAllowance", "professionalTax", "monthlyTds", "salaryAmount"],
+  lines: { extraHeads: { money: ["amount"] }, previousExperience: { dates: ["fromDate", "toDate"] }, qualifications: {} },
   refs: ["departmentId", "designationId", "gradeId", "reportingManagerId", "shiftId", "holidayCalendarId", "branchId", "salaryStructureId", "otSettingId"],
   dates: ["dateOfBirth", "dateOfJoining", "probationEndDate", "confirmationDate", "dateOfExit"],
 });
@@ -484,6 +528,10 @@ const employees = define("hr-employees", "Employee", {
     dateOfExit: optionalDate,
     exitReason: optionalText(500),
 
+    // No default: an edit that leaves them out keeps the stored rows.
+    previousExperience: experienceInput.optional(),
+    qualifications: qualificationsInput.optional(),
+
     punchCardNo: optionalText(30),
     otApplicable: z.coerce.boolean().default(false),
     otSettingId: optionalRef,
@@ -509,6 +557,8 @@ const employees = define("hr-employees", "Employee", {
     conveyance: money,
     specialAllowance: money,
     otherAllowance: money,
+    // No default: an edit that leaves it out keeps the stored heads.
+    extraHeads: extraHeadsInput.optional(),
     pfApplicable: z.coerce.boolean().default(true),
     // No default here: the model's applies on create, and an edit that leaves it out must not turn it back on.
     epsApplicable: z.coerce.boolean().optional(),
@@ -822,6 +872,8 @@ const payComponents: ResourceDefinition = {
     sortableFields: ["code", "name", "kind", "createdAt"],
     defaultSort: "code",
     defaultSortDir: "asc",
+    validateCreate: async (ctx, _side, input) => assertNotHeadCode(ctx.businessId, input.code),
+    validateUpdate: async (ctx, _side, _before, input) => assertNotHeadCode(ctx.businessId, input.code),
   }),
   permissions: permissionsFor("hr-pay-components"),
 };
@@ -916,7 +968,8 @@ const incentiveMatrices: ResourceDefinition = {
 };
 
 const structureLine = z.object({
-  component: z.enum(STRUCTURE_COMPONENTS),
+  // A built-in head or an added head's code (checked against Salary Heads on save).
+  component: z.string({ error: "Choose a head" }).trim().toUpperCase().regex(HEAD_CODE_PATTERN, "Choose a head"),
   calcType: z.enum(STRUCTURE_CALC_TYPES),
   value: z.coerce.number().min(0, "Can't be negative").max(10_000_000).default(0),
 });
@@ -935,7 +988,7 @@ const salaryStructures: ResourceDefinition = {
       lines: z
         .array(structureLine)
         .min(1, "Add at least one salary head")
-        .max(5)
+        .max(30)
         .superRefine((rows, ctx) => {
           for (const [i, message] of structureProblems(rows as StructureLine[])) ctx.addIssue({ code: "custom", path: i === null ? [] : [i, "value"], message });
         }),
@@ -946,8 +999,36 @@ const salaryStructures: ResourceDefinition = {
     sortableFields: ["code", "name", "createdAt"],
     defaultSort: "name",
     defaultSortDir: "asc",
+    validateCreate: async (ctx, _side, input) => assertStructureHeads(ctx.businessId, input.lines),
+    validateUpdate: async (ctx, _side, _before, input) => {
+      if (input.lines !== undefined) await assertStructureHeads(ctx.businessId, input.lines);
+    },
   }),
   permissions: permissionsFor("hr-salary-structures"),
+};
+
+/** Salary heads added on top of the built-in five (HR Settings → Payroll), with their own permissions. */
+const salaryHeads: ResourceDefinition = {
+  ...define("hr-salary-heads", "Salary head", {
+    model: SalaryHead,
+    fields: {
+      code: z.string().trim().toUpperCase().regex(HEAD_CODE_PATTERN, "2–12 capitals, digits or _, starting with a letter"),
+      name: z.string().trim().min(2).max(60),
+      esiApplicable: z.coerce.boolean().default(true),
+      pfApplicable: z.coerce.boolean().default(false),
+      sortOrder: z.coerce.number().int().min(0).max(999).default(0),
+      description: optionalText(300),
+      status,
+    },
+    searchFields: ["code", "name"],
+    filterFields: { code: "code", name: "name" },
+    sortableFields: ["sortOrder", "code", "name", "createdAt"],
+    defaultSort: "sortOrder",
+    defaultSortDir: "asc",
+    validateCreate: async (ctx, _side, input) => assertHeadCode(ctx.businessId, input.code),
+    validateUpdate: async (ctx, _side, before, input) => assertHeadCode(ctx.businessId, input.code, before),
+  }),
+  permissions: permissionsFor("hr-salary-heads"),
 };
 
 /** Professional-tax slabs; once any is active, payroll takes PT from them. */
@@ -979,6 +1060,7 @@ const ptSlabs: ResourceDefinition = {
 
 export const HR_RESOURCES: Record<string, ResourceDefinition> = {
   "hr-salary-structures": salaryStructures,
+  "hr-salary-heads": salaryHeads,
   "hr-pt-slabs": ptSlabs,
   "hr-pay-components": payComponents,
   "hr-incentive-matrices": incentiveMatrices,

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import Decimal from "decimal.js";
-import { splitSalary, structureProblems, monthlyGrossFrom, type StructureLine } from "@/lib/hr/salaryStructureMath";
+import { splitSalary, structureProblems, monthlyGrossFrom, structureGross, normalizeExtraHeads, extraHeadsKey, HEAD_FIELDS, type StructureLine } from "@/lib/hr/salaryStructureMath";
 import { previewSalary, amountFromHeads, sameHeads } from "@/lib/hr/salaryForm";
 import { computePayslip, ptFromSlabs, DEFAULT_RULES, type SalaryStructure, type StatutoryRules } from "@/lib/hr/payrollMath";
 import { hrPfSettingsSchema, hrEsicSettingsSchema, hrPayrollSettingsSchema } from "@/lib/settings/definitions";
@@ -12,7 +12,9 @@ const STANDARD: StructureLine[] = [
   { component: "SPECIAL", calcType: "BALANCE", value: 0 },
 ];
 
-const str = (s: ReturnType<typeof splitSalary>) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v.toFixed(2)]));
+/** The built-in heads of a split, to 2 places (added heads are checked on their own). */
+const str = (s: ReturnType<typeof splitSalary>) => Object.fromEntries(HEAD_FIELDS.map((k) => [k, s[k].toFixed(2)]));
+const sum = (s: ReturnType<typeof splitSalary>) => structureGross(s);
 
 describe("salary structure split", () => {
   it("splits the demo structure on ₹30,000 as the help example says", () => {
@@ -27,8 +29,7 @@ describe("salary structure split", () => {
 
   it("puts the rounding into the balance so the heads add up to the gross", () => {
     const s = splitSalary(STANDARD, "25001");
-    const total = Object.values(s).reduce((t, v) => t.plus(v), new Decimal(0));
-    expect(total.toFixed(2)).toBe("25001.00");
+    expect(sum(s).toFixed(2)).toBe("25001.00");
     expect(s.basic.toFixed(2)).toBe("12501.00"); // 12500.5 rounds half up
   });
 
@@ -37,11 +38,41 @@ describe("salary structure split", () => {
     expect(monthlyGrossFrom("30000", "MONTHLY").toFixed(2)).toBe("30000.00");
     // ₹3,50,000 a year: the balance head takes the paise, total still exact.
     const s = splitSalary(STANDARD, monthlyGrossFrom("350000", "ANNUAL"));
-    expect(Object.values(s).reduce((t, v) => t.plus(v), new Decimal(0)).toFixed(2)).toBe("29166.67");
+    expect(sum(s).toFixed(2)).toBe("29166.67");
   });
 
   it("refuses a gross smaller than the fixed heads", () => {
     expect(() => splitSalary([...STANDARD.slice(0, 2), { component: "CONV", calcType: "FIXED", value: 5000 }, STANDARD[3]], "5000")).toThrow(/more than the gross/);
+  });
+
+  it("splits into added heads too, and the balance can be one", () => {
+    const lines: StructureLine[] = [
+      { component: "BASIC", calcType: "PERCENT_OF_GROSS", value: 40 },
+      { component: "DA", calcType: "PERCENT_OF_BASIC", value: 10 },
+      { component: "HRA", calcType: "PERCENT_OF_BASIC", value: 40 },
+      { component: "MED", calcType: "FIXED", value: 1250 },
+      { component: "LTA", calcType: "BALANCE", value: 0 },
+    ];
+    const s = splitSalary(lines, "30000");
+    expect(str(s)).toMatchObject({ basic: "12000.00", hra: "4800.00", specialAllowance: "0.00" });
+    expect(s.extraHeads.map((h) => [h.code, h.amount.toFixed(2)])).toEqual([
+      ["DA", "1200.00"],
+      ["MED", "1250.00"],
+      ["LTA", "10750.00"],
+    ]);
+    expect(sum(s).toFixed(2)).toBe("30000.00");
+    expect(structureProblems([...lines, { component: "DA", calcType: "FIXED", value: 1 }], { DA: "Dearness allowance" }).map((p) => p[1]).join()).toMatch(/Dearness allowance is listed twice/);
+  });
+
+  it("tidies added heads for storing and comparing", () => {
+    const rows = [{ code: "med", amount: "500" }, { code: "DA", amount: "1000.5" }, { code: "MED", amount: 250 }, { code: "LTA", amount: "0" }, { code: "", amount: "9" }];
+    expect(normalizeExtraHeads(rows).map((h) => [h.code, h.amount.toFixed(2)])).toEqual([
+      ["DA", "1000.50"],
+      ["MED", "750.00"],
+    ]);
+    expect(extraHeadsKey(rows)).toBe("DA:1000.50|MED:750.00");
+    expect(extraHeadsKey([])).toBe(extraHeadsKey([{ code: "X", amount: "0.00" }]));
+    expect(structureGross({ basic: "10000", hra: "4000", extraHeads: rows }).toFixed(2)).toBe("15750.50");
   });
 
   it("reports unusable structures", () => {
@@ -68,6 +99,31 @@ const structure = (over: Partial<SalaryStructure> = {}): SalaryStructure => ({
 });
 const ded = (r: ReturnType<typeof computePayslip>, code: string) => r.deductions.find((d) => d.code === code)?.amount.toFixed(2);
 const base = { daysInMonth: 30, lopDays: 0, loans: [], reimbursements: "0" };
+
+describe("payslip with added salary heads", () => {
+  it("pays them prorated, puts PF heads in PF wages and keeps non-ESI heads out of ESI", () => {
+    const s = structure({
+      basic: "8000",
+      hra: "3200",
+      conveyance: "0",
+      specialAllowance: "4000",
+      extraHeads: [
+        { code: "DA", label: "Dearness allowance", amount: "2000", pfApplicable: true },
+        { code: "LTA", label: "Leave travel", amount: "3000", esiApplicable: false },
+      ],
+    });
+    const r = computePayslip({ ...base, lopDays: 3, structure: s, rules: { ...DEFAULT_RULES, pfCapAtCeiling: false } });
+    const earned = (code: string) => r.earnings.find((l) => l.code === code)?.amount.toFixed(2);
+    expect(earned("DA")).toBe("1800.00");
+    expect(earned("LTA")).toBe("2700.00");
+    // PF on basic + DA earned: (7200 + 1800) × 12%.
+    expect(r.pfWages.toFixed(2)).toBe("9000.00");
+    expect(ded(r, "PF")).toBe("1080.00");
+    // ESI: full gross without LTA is 17,200 (within 21,000); ESI wages leave the earned LTA out.
+    expect(r.grossEarnings.toFixed(2)).toBe("18180.00");
+    expect(r.esiWages.toFixed(2)).toBe("15480.00");
+  });
+});
 
 describe("payslip with HR settings", () => {
   it("default settings match the old hardcoded rules", () => {
@@ -121,7 +177,7 @@ describe("live salary split on the employee form", () => {
 
   it("fills the heads and says how each is worked out", () => {
     const p = previewSalary(structure, "30000", "MONTHLY");
-    expect(p.heads).toEqual({ basic: "15000", hra: "6000", conveyance: "1600", specialAllowance: "7400", otherAllowance: "0" });
+    expect(p.heads).toEqual({ basic: "15000", hra: "6000", conveyance: "1600", specialAllowance: "7400", otherAllowance: "0", extraHeads: [] });
     expect(p.rules).toMatchObject({ basic: "50% of gross", hra: "40% of basic", otherAllowance: "Not in this structure" });
     expect(p.problem).toBeNull();
     expect(previewSalary(structure, "360000", "ANNUAL").heads).toEqual(p.heads);
@@ -138,5 +194,16 @@ describe("live salary split on the employee form", () => {
     expect(amountFromHeads({ basic: "10000" }, "ANNUAL")).toBe("120000");
     expect(amountFromHeads({ basic: "0", hra: "" }, "MONTHLY")).toBeNull();
     expect(sameHeads({ basic: "15000" }, { basic: "15000.00", hra: "0" })).toBe(true);
+    expect(sameHeads({ basic: "15000", extraHeads: [{ code: "DA", amount: "1000" }] }, { basic: "15000", extraHeads: [{ code: "DA", amount: "1000.00" }] })).toBe(true);
+    expect(sameHeads({ basic: "15000", extraHeads: [{ code: "DA", amount: "1000" }] }, { basic: "15000" })).toBe(false);
+    expect(amountFromHeads({ basic: "10000", extraHeads: [{ code: "DA", amount: "1000" }] }, "MONTHLY")).toBe("11000");
+  });
+
+  it("fills added heads from the structure", () => {
+    const withDa = { lines: [...STANDARD.slice(0, 2), { component: "DA", calcType: "PERCENT_OF_BASIC" as const, value: 10 }, STANDARD[3]], roundingDecimals: 0 };
+    const p = previewSalary(withDa, "30000", "MONTHLY");
+    expect(p.heads.extraHeads).toEqual([{ code: "DA", amount: "1500" }]);
+    expect(p.extraRules).toEqual({ DA: "10% of basic" });
+    expect(previewSalary(withDa, "", "MONTHLY").heads.extraHeads).toEqual([{ code: "DA", amount: "0" }]);
   });
 });

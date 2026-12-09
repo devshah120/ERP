@@ -16,6 +16,8 @@ import { monthVariables, variableKey } from "./variables";
 import { summarizeMonth, type AttendanceRow, type MonthSummary, type ApprovedRun } from "./attendance";
 import { monthPenalties } from "./attendancePenalties";
 import { computePayslip } from "./payrollMath";
+import { loadSalaryHeads, payslipHeads } from "./salaryHeads";
+import { structureGross } from "./salaryStructureMath";
 import { statutoryRules, getPayrollSettings } from "./payrollSettings";
 import { approvalGate, cancelApproval, approvalFingerprint, holdForApproval } from "@/lib/approvals/service";
 import { applyDueChanges, salaryForMonth } from "./history";
@@ -133,6 +135,7 @@ async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSe
     monthPenalties(ctx.businessId, emps, run.year, run.month),
   ]);
   const arrears = await pendingArrearLines(ctx.businessId, ids, session);
+  const heads = await loadSalaryHeads(ctx.businessId, session);
   const structures = await SalaryStructure.find({ businessId: ctx.businessId, _id: { $in: emps.map((e) => e.salaryStructureId).filter(Boolean) } }, { name: 1 }).lean<AnyDoc[]>();
   const structureName = new Map(structures.map((s) => [String(s._id), s.name as string]));
 
@@ -160,6 +163,7 @@ async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSe
         conveyance: salary.conveyance,
         specialAllowance: salary.specialAllowance,
         otherAllowance: salary.otherAllowance,
+        extraHeads: payslipHeads(salary.extraHeads, heads),
         pfApplicable: salary.pfApplicable,
         esiApplicable: salary.esiApplicable,
         ptApplicable: salary.ptApplicable,
@@ -223,6 +227,7 @@ async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSe
         conveyance: dec128(salary.conveyance),
         specialAllowance: dec128(salary.specialAllowance),
         otherAllowance: dec128(salary.otherAllowance),
+        extraHeads: salary.extraHeads.map((h) => ({ code: h.code, amount: dec128(h.amount) })),
         revisedOn: salary.revisedOn,
       },
       earnings: result.earnings.map(line),
@@ -722,7 +727,7 @@ export async function payrollReadiness(ctx: AuthContext, year: number, month: nu
   const live = await liveSummaries(ctx.businessId, year, month);
   const emps = [...live.values()].map((v) => v.emp);
   const unmarked = [...live.values()].filter(({ summary }) => summary.unmarked > 0);
-  const noSalary = emps.filter((e) => d(e.basic).plus(d(e.hra)).plus(d(e.specialAllowance)).plus(d(e.conveyance)).plus(d(e.otherAllowance)).lte(0));
+  const noSalary = emps.filter((e) => structureGross(e).lte(0));
   const noBank = emps.filter((e) => (e.salaryPaymentMode ?? "BANK") === "BANK" && (!e.bankAccountNumber || !e.ifscCode));
   const pendingLeaves = await mongoose.model("LeaveApplication").countDocuments({ businessId: ctx.businessId, status: "PENDING", fromDate: { $lte: end }, toDate: { $gte: start } });
   return {

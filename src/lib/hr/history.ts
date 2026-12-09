@@ -16,7 +16,10 @@ import {
   HISTORY_TEXT_FIELDS,
   HISTORY_MONEY_FIELDS,
   HISTORY_FLAG_FIELDS,
+  HISTORY_HEADS_FIELDS,
 } from "@/models/hr";
+import { extraHeadsKey, extraHeadAmount, normalizeExtraHeads, structureGross, type ExtraHeadAmount } from "./salaryStructureMath";
+import { loadSalaryHeads, headNames, describeExtraHeads } from "./salaryHeads";
 import { Branch } from "@/models/Branch";
 import { recordAudit } from "@/lib/services/auditService";
 import { toDecimal128 } from "@/lib/documents/decimal128";
@@ -37,7 +40,7 @@ import { createIncrementArrears, cancelArrearsOfChange } from "./arrears";
  * during the month (salaryForMonth).
  */
 
-export const TRACKED_FIELDS = [...HISTORY_REF_FIELDS, ...HISTORY_TEXT_FIELDS, ...HISTORY_MONEY_FIELDS, ...HISTORY_FLAG_FIELDS] as const;
+export const TRACKED_FIELDS = [...HISTORY_REF_FIELDS, ...HISTORY_TEXT_FIELDS, ...HISTORY_MONEY_FIELDS, ...HISTORY_FLAG_FIELDS, ...HISTORY_HEADS_FIELDS] as const;
 export type TrackedField = (typeof TRACKED_FIELDS)[number];
 type Values = Record<TrackedField, unknown>;
 
@@ -45,9 +48,11 @@ const d = (v: unknown) => new Decimal(v === null || v === undefined || v === "" 
 const isRef = (f: string) => (HISTORY_REF_FIELDS as readonly string[]).includes(f);
 const isMoney = (f: string) => (HISTORY_MONEY_FIELDS as readonly string[]).includes(f);
 const isFlag = (f: string) => (HISTORY_FLAG_FIELDS as readonly string[]).includes(f);
+const isHeads = (f: string) => (HISTORY_HEADS_FIELDS as readonly string[]).includes(f);
 
-/** Comparable form of a tracked value: ids and money as strings (money to 2 places), flags as booleans. */
+/** Comparable form of a tracked value: ids and money as strings (money to 2 places), flags as booleans, added heads as "CODE:amount|…". */
 function norm(field: string, v: unknown): string | boolean {
+  if (isHeads(field)) return extraHeadsKey(v);
   if (isMoney(field)) return d(v).toFixed(2);
   if (isFlag(field)) return Boolean(v);
   if (isRef(field)) return v ? String(v) : "";
@@ -56,6 +61,7 @@ function norm(field: string, v: unknown): string | boolean {
 
 /** Value as stored on an EmploymentChange / Employee document. */
 function store(field: string, v: unknown): unknown {
+  if (isHeads(field)) return normalizeExtraHeads(v).map((h) => ({ code: h.code, amount: toDecimal128(h.amount) }));
   if (isMoney(field)) return toDecimal128(d(v).toDecimalPlaces(2, Decimal.ROUND_HALF_UP));
   if (isFlag(field)) return Boolean(v);
   if (isRef(field)) return v ? new Types.ObjectId(String(v)) : null;
@@ -181,6 +187,8 @@ export const changeSchema = z.object({
       conveyance: money.optional(),
       specialAllowance: money.optional(),
       otherAllowance: money.optional(),
+      /** The full set of added heads from that date (a head left out stops). */
+      extraHeads: z.array(z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9_]{1,11}$/, "Choose a head"), amount: money })).max(30).optional(),
       professionalTax: money.optional(),
       monthlyTds: money.optional(),
       pfApplicable: z.boolean().optional(),
@@ -192,7 +200,13 @@ export const changeSchema = z.object({
 
 const EXIT_STATUSES = ["RESIGNED", "TERMINATED", "RETIRED"];
 /** Fields a backdated revision into paid months may change (paid as arrears). */
-const ARREAR_FIELDS = ["basic", "hra", "conveyance", "specialAllowance", "otherAllowance"] as const;
+const ARREAR_FIELDS = ["basic", "hra", "conveyance", "specialAllowance", "otherAllowance", "extraHeads"] as const;
+
+/** True when a field's value went down: for the added heads, when any one head did. */
+function decreased(field: string, before: unknown, after: unknown): boolean {
+  if (isHeads(field)) return normalizeExtraHeads(before).some((h) => extraHeadAmount(after, h.code).lt(h.amount));
+  return d(after).lt(d(before));
+}
 
 /**
  * Records a dated change. Backdated changes are allowed up to the last
@@ -213,12 +227,12 @@ export function changeApprovalDocuments(changeType: string, fields: string[]): s
   if (changeType === "TRANSFER" || has("branchId") || has("workLocation")) out.push("hr-transfer");
   if (has("departmentId")) out.push("hr-department-change");
   if (has("designationId")) out.push("hr-designation-change");
-  if ((HISTORY_MONEY_FIELDS as readonly string[]).some(has)) out.push("hr-salary-revision");
+  if ([...HISTORY_MONEY_FIELDS, ...HISTORY_HEADS_FIELDS].some(has)) out.push("hr-salary-revision");
   out.push("hr-employee-update");
   return [...new Set(out)];
 }
 
-const GROSS_FIELDS = ["basic", "hra", "conveyance", "specialAllowance", "otherAllowance"] as const;
+const GROSS_FIELDS = ["basic", "hra", "conveyance", "specialAllowance", "otherAllowance", "extraHeads"] as const;
 const CHANGE_TYPE_WORDS: Record<string, string> = { SALARY_REVISION: "Salary revision", PROMOTION: "Promotion", TRANSFER: "Transfer", STATUS_CHANGE: "Status change", CORRECTION: "Correction", JOINED: "Joining" };
 
 /** Holds a dated change for approval when its document has an active scheme. */
@@ -235,9 +249,8 @@ async function holdChange(ctx: AuthContext, emp: AnyDoc, input: z.infer<typeof c
   // Salary: the stage limit compares the change in monthly gross.
   let amount: string | null = null;
   if (fields.some((f) => (GROSS_FIELDS as readonly string[]).includes(f))) {
-    const gross = (src: Record<string, unknown>) => GROSS_FIELDS.reduce((s, f) => s.plus(d(src[f])), new Decimal(0));
-    const before = gross(emp);
-    const after = gross({ ...Object.fromEntries(GROSS_FIELDS.map((f) => [f, emp[f]])), ...Object.fromEntries(set) });
+    const before = structureGross(emp);
+    const after = structureGross({ ...Object.fromEntries(GROSS_FIELDS.map((f) => [f, emp[f]])), ...Object.fromEntries(set) });
     amount = after.minus(before).abs().toFixed(2);
     details.push({ label: "Monthly gross", value: `${before.toFixed(2)} → ${after.toFixed(2)} (${after.gte(before) ? "+" : "−"}${amount})` });
   }
@@ -301,7 +314,7 @@ export async function recordChange(ctx: AuthContext, employeeId: string, input: 
       }
       changed = TRACKED_FIELDS.filter((f) => norm(f, before[f]) !== norm(f, after[f]));
       if (changed.length === 0) throw AppError.badRequest("Nothing would change on that date.", "NOTHING_TO_CHANGE");
-      if (paidAfter && changed.some((f) => d(after[f as TrackedField]).lt(d(before[f as TrackedField])))) {
+      if (paidAfter && changed.some((f) => decreased(f, before[f as TrackedField], after[f as TrackedField]))) {
         throw AppError.badRequest("A salary reduction can't be backdated into months already paid. Choose a date after the last approved payroll.", "PAYROLL_LOCKED");
       }
 
@@ -463,6 +476,8 @@ export interface MonthStructure {
   conveyance: Decimal;
   specialAllowance: Decimal;
   otherAllowance: Decimal;
+  /** Added heads, day-weighted like the rest (codes sorted; zero amounts left out). */
+  extraHeads: ExtraHeadAmount[];
   pfApplicable: boolean;
   esiApplicable: boolean;
   ptApplicable: boolean;
@@ -501,6 +516,7 @@ export async function salaryForMonth(businessId: Types.ObjectId, emps: AnyDoc[],
         conveyance: d(e.conveyance),
         specialAllowance: d(e.specialAllowance),
         otherAllowance: d(e.otherAllowance),
+        extraHeads: normalizeExtraHeads(e.extraHeads),
         pfApplicable: e.pfApplicable !== false,
         esiApplicable: Boolean(e.esiApplicable),
         ptApplicable: e.ptApplicable !== false,
@@ -511,14 +527,16 @@ export async function salaryForMonth(businessId: Types.ObjectId, emps: AnyDoc[],
       continue;
     }
     const sums = Object.fromEntries(EARNING_FIELDS.map((f) => [f, new Decimal(0)])) as Record<(typeof EARNING_FIELDS)[number], Decimal>;
+    const headSums = new Map<string, Decimal>();
     const revisedOn: Date[] = [];
     let lastKey = "";
     for (const day of days) {
       const c = changeAsOf(changes, day) ?? changes[0];
-      const key = EARNING_FIELDS.map((f) => d(c.values?.[f]).toFixed(2)).join("|");
+      const key = [...EARNING_FIELDS.map((f) => d(c.values?.[f]).toFixed(2)), extraHeadsKey(c.values?.extraHeads)].join("|");
       if (lastKey && key !== lastKey) revisedOn.push(day);
       lastKey = key;
       for (const f of EARNING_FIELDS) sums[f] = sums[f].plus(d(c.values?.[f]));
+      for (const h of normalizeExtraHeads(c.values?.extraHeads)) headSums.set(h.code, (headSums.get(h.code) ?? new Decimal(0)).plus(h.amount));
     }
     const atEnd = (changeAsOf(changes, end) ?? changes[0]).values ?? {};
     const avg = (f: (typeof EARNING_FIELDS)[number]) => sums[f].dividedBy(days.length).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
@@ -528,6 +546,7 @@ export async function salaryForMonth(businessId: Types.ObjectId, emps: AnyDoc[],
       conveyance: avg("conveyance"),
       specialAllowance: avg("specialAllowance"),
       otherAllowance: avg("otherAllowance"),
+      extraHeads: normalizeExtraHeads([...headSums].map(([code, sum]) => ({ code, amount: sum.dividedBy(days.length).toDecimalPlaces(2, Decimal.ROUND_HALF_UP) }))),
       pfApplicable: atEnd.pfApplicable !== false,
       esiApplicable: Boolean(atEnd.esiApplicable),
       ptApplicable: atEnd.ptApplicable !== false,
@@ -556,6 +575,7 @@ export const FIELD_LABELS: Record<TrackedField, string> = {
   conveyance: "Conveyance",
   specialAllowance: "Special allowance",
   otherAllowance: "Other allowance",
+  extraHeads: "Additional heads",
   professionalTax: "Professional tax",
   monthlyTds: "Monthly TDS",
   pfApplicable: "PF applies",
@@ -570,12 +590,14 @@ export async function employmentHistory(ctx: AuthContext, employeeId: string) {
   const today = todayIn(await businessTimeZone(ctx.businessId));
   const changes = await loadChanges(ctx.businessId, emp._id);
 
-  const [departments, designations, branches, people] = await Promise.all([
+  const [departments, designations, branches, people, heads] = await Promise.all([
     HrDepartment.find({ businessId: ctx.businessId, deletedAt: null }, { name: 1 }).sort({ name: 1 }).lean<AnyDoc[]>(),
     Designation.find({ businessId: ctx.businessId, deletedAt: null }, { name: 1 }).sort({ name: 1 }).lean<AnyDoc[]>(),
     Branch.find({ businessId: ctx.businessId }, { name: 1 }).sort({ name: 1 }).lean<AnyDoc[]>(),
     Employee.find({ businessId: ctx.businessId, deletedAt: null }, { name: 1, employeeCode: 1, employmentStatus: 1 }).sort({ name: 1 }).lean<AnyDoc[]>(),
+    loadSalaryHeads(ctx.businessId),
   ]);
+  const headName = headNames(heads);
   const names: Record<string, Map<string, string>> = {
     departmentId: new Map(departments.map((x) => [String(x._id), x.name])),
     designationId: new Map(designations.map((x) => [String(x._id), x.name])),
@@ -583,6 +605,7 @@ export async function employmentHistory(ctx: AuthContext, employeeId: string) {
     reportingManagerId: new Map(people.map((x) => [String(x._id), x.name])),
   };
   const show = (f: string, v: unknown): string => {
+    if (isHeads(f)) return describeExtraHeads(v, headName);
     if (isRef(f)) return v ? names[f].get(String(v)) ?? "(removed)" : "—";
     if (isMoney(f)) return d(v).toFixed(2);
     if (isFlag(f)) return v ? "Yes" : "No";
@@ -606,11 +629,21 @@ export async function employmentHistory(ctx: AuthContext, employeeId: string) {
   const current = snapshotOf(emp);
   return {
     items: items.reverse(),
-    current: Object.fromEntries(TRACKED_FIELDS.map((f) => [f, isRef(f) ? (current[f] ? String(current[f]) : "") : isMoney(f) ? d(current[f]).toFixed(2) : current[f]])),
+    current: Object.fromEntries(
+      TRACKED_FIELDS.map((f) => [
+        f,
+        isHeads(f) ? normalizeExtraHeads(current[f]).map((h) => ({ code: h.code, amount: h.amount.toFixed(2) })) : isRef(f) ? (current[f] ? String(current[f]) : "") : isMoney(f) ? d(current[f]).toFixed(2) : current[f],
+      ])
+    ),
     options: {
       departments: departments.map((x) => ({ id: String(x._id), name: x.name })),
       designations: designations.map((x) => ({ id: String(x._id), name: x.name })),
       branches: branches.map((x) => ({ id: String(x._id), name: x.name })),
+      // Live heads, plus any the employee is still paid that was since switched off.
+      salaryHeads: [...heads.values()]
+        .filter((h) => h.active || normalizeExtraHeads(current.extraHeads).some((x) => x.code === h.code))
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+        .map((h) => ({ code: h.code, name: h.name })),
       managers: people.filter((x) => String(x._id) !== String(emp._id) && ["PROBATION", "CONFIRMED", "ON_NOTICE"].includes(x.employmentStatus)).map((x) => ({ id: String(x._id), name: `${x.name} (${x.employeeCode})` })),
     },
   };

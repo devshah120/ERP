@@ -5,6 +5,8 @@ import type { ResourceDefinition } from "@/lib/resources/types";
 import { Employee, HrDepartment, Designation, HrGrade, Shift } from "@/models/hr";
 import { Branch } from "@/models/Branch";
 import { approvalActive, holdForApproval } from "./service";
+import { extraHeadsKey } from "@/lib/hr/salaryStructureMath";
+import { loadSalaryHeads, headNames, describeExtraHeads } from "@/lib/hr/salaryHeads";
 import { approvalDocument, type HeldResult } from "./catalog";
 
 /*
@@ -24,6 +26,7 @@ const ALL_OPS: Record<string, string> = {
   "hr-holidays": "hr-holiday-change",
   "hr-holiday-calendars": "hr-holiday-change",
   "hr-salary-structures": "hr-payroll-setup",
+  "hr-salary-heads": "hr-payroll-setup",
   "hr-pt-slabs": "hr-payroll-setup",
   "hr-pay-components": "hr-payroll-setup",
   "hr-incentive-matrices": "hr-payroll-setup",
@@ -36,11 +39,13 @@ const CREATE_ONLY: Record<string, string> = {
   "hr-job-openings": "hr-job-opening",
 };
 
-const SALARY_FIELDS = ["basic", "hra", "conveyance", "specialAllowance", "otherAllowance", "salaryAmount", "salaryStructureId", "professionalTax", "monthlyTds"];
+const SALARY_FIELDS = ["basic", "hra", "conveyance", "specialAllowance", "otherAllowance", "extraHeads", "salaryAmount", "salaryStructureId", "professionalTax", "monthlyTds"];
 const MONEY_FIELDS = new Set(["basic", "hra", "conveyance", "specialAllowance", "otherAllowance", "salaryAmount", "professionalTax", "monthlyTds"]);
 
 /** Comparable text of a value as typed or as stored (ids, Decimal128, dates). */
 function norm(field: string, v: unknown): string {
+  // Added salary heads as typed (strings) and as stored (Decimal128) compare by code and amount.
+  if (field === "extraHeads") return extraHeadsKey(v);
   if (v === null || v === undefined || v === "") return MONEY_FIELDS.has(field) ? "0.00" : "";
   if (MONEY_FIELDS.has(field)) {
     try {
@@ -115,6 +120,7 @@ const LABELS: Record<string, string> = {
   salaryAmount: "Salary amount",
   specialAllowance: "Special allowance",
   otherAllowance: "Other allowance",
+  extraHeads: "Additional heads",
   hra: "HRA",
   professionalTax: "Professional tax",
   monthlyTds: "Monthly TDS",
@@ -138,6 +144,7 @@ const REF_MODELS: Record<string, { model: AnyDoc; field: string }> = {
 };
 
 export async function showValue(businessId: Types.ObjectId, field: string, v: unknown): Promise<string> {
+  if (field === "extraHeads") return describeExtraHeads(v, headNames(await loadSalaryHeads(businessId)));
   if (v === null || v === undefined || v === "") return "—";
   const ref = REF_MODELS[field];
   if (ref && Types.ObjectId.isValid(String(v))) {

@@ -23,6 +23,8 @@ import { employeePayslips } from "./payroll";
 import { selfServiceRole } from "./setup";
 import { attachLogin } from "./employeeLogin";
 import { findEmployee, employeeLabels, selfEmployee, businessTimeZone, escapeRegex, pageQuery, type AnyDoc } from "./common";
+import { structureGross } from "./salaryStructureMath";
+import { loadSalaryHeads, payslipHeads } from "./salaryHeads";
 
 const d = (v: unknown) => new Decimal(v ? String(v) : "0");
 
@@ -122,7 +124,7 @@ async function directoryFacets(businessId: Types.ObjectId, scoped: Record<string
 }
 
 function monthlyGross(e: AnyDoc) {
-  return d(e.basic).plus(d(e.hra)).plus(d(e.conveyance)).plus(d(e.specialAllowance)).plus(d(e.otherAllowance));
+  return structureGross(e);
 }
 
 /** Everything HR wants on one screen about a person. */
@@ -130,7 +132,7 @@ export async function employeeProfile(ctx: AuthContext, id: string) {
   await applyDueChanges(ctx.businessId);
   const emp = await findEmployee(ctx.businessId, id);
   const year = new Date().getUTCFullYear();
-  const [labels, manager, shift, balances, leaves, loans, assets, payslips, reports, portalUser, otSetting] = await Promise.all([
+  const [labels, manager, shift, balances, leaves, loans, assets, payslips, reports, portalUser, otSetting, heads] = await Promise.all([
     employeeLabels(ctx.businessId, [emp._id]),
     emp.reportingManagerId ? employeeLabels(ctx.businessId, [emp.reportingManagerId]) : Promise.resolve(new Map()),
     emp.shiftId ? Shift.findOne({ _id: emp.shiftId, businessId: ctx.businessId }, { name: 1, startTime: 1, endTime: 1 }).lean<AnyDoc>() : Promise.resolve(null),
@@ -142,6 +144,7 @@ export async function employeeProfile(ctx: AuthContext, id: string) {
     Employee.find({ businessId: ctx.businessId, reportingManagerId: emp._id, deletedAt: null, employmentStatus: { $in: WORKING_STATUSES } }, { name: 1, employeeCode: 1 }).lean<AnyDoc[]>(),
     emp.userId ? User.findOne({ _id: emp.userId, businessId: ctx.businessId }, { email: 1, status: 1, lastLoginAt: 1 }).lean<AnyDoc>() : Promise.resolve(null),
     emp.otSettingId ? OvertimeSetting.findOne({ _id: emp.otSettingId, businessId: ctx.businessId }, { name: 1 }).lean<AnyDoc>() : Promise.resolve(null),
+    loadSalaryHeads(ctx.businessId),
   ]);
   const label = labels.get(String(emp._id));
   const plain = serializeDoc(emp) as Record<string, unknown>;
@@ -152,6 +155,8 @@ export async function employeeProfile(ctx: AuthContext, id: string) {
     manager: emp.reportingManagerId ? { id: String(emp.reportingManagerId), name: manager.get(String(emp.reportingManagerId))?.name ?? "" } : null,
     shift: shift ? { name: shift.name, startTime: shift.startTime, endTime: shift.endTime } : null,
     otSetting: otSetting ? { name: otSetting.name } : null,
+    /** Added salary heads with their names, in payslip order. */
+    extraHeadLines: payslipHeads(emp.extraHeads, heads).map((h) => ({ code: h.code, name: h.label, amount: h.amount.toFixed(2) })),
     monthlyGross: monthlyGross(emp).toFixed(2),
     annualCtc: monthlyGross(emp).times(12).toFixed(2),
     leaveBalances: balances.get(String(emp._id)) ?? [],

@@ -8,6 +8,7 @@ import { toDecimal128 } from "@/lib/documents/decimal128";
 import type { AuthContext } from "@/lib/auth/context";
 import { monthRange } from "./calendar";
 import { salaryForMonth } from "./history";
+import { loadSalaryHeads } from "./salaryHeads";
 import { findEmployee, employeeLabels, monthQuery, objectId, type AnyDoc } from "./common";
 import { holdForApproval } from "@/lib/approvals/service";
 import type { ApprovedRun } from "./attendance";
@@ -94,14 +95,19 @@ export async function reopenArrears(businessId: Types.ObjectId, runId: Types.Obj
 export async function createIncrementArrears(ctx: AuthContext, emp: AnyDoc, effective: Date, changeId: Types.ObjectId, session: ClientSession): Promise<number> {
   const slips = await lockedSlips(ctx.businessId, emp._id, effective.getUTCFullYear(), effective.getUTCMonth() + 1, session);
   let created = 0;
+  const heads = slips.length > 0 ? await loadSalaryHeads(ctx.businessId, session) : new Map();
   for (const slip of slips) {
     const { start, end } = monthRange(slip.year, slip.month);
     const salary = (await salaryForMonth(ctx.businessId, [emp], start, end, session)).get(String(emp._id))!;
     const ratio = new Decimal(slip.payableDays).dividedBy(slip.daysInMonth);
-    const breakdown = FIXED.map(([code, field]) => {
-      const due = money((salary as unknown as Record<string, Decimal>)[field].times(ratio));
-      return { code, label: LABEL[code], amount: due.minus(lineOf(slip.earnings, code)) };
-    }).filter((b) => !b.amount.isZero());
+    const breakdown = [
+      ...FIXED.map(([code, field]) => {
+        const due = money((salary as unknown as Record<string, Decimal>)[field].times(ratio));
+        return { code, label: LABEL[code], amount: due.minus(lineOf(slip.earnings, code)) };
+      }),
+      // Added heads, by code, against what the payslip paid under the same code.
+      ...salary.extraHeads.map((h) => ({ code: h.code, label: heads.get(h.code)?.name ?? h.code, amount: money(h.amount.times(ratio)).minus(lineOf(slip.earnings, h.code)) })),
+    ].filter((b) => !b.amount.isZero());
     const total = breakdown.reduce((t, b) => t.plus(b.amount), new Decimal(0));
     if (total.lte(0)) continue;
     await PayrollArrear.create(

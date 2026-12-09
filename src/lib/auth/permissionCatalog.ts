@@ -224,7 +224,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       // One module per Employees sub-menu: the directory & profiles, the org tree, and the employee records themselves.
       m("hr-employee-directory", "Employee directory", ["view", "edit"]),
       m("hr-org-tree", "Organization tree", VIEW),
-      m("hr-employees", "Employee records", CRUD, ["hr-grades.view", "hr-holiday-calendars.view", "hr-salary-structures.view", "hr-ot-settings.view"]),
+      m("hr-employees", "Employee records", CRUD, ["hr-grades.view", "hr-holiday-calendars.view", "hr-salary-structures.view", "hr-salary-heads.view", "hr-ot-settings.view"]),
       m("hr-departments", "HR departments"),
       m("hr-designations", "Designations"),
       m("hr-grades", "Grades"),
@@ -278,7 +278,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-fnf", "F & F settlement", ["view", "process", "approve"]),
       m("hr-incentive", "Incentive calculation", ["view", "process"]),
       m("hr-pay-components", "Pay components"),
-      m("hr-salary-structures", "Salary structures"),
+      m("hr-salary-structures", "Salary structures", CRUD, ["hr-salary-heads.view"]),
+      m("hr-salary-heads", "Salary heads"),
       m("hr-pt-slabs", "PT slabs"),
       m("hr-incentive-matrices", "Incentive matrix"),
       m("hr-payroll-settings", "Payroll settings", SETTING),
@@ -397,7 +398,7 @@ export function isSelfServiceKey(key: string): boolean {
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 8;
+export const PERMISSIONS_VERSION = 9;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
 export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
@@ -575,6 +576,11 @@ function legacyGrantsV8(): Record<string, string[]> {
   };
 }
 
+/** Version 9: Salary Heads, for whoever has the same right on Salary Structures (structures and the employee form pick heads from it). */
+function legacyGrantsV9(): Record<string, string[]> {
+  return Object.fromEntries(["view", "create", "edit", "delete"].map((a) => [`hr-salary-heads.${a}`, [`hr-salary-structures.${a}`]]));
+}
+
 /**
  * Grants per catalog version. A role is given only the grants of versions
  * newer than its own, so a right revoked after an earlier upgrade is never
@@ -589,6 +595,7 @@ export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<s
   6: legacyGrantsV6(),
   7: legacyGrantsV7(),
   8: legacyGrantsV8(),
+  9: legacyGrantsV9(),
 };
 
 /** Every legacy grant of every version (new key → old keys). */

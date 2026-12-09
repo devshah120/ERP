@@ -36,6 +36,7 @@ import {
   Payslip,
   WORKING_STATUSES,
 } from "@/models/hr";
+import { salaryHeadUsage } from "@/lib/hr/salaryHeads";
 
 /*
  * What is linked to a record, and so stops it being deleted.
@@ -259,6 +260,18 @@ const usedByEmployees = (field: string): DeleteRule => ({
   check: async (businessId, doc) => found([{ label: "employee(s) using it", count: await staffUsing(businessId, field, doc._id) }]),
 });
 
+/** An added salary head: structures and employees refer to it by code. Payslips keep its name, so they don't block. */
+const salaryHead: DeleteRule = {
+  advice: "Take it out of those structures and employees first, or mark it inactive.",
+  check: async (businessId, doc) => {
+    const used = await salaryHeadUsage(businessId, String(doc.code));
+    return found([
+      { label: "salary structure(s) with it", count: used.structures },
+      { label: "employee(s) paid it", count: used.employees },
+    ]);
+  },
+};
+
 const department: DeleteRule = {
   advice: "Move them to another department first, or mark it inactive.",
   check: async (businessId, doc) => {
@@ -405,6 +418,7 @@ export const DELETE_RULES: Readonly<Record<string, DeleteRule>> = {
   "hr-holiday-calendars": holidayCalendar,
   "hr-leave-groups": leaveGroup,
   "hr-salary-structures": usedByEmployees("salaryStructureId"),
+  "hr-salary-heads": salaryHead,
   "hr-ot-settings": usedByEmployees("otSettingId"),
   "hr-assets": asset,
   "hr-job-openings": jobOpening,

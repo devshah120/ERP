@@ -12,6 +12,7 @@ import { salaryForMonth } from "./history";
 import { employeeLabels, type AnyDoc } from "./common";
 import { monthLabel } from "./payroll";
 import { DEFAULT_PAY_COMPONENTS } from "./variables";
+import { structureGross } from "./salaryStructureMath";
 
 /*
  * Overtime Calculation. For every employee marked "OT applicable" on their
@@ -154,7 +155,7 @@ export async function overtimeCalculation(ctx: AuthContext, q: z.infer<typeof ov
     const result = rule ? overtimeMinutes(method, rule, fullDayMinutes, otDays) : { perDay: dates.map(() => 0), total: 0 };
 
     const s = salaries.get(id);
-    const monthly = s ? s.basic.plus(s.hra).plus(s.conveyance).plus(s.specialAllowance).plus(s.otherAllowance) : ZERO;
+    const monthly = s ? structureGross(s) : ZERO;
     const hourly = monthly.dividedBy(dayCount).dividedBy(shift.fullDayHours > 0 ? shift.fullDayHours : 1);
     const multiplier = setting ? d(setting.rateMultiplier) : ZERO;
     const amount = rule ? overtimePay(result.total, hourly, multiplier) : ZERO;

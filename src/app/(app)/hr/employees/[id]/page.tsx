@@ -73,6 +73,7 @@ interface Profile {
   conveyance: string;
   specialAllowance: string;
   otherAllowance: string;
+  extraHeadLines?: { code: string; name: string; amount: string }[];
   monthlyTds: string;
   professionalTax: string;
   pfApplicable: boolean;
@@ -330,6 +331,7 @@ export default function EmployeeProfilePage() {
                   ["Conveyance", p.conveyance],
                   ["Special allowance", p.specialAllowance],
                   ["Other allowance", p.otherAllowance],
+                  ...(p.extraHeadLines ?? []).map((h) => [h.name, h.amount]),
                 ] as [string, string][]
               ).map(([k, v]) => (
                 <li key={k}>

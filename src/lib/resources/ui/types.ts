@@ -22,10 +22,10 @@ export interface LineColumnConfig {
   name: string;
   label: string;
   type: "text" | "number" | "money" | "reference" | "variant" | "select";
-  /** For "select": the fixed choices. */
+  /** For "select": the fixed choices. For "reference": fixed choices listed before the master's. */
   options?: { value: string; label: string }[];
-  /** For "reference": which master to load options from. */
-  reference?: { resource: string; labelField: string };
+  /** For "reference": which master to load options from; `valueField` stores that field (e.g. "code") instead of the id. */
+  reference?: { resource: string; labelField: string; valueField?: string };
   /** For "variant": the reference column whose item's SKUs to offer. */
   itemColumn?: string;
   required?: boolean;
@@ -63,6 +63,8 @@ export interface FieldConfig {
     defaultLabel?: string;
     detailField?: string;
     searchable?: boolean;
+    /** Store this field of the chosen record (e.g. "code") instead of its id. */
+    valueField?: string;
   };
   /** Sent even when blank, so clearing it on an edit reaches the server (e.g. unlinking a team member). */
   sendBlank?: boolean;

@@ -34,6 +34,7 @@ export default function LinesEditor({
   options,
   errors,
   addLabel = "Add line",
+  readOnly = false,
 }: {
   fieldName: string;
   columns: LineColumnConfig[];
@@ -44,6 +45,8 @@ export default function LinesEditor({
   /** Field errors keyed by dot path, e.g. "components.0.quantity". */
   errors: Record<string, string>;
   addLabel?: string;
+  /** Shown but not editable: no add or remove, inputs locked. */
+  readOnly?: boolean;
 }) {
   function update(index: number, name: string, v: unknown) {
     onChange(
@@ -65,9 +68,9 @@ export default function LinesEditor({
 
     if (col.type === "reference") {
       return (
-        <Select aria-label={label} value={String(v ?? "")} onChange={(e) => update(index, col.name, e.target.value)} style={style}>
+        <Select aria-label={label} value={String(v ?? "")} onChange={(e) => update(index, col.name, e.target.value)} style={style} disabled={readOnly}>
           <option value="">— choose —</option>
-          {(options[`${fieldName}.${col.name}`] ?? []).map((o) => (
+          {[...(col.options ?? []), ...(options[`${fieldName}.${col.name}`] ?? [])].map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
             </option>
@@ -78,7 +81,7 @@ export default function LinesEditor({
 
     if (col.type === "select") {
       return (
-        <Select aria-label={label} value={String(v ?? "")} onChange={(e) => update(index, col.name, e.target.value)} style={style}>
+        <Select aria-label={label} value={String(v ?? "")} onChange={(e) => update(index, col.name, e.target.value)} style={style} disabled={readOnly}>
           <option value="">— choose —</option>
           {(col.options ?? []).map((o) => (
             <option key={o.value} value={o.value}>
@@ -115,6 +118,7 @@ export default function LinesEditor({
         value={v === undefined || v === null ? "" : String(v)}
         placeholder={col.placeholder}
         onChange={(e) => update(index, col.name, e.target.value)}
+        readOnly={readOnly}
         style={{ ...style, textAlign: col.type === "number" || col.type === "money" ? "right" : undefined }}
       />
     );
@@ -149,6 +153,7 @@ export default function LinesEditor({
                     <td key={c.name}>{cell(row, index, c)}</td>
                   ))}
                   <td>
+                    {!readOnly && (
                     <button
                       type="button"
                       className="rowRemoveBtn"
@@ -158,6 +163,7 @@ export default function LinesEditor({
                     >
                       <IconClose />
                     </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -165,11 +171,15 @@ export default function LinesEditor({
           </table>
         </div>
       )}
-      <div>
-        <button type="button" className="button buttonSecondary buttonSm" onClick={() => onChange([...value, emptyLine(columns)])}>
-          <IconPlus /> {addLabel}
-        </button>
-      </div>
+      {readOnly ? (
+        value.length === 0 && <span className="hint">None</span>
+      ) : (
+        <div>
+          <button type="button" className="button buttonSecondary buttonSm" onClick={() => onChange([...value, emptyLine(columns)])}>
+            <IconPlus /> {addLabel}
+          </button>
+        </div>
+      )}
       {listError && <span className="fieldError">{listError}</span>}
     </div>
   );

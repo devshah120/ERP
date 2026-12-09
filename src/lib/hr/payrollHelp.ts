@@ -87,7 +87,7 @@ export const PAYROLL_HELP: Record<string, HelpTopic> = {
     title: "Salary Structures",
     purpose: "A template that splits one gross amount into salary heads. Assign it to an employee and you only type the salary amount.",
     steps: [
-      "Add one line per head: Basic, HRA, Conveyance, Special allowance, Other allowance.",
+      "Add one line per head: Basic, HRA, Conveyance, Special allowance, Other allowance, and any head you added under Salary Heads (DA, Medical…).",
       "Each line is a % of gross, a % of basic, a fixed amount, or the Balance. Exactly one line must be the Balance (usually Special allowance): it takes whatever is left, so the heads always add up to the gross.",
       "On the employee form, choose the structure and type the salary amount. Basic, HRA and the rest fill in as you type and can't be typed over.",
       "Changing a structure does not re-split existing employees. Open an employee, press “Split again” under the salary amount and save to use the new lines.",
@@ -102,6 +102,28 @@ export const PAYROLL_HELP: Record<string, HelpTopic> = {
         ["Total", "₹30,000"],
       ],
       note: "Payroll then takes PF 12% of ₹15,000 = ₹1,800 and PT from the slabs; ESI is off because the gross is over ₹21,000.",
+    },
+  },
+  "hr-salary-heads": {
+    title: "Salary Heads",
+    purpose: "Fixed monthly heads of your own on top of Basic, HRA, Conveyance, Special and Other allowance: Dearness allowance, Medical, LTA, Washing allowance…",
+    steps: [
+      "Add the head with a short code (shown on payslips) and a name. The code can't change once a structure or an employee uses it.",
+      "Tick “Counts towards PF wages” for a head PF is due on along with basic, such as dearness allowance. Untick “Counts towards ESI wages” for a head ESI does not cover.",
+      "Add a line for it in a Salary Structure (% of gross, % of basic, fixed, or the balance). Employees on that structure get its amount under Additional heads when their salary is split.",
+      "Payroll pays it every month like the built-in heads, less loss-of-pay days. Salary revisions on the History tab can change it, and a backdated raise is paid as arrears.",
+      "A head in use can't be deleted: take it out of the structures and employees first, or mark it inactive.",
+    ],
+    example: {
+      title: "Basic 40% of gross, DA 10% of basic (in PF wages), on ₹30,000",
+      rows: [
+        ["Basic: 40% of gross", "₹12,000"],
+        ["DA: 10% of basic", "₹1,200"],
+        ["HRA: 40% of basic", "₹4,800"],
+        ["Special allowance: balance", "₹12,000"],
+        ["Total", "₹30,000"],
+      ],
+      note: "PF wages are basic + DA = ₹13,200, so PF is 12% of ₹13,200 = ₹1,584.",
     },
   },
   "hr-employees": {

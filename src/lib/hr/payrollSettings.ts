@@ -3,10 +3,10 @@ import Decimal from "decimal.js";
 import { AppError } from "@/lib/errors/AppError";
 import { getSettings } from "@/lib/settings/service";
 import type { HrPayrollSettings, HrPfSettings, HrEsicSettings } from "@/lib/settings/definitions";
-import { SalaryStructure, PtSlab } from "@/models/hr";
+import { SalaryStructure, SalaryHead, PtSlab } from "@/models/hr";
 import type { AuthContext } from "@/lib/auth/context";
 import type { StatutoryRules } from "./payrollMath";
-import { splitSalary, monthlyGrossFrom, structureProblems, type StructureLine } from "./salaryStructureMath";
+import { splitSalary, monthlyGrossFrom, structureProblems, normalizeExtraHeads, type StructureLine } from "./salaryStructureMath";
 import { SALARY_HEADS, sameHeads } from "./salaryForm";
 import type { AnyDoc } from "./common";
 
@@ -41,10 +41,22 @@ export async function statutoryRules(businessId: Types.ObjectId): Promise<Statut
   };
 }
 
+/** Added heads of a salary, by code: refuses codes that are not a live head of the workspace's Salary Heads. */
+export async function assertSalaryHeads(businessId: Types.ObjectId, codes: string[], path: (string | number)[] = ["extraHeads"]): Promise<void> {
+  const wanted = [...new Set(codes)];
+  if (wanted.length === 0) return;
+  const found = await SalaryHead.find({ businessId, deletedAt: null, code: { $in: wanted } }, { code: 1 }).lean<AnyDoc[]>();
+  const known = new Set(found.map((h) => String(h.code)));
+  const unknown = wanted.filter((c) => !known.has(c));
+  if (unknown.length > 0) {
+    throw AppError.badRequest(`Unknown salary head ${unknown.join(", ")}: add it under HR Settings → Salary Heads first`, "VALIDATION_ERROR", [{ path, message: `Unknown salary head ${unknown.join(", ")}` }]);
+  }
+}
+
 /**
  * Employee form, before saving: when a salary structure and an amount are
  * set (in this edit or already on the record), works basic, HRA, conveyance,
- * special and other allowance out from them, replacing whatever was typed in
+ * special and other allowance (and the added heads) out from them, replacing whatever was typed in
  * those heads. An edit that changes none of them keeps the stored heads: a
  * revision on the History tab changes the heads but not the amount, and must
  * not be undone by editing, say, a phone number. Also enforces Payroll Settings' mandatory fields. Mutates
@@ -60,14 +72,17 @@ export async function prepareEmployeeSalary(ctx: AuthContext, input: Record<stri
     throw AppError.badRequest("Reporting manager is mandatory (Payroll Settings)", "VALIDATION_ERROR", [{ path: ["reportingManagerId"], message: "Choose who this employee reports to" }]);
   }
 
+  // Added heads typed by hand must be heads of this workspace (a split fills them from the structure below).
+  if (has("extraHeads")) await assertSalaryHeads(ctx.businessId, normalizeExtraHeads(input.extraHeads).map((h) => h.code));
+
   // Only re-split when the structure or amount is part of this save.
   if (!has("salaryStructureId") && !has("salaryAmount")) return;
   const structureId = value("salaryStructureId") ? String(value("salaryStructureId")) : "";
   const amount = new Decimal(value("salaryAmount") ? String(value("salaryAmount")) : "0");
   if (!structureId) return;
   if (before && String(before.salaryStructureId ?? "") === structureId && amount.equals(String(before.salaryAmount ?? 0))) {
-    const sent = Object.fromEntries(SALARY_HEADS.map((f) => [f, String(value(f) ?? "0")]));
-    const stored = Object.fromEntries(SALARY_HEADS.map((f) => [f, String(before[f] ?? "0")]));
+    const sent = { ...Object.fromEntries(SALARY_HEADS.map((f) => [f, String(value(f) ?? "0")])), extraHeads: value("extraHeads") };
+    const stored = { ...Object.fromEntries(SALARY_HEADS.map((f) => [f, String(before[f] ?? "0")])), extraHeads: before.extraHeads };
     if (sameHeads(sent, stored)) return;
   }
   if (!Types.ObjectId.isValid(structureId)) throw AppError.badRequest("Choose a salary structure", "VALIDATION_ERROR", [{ path: ["salaryStructureId"], message: "Choose a salary structure" }]);
@@ -92,4 +107,5 @@ export async function prepareEmployeeSalary(ctx: AuthContext, input: Record<stri
   input.conveyance = split.conveyance.toFixed(2);
   input.specialAllowance = split.specialAllowance.toFixed(2);
   input.otherAllowance = split.otherAllowance.toFixed(2);
+  input.extraHeads = normalizeExtraHeads(split.extraHeads).map((h) => ({ code: h.code, amount: h.amount.toFixed(2) }));
 }

@@ -18,6 +18,7 @@ import {
 } from "@/models/hr";
 import { Business } from "@/models/Business";
 import type { AuthContext } from "@/lib/auth/context";
+import { structureGross } from "./salaryStructureMath";
 import { toDay, dayKey, addDays, monthRange, todayIn } from "./calendar";
 import { monthlyRegister } from "./attendance";
 import { yearAttendance, attendanceIncentive, reportPeriod, restDayWorking } from "./incentive";
@@ -191,7 +192,7 @@ export async function hrReport(
         employmentStatus: e.employmentStatus,
         phone: e.phone ?? "",
         workEmail: e.workEmail ?? "",
-        monthlyGross: d(e.basic).plus(d(e.hra)).plus(d(e.conveyance)).plus(d(e.specialAllowance)).plus(d(e.otherAllowance)).toFixed(2),
+        monthlyGross: structureGross(e).toFixed(2),
       }));
       return {
         title: "Employee Headcount",

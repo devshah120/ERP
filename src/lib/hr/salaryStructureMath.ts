@@ -4,9 +4,12 @@ import Decimal from "decimal.js";
  * Splitting a gross salary by a salary structure. Pure (no database), so the
  * employee form, the demo data and the tests all agree.
  *
- * A structure is a list of lines, one per salary head on the employee:
+ * A structure is a list of lines, one per salary head on the employee. Five
+ * heads are built in, each a salary field of its own:
  *   BASIC → basic, HRA → hra, CONV → conveyance, SPECIAL → specialAllowance,
  *   OTHER → otherAllowance.
+ * Any other code is a head the workspace added (HR Settings → Salary Heads,
+ * the SalaryHead master); its amount goes in the employee's `extraHeads`.
  * Each line is worked out as
  *   PERCENT_OF_GROSS  value% of the monthly gross
  *   PERCENT_OF_BASIC  value% of the basic (so BASIC itself can't use it)
@@ -16,7 +19,10 @@ import Decimal from "decimal.js";
  * rounding difference, so the heads always add up to the gross exactly.
  */
 
-export type StructureComponent = "BASIC" | "HRA" | "CONV" | "SPECIAL" | "OTHER";
+export const BUILT_IN_HEADS = ["BASIC", "HRA", "CONV", "SPECIAL", "OTHER"] as const;
+export type BuiltInHead = (typeof BUILT_IN_HEADS)[number];
+/** A head code: one of the built-in heads or the code of a Salary Heads master row. */
+export type StructureComponent = string;
 export type StructureCalcType = "PERCENT_OF_GROSS" | "PERCENT_OF_BASIC" | "FIXED" | "BALANCE";
 
 export interface StructureLine {
@@ -25,15 +31,21 @@ export interface StructureLine {
   value: number;
 }
 
-export interface SalarySplit {
-  basic: Decimal;
-  hra: Decimal;
-  conveyance: Decimal;
-  specialAllowance: Decimal;
-  otherAllowance: Decimal;
+/** The employee fields of the built-in heads. */
+export type HeadField = "basic" | "hra" | "conveyance" | "specialAllowance" | "otherAllowance";
+
+/** An added head's monthly amount. */
+export interface ExtraHeadAmount {
+  code: string;
+  amount: Decimal;
 }
 
-export const COMPONENT_FIELD: Record<StructureComponent, keyof SalarySplit> = {
+export interface SalarySplit extends Record<HeadField, Decimal> {
+  /** The added heads of the structure, in line order. */
+  extraHeads: ExtraHeadAmount[];
+}
+
+export const COMPONENT_FIELD: Record<BuiltInHead, HeadField> = {
   BASIC: "basic",
   HRA: "hra",
   CONV: "conveyance",
@@ -41,7 +53,9 @@ export const COMPONENT_FIELD: Record<StructureComponent, keyof SalarySplit> = {
   OTHER: "otherAllowance",
 };
 
-export const COMPONENT_LABELS: Record<StructureComponent, string> = {
+export const HEAD_FIELDS: HeadField[] = Object.values(COMPONENT_FIELD);
+
+export const COMPONENT_LABELS: Record<BuiltInHead, string> = {
   BASIC: "Basic",
   HRA: "House rent allowance",
   CONV: "Conveyance",
@@ -56,12 +70,27 @@ export const CALC_TYPE_LABELS: Record<StructureCalcType, string> = {
   BALANCE: "Balance (rest of gross)",
 };
 
+export const isBuiltInHead = (code: string): code is BuiltInHead => (BUILT_IN_HEADS as readonly string[]).includes(code);
+
+/** 2–12 capitals, digits or _, starting with a letter. */
+export const HEAD_CODE_PATTERN = /^[A-Z][A-Z0-9_]{1,11}$/;
+
+/** Codes an added head can't take: the built-in heads and the payslip's own lines. */
+export const RESERVED_HEAD_CODES: ReadonlySet<string> = new Set([...BUILT_IN_HEADS, "PF", "PF_ER", "ESI", "ESI_ER", "PT", "TDS", "LOAN", "REIMB", "ARR_INC", "ARR_DAY", "ARR_DA", "GROSS", "NET"]);
+
+/** A head's name: the built-in label, else the name from the Salary Heads master, else the code. */
+export function headLabel(code: string, names?: ReadonlyMap<string, string> | Record<string, string>): string {
+  if (isBuiltInHead(code)) return COMPONENT_LABELS[code];
+  const named = names instanceof Map ? names.get(code) : (names as Record<string, string> | undefined)?.[code];
+  return named || code;
+}
+
 /** Problems that make a structure unusable, as [line index or null, message]. Empty = fine. */
-export function structureProblems(lines: StructureLine[]): [number | null, string][] {
+export function structureProblems(lines: StructureLine[], names?: ReadonlyMap<string, string> | Record<string, string>): [number | null, string][] {
   const out: [number | null, string][] = [];
   const seen = new Set<string>();
   lines.forEach((l, i) => {
-    if (seen.has(l.component)) out.push([i, `${COMPONENT_LABELS[l.component]} is listed twice`]);
+    if (seen.has(l.component)) out.push([i, `${headLabel(l.component, names)} is listed twice`]);
     seen.add(l.component);
     if (l.component === "BASIC" && l.calcType === "PERCENT_OF_BASIC") out.push([i, "Basic can't be a percentage of itself"]);
     if (l.calcType.startsWith("PERCENT") && (l.value <= 0 || l.value > 100)) out.push([i, "Give a percentage between 0 and 100"]);
@@ -84,12 +113,18 @@ export function splitSalary(lines: StructureLine[], monthlyGross: Decimal.Value,
   const gross = new Decimal(monthlyGross || 0);
   const dp = roundingDecimals === 2 ? 2 : 0;
   const round = (v: Decimal) => v.toDecimalPlaces(dp, Decimal.ROUND_HALF_UP);
-  const split: SalarySplit = {
+  const fixed: Record<HeadField, Decimal> = {
     basic: new Decimal(0),
     hra: new Decimal(0),
     conveyance: new Decimal(0),
     specialAllowance: new Decimal(0),
     otherAllowance: new Decimal(0),
+  };
+  // Added heads in line order, so the employee form lists them as the structure does.
+  const extra = new Map<string, Decimal>(lines.filter((l) => !isBuiltInHead(l.component)).map((l) => [l.component, new Decimal(0)]));
+  const put = (code: string, v: Decimal) => {
+    if (isBuiltInHead(code)) fixed[COMPONENT_FIELD[code]] = v;
+    else extra.set(code, v);
   };
 
   const basicLine = lines.find((l) => l.component === "BASIC");
@@ -101,25 +136,75 @@ export function splitSalary(lines: StructureLine[], monthlyGross: Decimal.Value,
   };
   // Basic first: the "% of basic" lines depend on it.
   const basic = basicLine && basicLine.calcType !== "BALANCE" ? amountOf(basicLine, new Decimal(0)) : new Decimal(0);
-  if (basicLine && basicLine.calcType !== "BALANCE") split.basic = basic;
+  if (basicLine && basicLine.calcType !== "BALANCE") fixed.basic = basic;
 
   for (const l of lines) {
     if (l.component === "BASIC" || l.calcType === "BALANCE") continue;
-    split[COMPONENT_FIELD[l.component]] = amountOf(l, basic);
+    put(l.component, amountOf(l, basic));
   }
 
-  const used = Object.values(split).reduce((t, v) => t.plus(v), new Decimal(0));
+  const used = [...Object.values(fixed), ...extra.values()].reduce((t, v) => t.plus(v), new Decimal(0));
   const rest = gross.minus(used);
   if (rest.lt(0)) {
     throw new Error(`The structure's fixed and percentage heads come to ₹${used.toFixed(dp)}, more than the gross of ₹${gross.toFixed(dp)}`);
   }
   const balance = lines.find((l) => l.calcType === "BALANCE");
-  if (balance) split[COMPONENT_FIELD[balance.component]] = rest;
-  return split;
+  if (balance) put(balance.component, rest);
+  return { ...fixed, extraHeads: [...extra].map(([code, amount]) => ({ code, amount })) };
 }
 
 /** Monthly gross from the amount HR typed, given Payroll Settings' "salary amount entered as". */
 export function monthlyGrossFrom(amount: Decimal.Value, basis: "MONTHLY" | "ANNUAL"): Decimal {
   const v = new Decimal(amount || 0);
   return (basis === "ANNUAL" ? v.div(12) : v).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+}
+
+/* ------------------------------------------------------------------ */
+/* Added heads as stored: [{ code, amount }]                           */
+/* ------------------------------------------------------------------ */
+
+/** Any stored or typed amount (string, number, Decimal128) as a Decimal; blank or unreadable = 0. */
+export function headAmount(v: unknown): Decimal {
+  if (v === null || v === undefined || v === "") return new Decimal(0);
+  try {
+    return new Decimal(String(v));
+  } catch {
+    return new Decimal(0);
+  }
+}
+
+/**
+ * Added heads as typed or stored, tidied: codes upper-cased, one row per code
+ * (amounts of a repeated code added), zero amounts left out, sorted by code.
+ */
+export function normalizeExtraHeads(rows: unknown): ExtraHeadAmount[] {
+  if (!Array.isArray(rows)) return [];
+  const by = new Map<string, Decimal>();
+  for (const r of rows as { code?: unknown; amount?: unknown }[]) {
+    const code = String(r?.code ?? "").trim().toUpperCase();
+    if (!code) continue;
+    by.set(code, (by.get(code) ?? new Decimal(0)).plus(headAmount(r?.amount)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP));
+  }
+  return [...by]
+    .filter(([, amount]) => !amount.isZero())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([code, amount]) => ({ code, amount }));
+}
+
+/** Comparable text of a set of added heads: "DA:1000.00|MED:500.00" ("" = none). */
+export function extraHeadsKey(rows: unknown): string {
+  return normalizeExtraHeads(rows)
+    .map((h) => `${h.code}:${h.amount.toFixed(2)}`)
+    .join("|");
+}
+
+/** The amount of one added head (0 when the set doesn't have it). */
+export function extraHeadAmount(rows: unknown, code: string): Decimal {
+  return normalizeExtraHeads(rows).find((h) => h.code === code)?.amount ?? new Decimal(0);
+}
+
+/** Monthly gross of a salary: the five built-in heads plus the added ones. */
+export function structureGross(s: Partial<Record<HeadField, unknown>> & { extraHeads?: unknown }): Decimal {
+  const fixed = HEAD_FIELDS.reduce((t, f) => t.plus(headAmount(s?.[f])), new Decimal(0));
+  return normalizeExtraHeads(s?.extraHeads).reduce((t, h) => t.plus(h.amount), fixed);
 }

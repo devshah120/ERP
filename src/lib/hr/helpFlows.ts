@@ -58,6 +58,7 @@ export const HELP_FLOWS: HelpFlow[] = [
       { key: "hr-pf-settings", label: "PF Settings", href: "/hr/settings/pf", detail: "PF rates and the wage ceiling.", tour: { body: "Provident fund rates and the wage ceiling every payslip uses.", tip: "The statutory ceiling is ₹25,000 from 17 September 2026." } },
       { key: "hr-esic-settings", label: "ESIC Settings", href: "/hr/settings/esic", detail: "ESI rates and the ₹21,000 gross limit.", tour: { body: "Employee State Insurance rates. ESI applies only while the full-month gross is within the limit." } },
       { key: "hr-pt-slabs", label: "PT Slabs", href: "/hr-pt-slabs", detail: "Professional tax by monthly gross, for your state.", tour: { body: "One row per gross band with the monthly tax. Once a slab exists, payroll takes PT from here." } },
+      { key: "hr-salary-heads", label: "Salary Heads", href: "/hr-salary-heads", detail: "Optional: heads of your own, such as DA or Medical.", tour: { body: "Add any fixed head beyond Basic, HRA, Conveyance, Special and Other allowance. Structures can then split a gross into it.", tip: "Skip this if the five built-in heads are enough." } },
       { key: "hr-salary-structures", label: "Salary Structures", href: "/hr-salary-structures", detail: "How a gross splits into basic, HRA, conveyance and the rest.", tour: { body: "A template that splits one gross amount into heads: % of gross, % of basic, fixed, and one Balance line." } },
       {
         key: "hr-employees",

@@ -12,6 +12,7 @@ import { holdForApproval } from "@/lib/approvals/service";
 import { salaryForMonth } from "./history";
 import { employeeLabels, type AnyDoc } from "./common";
 import { monthLabel } from "./payroll";
+import { structureGross } from "./salaryStructureMath";
 
 /*
  * Attendance incentive ("incentive matrix"): each employee's year of
@@ -209,7 +210,7 @@ export async function attendanceIncentive(ctx: AuthContext, q: z.infer<typeof in
     const value = rules.basis === "PERCENT" ? (y.daysEmployed > 0 ? new Decimal(eligible).times(100).dividedBy(y.daysEmployed).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber() : 0) : eligible;
     const { incentiveDays, slab } = incentiveDaysFor(slabs, value);
     const s = salaries.get(y.employeeId);
-    const monthly = s ? (rules.salaryBasis === "BASIC" ? s.basic : s.basic.plus(s.hra).plus(s.conveyance).plus(s.specialAllowance).plus(s.otherAllowance)) : ZERO;
+    const monthly = s ? (rules.salaryBasis === "BASIC" ? s.basic : structureGross(s)) : ZERO;
     const rate = dayRate(monthly, rules.dayDivisor || 30);
     const amount = rate.times(incentiveDays).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
     const status: IncentiveStatus = !payable.has(y.employeeId) ? "LEFT" : incentiveDays > 0 ? "PAYABLE" : "BELOW_SLAB";

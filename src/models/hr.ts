@@ -27,6 +27,8 @@ export const ASSET_STATUSES = ["AVAILABLE", "ALLOCATED", "UNDER_REPAIR", "LOST",
 export const APPRAISAL_STAGES = ["DRAFT", "SELF_REVIEW", "MANAGER_REVIEW", "COMPLETED"] as const;
 
 const money = { type: Schema.Types.Decimal128, default: "0" };
+/** One added salary head's monthly amount, on an employee, a dated change or a payslip. */
+const extraHeadSchema = new Schema({ code: { type: String, required: true, trim: true, uppercase: true }, amount: money }, { _id: false });
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function defineHrModel(name: string, schema: Schema): Model<any> {
@@ -286,6 +288,8 @@ export const Employee = defineMasterModel(
     conveyance: money,
     specialAllowance: money,
     otherAllowance: money,
+    /** Heads the workspace added (HR Settings → Salary Heads), by code; zero amounts are left out. */
+    extraHeads: { type: [extraHeadSchema], default: [] },
     pfApplicable: { type: Boolean, default: true },
     /** Member of the pension scheme; off = the employer's whole share goes to EPF in the ECR. */
     epsApplicable: { type: Boolean, default: true },
@@ -355,7 +359,7 @@ export const PayComponent = defineMasterModel(
 /* Salary structures & professional tax                               */
 /* ------------------------------------------------------------------ */
 
-/** The fixed monthly heads a structure can fill: each is a salary field on the employee. */
+/** The built-in heads a structure can fill, each a salary field on the employee; any other line is an added SalaryHead's code. */
 export const STRUCTURE_COMPONENTS = ["BASIC", "HRA", "CONV", "SPECIAL", "OTHER"] as const;
 /** How a head is worked out from the gross: % of gross, % of basic, a fixed amount, or whatever is left. */
 export const STRUCTURE_CALC_TYPES = ["PERCENT_OF_GROSS", "PERCENT_OF_BASIC", "FIXED", "BALANCE"] as const;
@@ -375,12 +379,36 @@ export const SalaryStructure = defineMasterModel(
     lines: [
       {
         _id: false,
-        component: { type: String, enum: STRUCTURE_COMPONENTS, required: true },
+        /** A built-in head (STRUCTURE_COMPONENTS) or the code of a SalaryHead. */
+        component: { type: String, required: true, trim: true, uppercase: true },
         calcType: { type: String, enum: STRUCTURE_CALC_TYPES, required: true },
         /** Percent for the PERCENT_* types, rupees for FIXED, ignored for BALANCE. */
         value: { type: Number, default: 0 },
       },
     ],
+  },
+  { uniqueField: "code" }
+);
+
+/**
+ * A salary head the workspace adds on top of the built-in five (Dearness
+ * allowance, Medical, LTA…). Structures split a gross into it like any other
+ * head; the employee carries its amount in `extraHeads` and payroll pays it as
+ * a fixed earning, prorated for loss-of-pay days. Lines and amounts refer to
+ * it by `code`, so the code can't change once it is used.
+ */
+export const SalaryHead = defineMasterModel(
+  "SalaryHead",
+  {
+    code: { type: String, required: true, trim: true, uppercase: true },
+    name: { type: String, required: true, trim: true },
+    /** Counted in ESI wages and in the gross that decides ESI eligibility. */
+    esiApplicable: { type: Boolean, default: true },
+    /** Counted in PF wages along with basic (e.g. dearness allowance). */
+    pfApplicable: { type: Boolean, default: false },
+    /** Order on the payslip and the employee form, after the built-in heads. */
+    sortOrder: { type: Number, default: 0 },
+    description: { type: String, trim: true },
   },
   { uniqueField: "code" }
 );
@@ -603,6 +631,8 @@ export const HISTORY_REF_FIELDS = ["departmentId", "designationId", "reportingMa
 export const HISTORY_TEXT_FIELDS = ["workLocation", "employmentType", "employmentStatus"] as const;
 export const HISTORY_MONEY_FIELDS = ["basic", "hra", "conveyance", "specialAllowance", "otherAllowance", "professionalTax", "monthlyTds"] as const;
 export const HISTORY_FLAG_FIELDS = ["pfApplicable", "esiApplicable", "ptApplicable"] as const;
+/** The added salary heads, kept as one value: [{ code, amount }]. */
+export const HISTORY_HEADS_FIELDS = ["extraHeads"] as const;
 
 /**
  * One dated change to an employee's job or salary. `values` is the complete
@@ -631,6 +661,7 @@ export const EmploymentChange = defineHrModel(
         conveyance: money,
         specialAllowance: money,
         otherAllowance: money,
+        extraHeads: { type: [extraHeadSchema], default: [] },
         professionalTax: money,
         monthlyTds: money,
         pfApplicable: { type: Boolean, default: true },
@@ -1024,6 +1055,8 @@ const payslipSchema = new Schema(
       conveyance: money,
       specialAllowance: money,
       otherAllowance: money,
+      /** Added heads (day-weighted like the rest). */
+      extraHeads: { type: [extraHeadSchema], default: [] },
       /** Dates within the month on which a new salary took effect. */
       revisedOn: { type: [Date], default: [] },
     },

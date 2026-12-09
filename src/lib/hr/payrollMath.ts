@@ -70,6 +70,12 @@ export interface SalaryStructure {
   conveyance: Decimal.Value;
   specialAllowance: Decimal.Value;
   otherAllowance: Decimal.Value;
+  /**
+   * Heads the workspace added (Salary Heads master), full-month amounts in
+   * payslip order. Prorated like the built-in heads; `pfApplicable` puts a
+   * head in PF wages with basic, `esiApplicable: false` keeps it out of ESI.
+   */
+  extraHeads?: { code: string; label: string; amount: Decimal.Value; esiApplicable?: boolean; pfApplicable?: boolean }[];
   pfApplicable: boolean;
   esiApplicable: boolean;
   ptApplicable: boolean;
@@ -138,16 +144,21 @@ export function computePayslip(input: PayslipInput): PayslipResult {
     ["SPECIAL", "Special allowance", s.specialAllowance],
     ["OTHER", "Other allowance", s.otherAllowance],
   ];
-  const earnings: PayLine[] = components
-    .map(([code, label, full]) => ({ code, label, amount: prorate(full) }))
-    .filter((l) => l.amount.gt(0));
+  const extraHeads = (s.extraHeads ?? []).map((h) => ({ ...h, full: money(h.amount), amount: prorate(h.amount) }));
+  const earnings: PayLine[] = [
+    ...components.map(([code, label, full]) => ({ code, label, amount: prorate(full) })),
+    ...extraHeads.map((h) => ({ code: h.code, label: h.label, amount: h.amount })),
+  ].filter((l) => l.amount.gt(0));
   const variables = (input.variables ?? []).map((v) => ({ ...v, amount: money(v.amount) })).filter((v) => v.amount.gt(0));
   for (const v of variables.filter((x) => x.kind === "EARNING")) earnings.push({ code: v.code, label: v.label, amount: v.amount });
   const gross = earnings.reduce((t, l) => t.plus(l.amount), new Decimal(0));
   // Variable earnings that ESI does not cover (e.g. an annual bonus) stay out of ESI wages.
-  const esiExcluded = variables.filter((x) => x.kind === "EARNING" && x.esiApplicable === false).reduce((t, v) => t.plus(v.amount), new Decimal(0));
-  const fullGross = components.reduce((t, [, , v]) => t.plus(new Decimal(v || 0)), new Decimal(0));
-  const earnedBasic = earnings.find((l) => l.code === "BASIC")?.amount ?? new Decimal(0);
+  // So do added heads marked as outside ESI, in both the wages and the gross that decides eligibility.
+  const noEsiHeads = extraHeads.filter((h) => h.esiApplicable === false);
+  const esiExcluded = [...variables.filter((x) => x.kind === "EARNING" && x.esiApplicable === false), ...noEsiHeads].reduce((t, v) => t.plus(v.amount), new Decimal(0));
+  const fullGross = [...components.map(([, , v]) => new Decimal(v || 0)), ...extraHeads.filter((h) => h.esiApplicable !== false).map((h) => h.full)].reduce((t, v) => t.plus(v), new Decimal(0));
+  // PF is on basic plus any added head that counts for PF (e.g. dearness allowance).
+  const earnedBasic = (earnings.find((l) => l.code === "BASIC")?.amount ?? new Decimal(0)).plus(extraHeads.filter((h) => h.pfApplicable).reduce((t, h) => t.plus(h.amount), new Decimal(0)));
 
   const deductions: PayLine[] = [];
   const employer: PayLine[] = [];

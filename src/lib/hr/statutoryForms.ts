@@ -12,6 +12,7 @@ import { yearAttendance } from "./incentive";
 import { balancesFor, type LeaveBalance } from "./leave";
 import { monthLabel } from "./payroll";
 import { businessTimeZone, employeeLabels, type AnyDoc } from "./common";
+import { structureGross } from "./salaryStructureMath";
 
 /*
  * Factory registers kept under the state Factories Rules, numbered as in the
@@ -36,7 +37,7 @@ export const OVERTIME_MULTIPLE = 2;
 export const LEAVE_PER_DAYS = 20;
 export const LEAVE_MINIMUM_DAYS = 240;
 
-const grossOf = (s: MonthStructure | undefined) => (s ? s.basic.plus(s.hra).plus(s.conveyance).plus(s.specialAllowance).plus(s.otherAllowance) : ZERO);
+const grossOf = (s: MonthStructure | undefined) => (s ? structureGross(s) : ZERO);
 
 /** Whole years of age on a day; null without a date of birth. */
 export function ageOn(dateOfBirth: Date | null | undefined, on: Date): number | null {

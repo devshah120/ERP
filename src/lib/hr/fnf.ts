@@ -16,6 +16,8 @@ import { salaryForMonth, stateOn } from "./history";
 import { balancesFor } from "./leave";
 import { pendingArrearLines } from "./arrears";
 import { nextHrNumber, findEmployee, employeeLabels, objectId, type AnyDoc } from "./common";
+import { loadSalaryHeads, payslipHeads } from "./salaryHeads";
+import { structureGross } from "./salaryStructureMath";
 
 /*
  * Gratuity and full & final settlement.
@@ -176,7 +178,7 @@ async function calculate(ctx: AuthContext, emp: AnyDoc, input: FnfInput) {
   const earnBy = new Map<string, Line>();
   const dedBy = new Map<string, Line>();
   let unmarked = 0;
-  const rules = await statutoryRules(ctx.businessId);
+  const [rules, heads] = await Promise.all([statutoryRules(ctx.businessId), loadSalaryHeads(ctx.businessId)]);
   for (let y = fromY, m = fromM; ym(y, m) <= ym(lwd.getUTCFullYear(), lwd.getUTCMonth() + 1); m === 12 ? ((y += 1), (m = 1)) : (m += 1)) {
     const { start, end } = monthRange(y, m);
     const days = eachDay(start, end);
@@ -190,7 +192,7 @@ async function calculate(ctx: AuthContext, emp: AnyDoc, input: FnfInput) {
     const { summary } = summarizeMonth(leaving, cal, days, records, penalty);
     unmarked += summary.unmarked;
     const s = salaries.get(String(emp._id))!;
-    const slip = computePayslip({ structure: s, daysInMonth: days.length, lopDays: summary.lopDays, loans: [], reimbursements: "0", rules, month: m });
+    const slip = computePayslip({ structure: { ...s, extraHeads: payslipHeads(s.extraHeads, heads) }, daysInMonth: days.length, lopDays: summary.lopDays, loans: [], reimbursements: "0", rules, month: m });
     months.push(`${MONTHS[m - 1]} ${y} (${slip.payableDays} days)`);
     for (const l of slip.earnings) {
       const cur = earnBy.get(l.code) ?? { code: l.code, label: l.label, amount: new Decimal(0) };
@@ -210,7 +212,7 @@ async function calculate(ctx: AuthContext, emp: AnyDoc, input: FnfInput) {
   // 2. Leave encashment: unused days of encashable leave types × basic ÷ 30.
   const state = await stateOn(ctx.businessId, emp, lwd);
   const basic = d(state.basic);
-  const fixedGross = ["basic", "hra", "conveyance", "specialAllowance", "otherAllowance"].reduce((t, f) => t.plus(d((state as AnyDoc)[f])), new Decimal(0));
+  const fixedGross = structureGross(state as AnyDoc);
   const encashable = await LeaveType.find({ businessId: ctx.businessId, deletedAt: null, encashable: true }, { _id: 1 }).lean<AnyDoc[]>();
   const encashIds = new Set(encashable.map((t) => String(t._id)));
   const balances = (await balancesFor(ctx.businessId, [emp._id], lwd.getUTCFullYear())).get(String(emp._id)) ?? [];

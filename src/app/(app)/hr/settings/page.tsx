@@ -29,6 +29,7 @@ const CATEGORIES: Category[] = [
       { href: "/hr/settings/esic", title: "ESIC Settings", description: "Employee State Insurance rates and gross limit." },
       { href: "/hr-pt-slabs", title: "PT Slabs", description: "Professional tax by monthly gross for your state." },
       { href: "/hr-salary-structures", title: "Salary Structures", description: "Split a gross into basic, HRA, conveyance and allowances." },
+      { href: "/hr-salary-heads", title: "Salary Heads", description: "Add your own fixed heads (DA, Medical, LTA…) for structures to split into." },
       { href: "/hr-pay-components", title: "Pay Components", description: "Monthly extras: bonus, overtime, incentive, recoveries." },
       { href: "/hr-incentive-matrices", title: "Incentive Matrix", description: "Yearly attendance incentive slabs." },
     ],

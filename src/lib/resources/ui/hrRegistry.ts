@@ -500,6 +500,18 @@ const employees = master("hr-employees", "Employee Records", "Employee", {
         { name: "conveyance", label: "Conveyance", type: "money", defaultValue: "0" },
         { name: "specialAllowance", label: "Special allowance", type: "money", defaultValue: "0" },
         { name: "otherAllowance", label: "Other allowance", type: "money", defaultValue: "0" },
+        {
+          name: "extraHeads",
+          label: "Additional heads",
+          type: "lines",
+          addLabel: "Add head",
+          defaultValue: [],
+          hint: "Heads added under HR Settings → Salary Heads; the structure fills them",
+          columns: [
+            { name: "code", label: "Head", type: "reference", required: true, reference: { resource: "hr-salary-heads", labelField: "name", valueField: "code" } },
+            { name: "amount", label: "Amount per month (₹)", type: "money", width: "12rem" },
+          ],
+        },
         { name: "monthlyTds", label: "TDS per month", type: "money", defaultValue: "0", hint: "Income tax to deduct each month" },
         { name: "pfApplicable", label: "Deduct Provident Fund (rates in HR Settings → PF Settings)", type: "checkbox", defaultValue: true },
         { name: "epsApplicable", label: "Pension (EPS) member", type: "checkbox", defaultValue: true, hint: "Untick if not in the pension scheme: the PF return then puts the employer's whole share in EPF", showWhen: { field: "pfApplicable", values: ["true"] } },
@@ -875,7 +887,7 @@ const salaryStructures = master("hr-salary-structures", "Salary Structures", "Sa
     },
     {
       label: "Salary heads",
-      description: "One line per head. Exactly one line takes the balance, so the heads always add up to the gross typed on the employee.",
+      description: "One line per head. Exactly one line takes the balance, so the heads always add up to the gross typed on the employee. Need another head (DA, Medical…)? Add it under HR Settings → Salary Heads.",
       fields: [
         {
           name: "lines",
@@ -889,11 +901,47 @@ const salaryStructures = master("hr-salary-structures", "Salary Structures", "Sa
             { component: "SPECIAL", calcType: "BALANCE", value: 0 },
           ],
           columns: [
-            { name: "component", label: "Head", type: "select", required: true, options: opts(COMPONENT_LABELS) },
+            {
+              name: "component",
+              label: "Head",
+              type: "reference",
+              required: true,
+              // The built-in heads, then the ones added under Salary Heads (by code).
+              options: opts(COMPONENT_LABELS),
+              reference: { resource: "hr-salary-heads", labelField: "name", valueField: "code" },
+            },
             { name: "calcType", label: "Worked out as", type: "select", required: true, options: opts(CALC_TYPE_LABELS) },
             { name: "value", label: "Value (% or ₹; 0 for balance)", type: "number", width: "12rem" },
           ],
         },
+      ],
+    },
+  ],
+});
+
+const salaryHeads = master("hr-salary-heads", "Salary Heads", "Salary head", {
+  help: "hr-salary-heads",
+  columns: [
+    { key: "code", label: "Code", filterParam: "code", sortField: "code" },
+    { key: "name", label: "Head", filterParam: "name", sortField: "name" },
+    { key: "pfApplicable", label: "In PF wages", type: "yesno" },
+    { key: "esiApplicable", label: "In ESI wages", type: "yesno" },
+    { key: "sortOrder", label: "Order", type: "number", sortField: "sortOrder" },
+    statusColumn,
+  ],
+  sections: [
+    {
+      label: "Salary head",
+      description:
+        "A fixed monthly head on top of Basic, HRA, Conveyance, Special and Other allowance. Add it to a salary structure, and the employee's amount fills in from their gross; payroll pays it like the other heads, less loss-of-pay days.",
+      fields: [
+        { name: "code", label: "Code", type: "text", required: true, placeholder: "DA", hint: "Shown on payslips; can't change once used" },
+        { name: "name", label: "Name", type: "text", required: true, placeholder: "Dearness allowance" },
+        { name: "pfApplicable", label: "Counts towards PF wages (with basic, e.g. DA)", type: "checkbox", defaultValue: false },
+        { name: "esiApplicable", label: "Counts towards ESI wages", type: "checkbox", defaultValue: true },
+        { name: "sortOrder", label: "Order on the payslip", type: "number", defaultValue: 0, hint: "After the built-in heads; lower comes first" },
+        statusField,
+        { name: "description", label: "Description", type: "textarea", fullWidth: true },
       ],
     },
   ],
@@ -1115,6 +1163,7 @@ const incentiveMatrices = master("hr-incentive-matrices", "Incentive Matrix", "I
 
 export const HR_RESOURCE_UI: Record<string, ResourceUi> = {
   "hr-salary-structures": salaryStructures,
+  "hr-salary-heads": salaryHeads,
   "hr-pt-slabs": ptSlabs,
   "hr-pay-components": payComponents,
   "hr-incentive-matrices": incentiveMatrices,

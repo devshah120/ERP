@@ -7,6 +7,7 @@ import { User } from "@/models/User";
 import { recordAudit } from "@/lib/services/auditService";
 import { escapeRegex } from "@/lib/services/businessContext";
 import type { AuthContext } from "@/lib/auth/context";
+import { copyBeforeHardDelete } from "@/lib/recover/store";
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -136,6 +137,7 @@ export async function getStoredFileContent(id: string, ctx: AuthContext) {
 
 export async function deleteStoredFile(id: string, ctx: AuthContext, ip?: string) {
   if (!Types.ObjectId.isValid(id)) throw AppError.notFound("Document not found");
+  await copyBeforeHardDelete(ctx, { resource: "storage", label: "File", model: StoredFile, id: new Types.ObjectId(id) });
   const doc = await StoredFile.findOneAndDelete({ _id: id, businessId: ctx.businessId }).lean<{ _id: Types.ObjectId; name: string; fileName: string }>();
   if (!doc) throw AppError.notFound("Document not found");
   await recordAudit({

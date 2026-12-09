@@ -1,14 +1,14 @@
 import Decimal from "decimal.js";
-import { AppError } from "@/lib/errors/AppError";
-import { Employee, PayrollRun, Payslip, SalaryStructure } from "@/models/hr";
+import { Employee, SalaryStructure } from "@/models/hr";
 import type { AuthContext } from "@/lib/auth/context";
 import type { HrReportPayload } from "./reportCatalog";
-import { monthLabel } from "./payroll";
+import { payrollInRange, runsNote } from "./payrollRange";
+import { isSingleMonth, rangeLabel, type MonthRange } from "./periodRange";
 import type { AnyDoc } from "./common";
 
 /*
- * Salary component breakdown: a month's payslips added up by department or
- * by salary structure, with one column for every earning, deduction and
+ * Salary component breakdown: the payslips of a month, or of a range of
+ * months, added up by department or by salary structure, with one column for every earning, deduction and
  * employer contribution that was paid. Employee-wise detail lists the people
  * under each group with the group's subtotal.
  */
@@ -38,11 +38,12 @@ function heads(slips: AnyDoc[], field: "earnings" | "deductions" | "employerCont
     .map(([code, l]) => ({ key: `${prefix}${code}`, label: l }));
 }
 
-export async function salaryBreakdown(ctx: AuthContext, opts: { year: number; month: number; groupBy: BreakdownGroup; detail: boolean }): Promise<HrReportPayload> {
-  const period = monthLabel(opts.month, opts.year);
-  const run = await PayrollRun.findOne({ businessId: ctx.businessId, year: opts.year, month: opts.month, status: { $ne: "CANCELLED" } }).lean<AnyDoc>();
-  if (!run) throw AppError.notFound(`There is no payroll for ${period} yet.`, "NO_PAYROLL");
-  const slips = await Payslip.find({ businessId: ctx.businessId, payrollRunId: run._id }).sort({ "employee.code": 1 }).lean<AnyDoc[]>();
+export async function salaryBreakdown(ctx: AuthContext, opts: { range: MonthRange; groupBy: BreakdownGroup; detail: boolean }): Promise<HrReportPayload> {
+  const period = rangeLabel(opts.range);
+  const { runs, slips, missing } = await payrollInRange(ctx.businessId, opts.range);
+  const single = isSingleMonth(opts.range);
+  /** People, not payslips: over several months one person has several payslips. */
+  const people = (of: AnyDoc[]) => new Set(of.map((s) => String(s.employeeId))).size;
   const byStructure = opts.groupBy === "STRUCTURE";
 
   // Payslips made before the structure was kept on them use the employee's current one.
@@ -92,12 +93,18 @@ export async function salaryBreakdown(ctx: AuthContext, opts: { year: number; mo
   for (const name of names) {
     const of = groups.get(name)!;
     if (opts.detail) {
-      for (const s of of) {
-        rows.push({ group: name, employeeCode: s.employee?.code ?? "", name: s.employee?.name ?? "", other: byStructure ? departmentOf(s) : structureOf(s), payableDays: s.payableDays, ...amounts([s]) });
+      // One line per person: their months in the range added together.
+      const byPerson = new Map<string, AnyDoc[]>();
+      for (const s of of) byPerson.set(String(s.employeeId), [...(byPerson.get(String(s.employeeId)) ?? []), s]);
+      const persons = [...byPerson.values()].sort((a, b) => String(a[0].employee?.code ?? "").localeCompare(String(b[0].employee?.code ?? "")));
+      for (const mine of persons) {
+        const s = mine[mine.length - 1];
+        const payableDays = mine.reduce((t, x) => t.plus(d(x.payableDays)), new Decimal(0)).toNumber();
+        rows.push({ group: name, employeeCode: s.employee?.code ?? "", name: s.employee?.name ?? "", other: byStructure ? departmentOf(s) : structureOf(s), payableDays, ...amounts(mine) });
       }
-      rows.push({ group: `${name}: total`, name: `${of.length} employee${of.length === 1 ? "" : "s"}`, ...amounts(of), _bold: true, _subtotal: true });
+      rows.push({ group: `${name}: total`, name: `${persons.length} employee${persons.length === 1 ? "" : "s"}`, ...amounts(of), _bold: true, _subtotal: true });
     } else {
-      rows.push({ group: name, employees: of.length, ...amounts(of) });
+      rows.push({ group: name, employees: people(of), ...amounts(of) });
     }
   }
   // Without the structure on old payslips, the other column of a department-wise list would guess; leave it out.
@@ -107,7 +114,7 @@ export async function salaryBreakdown(ctx: AuthContext, opts: { year: number; mo
 
   return {
     title: `${byStructure ? "Structure-wise" : "Department-wise"} Salary Breakdown ${period}`,
-    filterNote: `${run.runNumber} · ${String(run.status).toLowerCase()}. Cost = gross + employer contributions${hasReimb ? "; net pay includes reimbursements" : ""}.${old.length > 0 ? " Payslips made before the salary structure was stored are grouped by the employee's current structure." : ""}`,
+    filterNote: `${runsNote(runs, missing)}${single ? "" : " Amounts are the months added together."} Cost = gross + employer contributions${hasReimb ? "; net pay includes reimbursements" : ""}.${old.length > 0 ? " Payslips made before the salary structure was stored are grouped by the employee's current structure." : ""}`,
     columns: [
       { key: "group", label: byStructure ? "Salary structure" : "Department" },
       ...(opts.detail
@@ -128,9 +135,10 @@ export async function salaryBreakdown(ctx: AuthContext, opts: { year: number; mo
       { key: "cost", label: "Cost to company", type: "money" },
     ],
     rows,
-    totals: opts.detail ? all : { employees: String(slips.length), ...all },
+    totals: opts.detail ? all : { employees: String(people(slips)), ...all },
     summary: [
-      { label: "Employees", value: String(slips.length), of: opts.detail ? "count" : "sum:employees" },
+      { label: "Employees", value: String(people(slips)), of: opts.detail ? "count" : "sum:employees" },
+      ...(single ? [] : [{ label: "Months with payroll", value: String(runs.length) }]),
       { label: byStructure ? "Salary structures" : "Departments", value: String(names.filter((n) => n !== last).length), of: "distinct:group" },
       { label: "Gross", value: all.gross, of: "sum:gross" },
       { label: "Net pay", value: all.net, of: "sum:net" },

@@ -56,6 +56,18 @@ export async function assertContractorParent(businessId: Types.ObjectId, parentI
   }
 }
 
+/** Removes deleted contractors from a worker's submitted list (a worker must still keep at least one). */
+export async function dropDeletedContractors(businessId: Types.ObjectId, input: Record<string, unknown>): Promise<void> {
+  const ids = input.contractorIds;
+  if (!Array.isArray(ids) || ids.length === 0) return;
+  const gone = await Contractor.find({ businessId, deletedAt: { $ne: null }, _id: { $in: ids.map(String).filter((id) => Types.ObjectId.isValid(id)) } }, { _id: 1 }).lean<AnyDoc[]>();
+  if (gone.length === 0) return;
+  const dead = new Set(gone.map((c) => String(c._id)));
+  const kept = ids.filter((id) => !dead.has(String(id)));
+  if (kept.length === 0) throw AppError.badRequest("The worker's contractors have been deleted. Choose a contractor.", "BAD_CONTRACTOR");
+  input.contractorIds = kept;
+}
+
 /** Every contractor picked for a worker must be a live contractor of the business. */
 export async function assertWorkerContractors(businessId: Types.ObjectId, ids: unknown): Promise<void> {
   if (!Array.isArray(ids)) return;

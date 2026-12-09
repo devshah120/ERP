@@ -141,8 +141,9 @@ describe("payslip arithmetic", () => {
 const shift: ShiftRule = { id: "s", name: "General", startTime: "09:30", endTime: "18:30", graceMinutes: 15, halfDayHours: 4, fullDayHours: 8, weeklyOffs: ["SUNDAY"] };
 
 describe("attendance rules", () => {
-  it("works out late, worked and overtime minutes", () => {
+  it("works out late, early, worked and overtime minutes", () => {
     expect(computeTimes(shift, "09:40", "18:30")).toEqual({ workedMinutes: 530, lateMinutes: 0, earlyMinutes: 0, overtimeMinutes: 50 });
+    // Out at 14:00 from a shift that ends 18:30: 270 minutes early.
     expect(computeTimes(shift, "10:00", "14:00")).toEqual({ workedMinutes: 240, lateMinutes: 15, earlyMinutes: 270, overtimeMinutes: 0 });
     expect(computeTimes(shift, "22:00", "06:00").workedMinutes).toBe(480);
     expect(statusFromHours(shift, 480)).toBe("PRESENT");

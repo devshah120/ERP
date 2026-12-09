@@ -1003,6 +1003,16 @@ const payslipSchema = new Schema(
     weeklyOffs: { type: Number, default: 0 },
     /** Working days with no attendance recorded; paid as present and included in presentDays. */
     unmarkedDays: { type: Number, default: 0 },
+    /** The payslip's leave table as it stood (see lib/hr/payslipLeave.ts); absent on payslips made before it was kept. */
+    leaveDetails: {
+      type: [
+        new Schema(
+          { code: String, name: String, opening: { type: Number, default: null }, credited: { type: Number, default: null }, availed: Number, balance: { type: Number, default: null } },
+          { _id: false }
+        ),
+      ],
+      default: undefined,
+    },
     /** Arrears paid with this payslip. */
     arrearIds: { type: [Schema.Types.ObjectId], ref: "PayrollArrear", default: [] },
     /** Variable pay included, as "CODE:amount|…" — approval compares it with what is entered now. */

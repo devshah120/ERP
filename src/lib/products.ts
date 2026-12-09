@@ -28,10 +28,10 @@ export type Plan = (typeof PLANS)[number];
  * Permission modules every workspace has whatever it bought: people need to
  * sign in, manage colleagues and roles, and see the audit trail.
  */
-const CORE_PERMISSION_MODULES = new Set(["users", "roles", "audit-logs", "settings", "storage", "approvals", "approval-groups"]);
+const CORE_PERMISSION_MODULES = new Set(["users", "roles", "audit-logs", "settings", "storage", "approvals", "approval-groups", "recover"]);
 
 /** Routes every workspace has. `/settings` itself is the business profile; its sub-pages are ERP defaults. */
-const CORE_ROUTES = new Set(["/users", "/user-roles", "/settings", "/logs", "/unauthorized"]);
+const CORE_ROUTES = new Set(["/users", "/user-roles", "/settings", "/logs", "/recover", "/unauthorized"]);
 
 /** HRMS permission modules and routes all start with "hr" ("hr-employees.view", "/hr/payroll", "/hr-employees"). */
 const HR_PREFIX = "hr-";

@@ -25,6 +25,8 @@ import { assetRegister, listAllocations } from "./assets";
 import { activeAnnouncements } from "./people";
 import { monthLabel } from "./payroll";
 import { pfEcr } from "./ecr";
+import { payrollInRange, reportRange, runsNote } from "./payrollRange";
+import { isSingleMonth, monthName, rangeLabel, type YearMonth } from "./periodRange";
 import { salaryBreakdown } from "./salaryBreakdown";
 import { leaveCalendarReport } from "./leaveCalendar";
 import { form10, form12, form15, form16LeaveBook } from "./statutoryForms";
@@ -166,7 +168,11 @@ function sumColumns(rows: Record<string, unknown>[], keys: string[]): Record<str
   return out;
 }
 
-export async function hrReport(ctx: AuthContext, key: string, params: { year?: number; month?: number; financial?: boolean; groupBy?: string; detail?: boolean; employeeId?: string }): Promise<HrReportPayload> {
+export async function hrReport(
+  ctx: AuthContext,
+  key: string,
+  params: { year?: number; month?: number; financial?: boolean; groupBy?: string; detail?: boolean; employeeId?: string; from?: YearMonth; to?: YearMonth }
+): Promise<HrReportPayload> {
   const now = new Date();
   const year = params.year ?? now.getUTCFullYear();
   const month = params.month ?? now.getUTCMonth() + 1;
@@ -401,8 +407,11 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
     }
 
     case "salary-register": {
-      const { run, slips } = await liveRun(ctx, year, month);
+      const range = reportRange(params.from, params.to, { year, month });
+      const { runs, slips, missing } = await payrollInRange(ctx.businessId, range);
+      const single = isSingleMonth(range);
       const rows = slips.map((s) => ({
+        ...(single ? {} : { period: monthName(s) }),
         employeeCode: s.employee?.code ?? "",
         name: s.employee?.name ?? "",
         department: s.employee?.department ?? "",
@@ -423,9 +432,10 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
       }));
       const moneyKeys = ["basic", "hra", "allowances", "gross", "reimbursements", "pf", "esi", "pt", "tds", "loan", "deductions", "net"];
       return {
-        title: `Salary Register ${monthLabel(month, year)}`,
-        filterNote: `${run.runNumber} · ${String(run.status).toLowerCase()}`,
+        title: `Salary Register ${rangeLabel(range)}`,
+        filterNote: runsNote(runs, missing),
         columns: [
+          ...(single ? [] : [{ key: "period", label: "Month" }]),
           { key: "employeeCode", label: "Emp. code" },
           { key: "name", label: "Name" },
           { key: "department", label: "Department" },
@@ -447,9 +457,12 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
         rows,
         totals: sumColumns(rows, moneyKeys),
         summary: [
-          { label: "Employees", value: String(rows.length), of: "count" },
-          { label: "Net payable", value: money(run.totalNet), of: "sum:net" },
-          { label: "Employer contribution", value: money(run.totalEmployerContribution) },
+          single
+            ? { label: "Employees", value: String(rows.length), of: "count" }
+            : { label: "Employees", value: String(new Set(rows.map((r) => r.employeeCode)).size), of: "distinct:employeeCode" },
+          ...(single ? [] : [{ label: "Months with payroll", value: String(runs.length), of: "distinct:period" }]),
+          { label: "Net payable", value: money(runs.reduce((t, r) => t.plus(d(r.totalNet)), new Decimal(0))), of: "sum:net" },
+          { label: "Employer contribution", value: money(runs.reduce((t, r) => t.plus(d(r.totalEmployerContribution)), new Decimal(0))) },
         ],
       };
     }
@@ -571,7 +584,7 @@ export async function hrReport(ctx: AuthContext, key: string, params: { year?: n
     }
 
     case "salary-breakdown":
-      return salaryBreakdown(ctx, { year, month, groupBy: params.groupBy === "STRUCTURE" ? "STRUCTURE" : "DEPARTMENT", detail: Boolean(params.detail) });
+      return salaryBreakdown(ctx, { range: reportRange(params.from, params.to, { year, month }), groupBy: params.groupBy === "STRUCTURE" ? "STRUCTURE" : "DEPARTMENT", detail: Boolean(params.detail) });
 
     case "form-10":
       return form10(ctx, year, month);

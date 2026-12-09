@@ -19,7 +19,7 @@ import MultiReferenceField from "./MultiReferenceField";
 import ImageField, { type PendingImage } from "./ImageField";
 import PageHeader from "@/components/ui/PageHeader";
 import { SkeletonBlock } from "@/components/ui/States";
-import ConfirmDialog from "@/components/table/ConfirmDialog";
+import DeleteDialog from "@/components/resource/DeleteDialog";
 import { useToast } from "@/components/ui/Toast";
 import { MODULE_DESCRIPTIONS } from "@/lib/ui/moduleDescriptions";
 import { IconArrowLeft, IconTrash } from "@/components/icons";
@@ -482,12 +482,12 @@ export default function ResourceFormView({
     }
   }
 
-  async function handleDelete() {
+  async function handleDelete(cascade = false) {
     if (!recordId) return;
     setDeleting(true);
     setError(null);
     try {
-      const res = await apiFetch<unknown>(`${config.apiPath}/${recordId}`, { method: "DELETE" });
+      const res = await apiFetch<unknown>(`${config.apiPath}/${recordId}${cascade ? "?cascade=1" : ""}`, { method: "DELETE" });
       setDirty(false);
       if (!notifyHeld(toast, res)) toast.success(`${config.singular} deleted`);
       router.push(config.basePath);
@@ -920,10 +920,10 @@ export default function ResourceFormView({
       </form>
 
       {confirmDelete && (
-        <ConfirmDialog
+        <DeleteDialog
+          recordUrl={recordId ? `${config.apiPath}/${recordId}` : undefined}
           title={`Delete this ${singularLower}?`}
           message="It will be hidden from lists and pickers. Documents that already use it keep working — nothing is removed from the database."
-          confirmLabel="Delete"
           busy={deleting}
           error={null}
           onCancel={() => setConfirmDelete(false)}

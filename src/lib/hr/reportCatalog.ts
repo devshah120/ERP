@@ -72,14 +72,14 @@ export const HR_REPORTS = [
     key: "salary-register",
     label: "Salary register",
     needs: "month",
-    description: "Each employee's earnings, deductions and net pay for a month's payroll.",
+    description: "Each employee's earnings, deductions and net pay for a month's payroll, or for a range of months.",
     keywords: "salary register payroll earnings deductions net pay",
   },
   {
     key: "salary-breakdown",
     label: "Salary breakdown",
     needs: "month",
-    description: "A month's basic, HRA, allowances, PF, ESI and every other salary component, added up by department or by salary structure, with or without the employees.",
+    description: "Basic, HRA, allowances, PF, ESI and every other salary component for a month or a range of months, added up by department or by salary structure, with or without the employees.",
     keywords: "salary component breakdown break up department wise salary structure wise cost ctc basic hra pf esi",
   },
   {

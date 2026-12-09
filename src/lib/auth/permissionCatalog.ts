@@ -350,6 +350,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("users", "Employees", ["view", "create", "edit", "disable"]),
       m("roles", "User roles", ["view", "manage"]),
       m("audit-logs", "Activity log", VIEW),
+      m("recover", "Recover deleted and edited records", ["view", "restore"]),
       m("approvals", "Approval schemes (and every approval request)", ["view", "manage"]),
       m("approval-groups", "Approval user groups", ["view", "manage"]),
       m("document-prefixes", "Document prefixes", ["view", "edit"]),

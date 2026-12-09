@@ -5,6 +5,9 @@ import { TenantRepository } from "@/lib/repositories/TenantRepository";
 import { getNextMasterCode } from "@/lib/services/masterNumberingService";
 import { stringToDecimal128, decimal128ToString } from "@/lib/money/decimal";
 import { AppError } from "@/lib/errors/AppError";
+import { assertDeletable } from "@/lib/recover/dependencies";
+import { softDeleteWithCopy } from "@/lib/recover/store";
+import type { AuthContext } from "@/lib/auth/context";
 import type { CreateCustomerInput, UpdateCustomerInput, ListCustomersQuery } from "@/lib/validation/customerSchemas";
 
 const customerRepository = new TenantRepository(Customer);
@@ -193,10 +196,11 @@ function escapeRegex(value: string): string {
  * marked INACTIVE and stamped with deletedAt so listings hide it.
  */
 export async function deleteCustomer(businessId: string, id: string, userId: string): Promise<void> {
-  const doc = await customerRepository.findByIdAndUpdate(businessId, id, {
-    deletedAt: new Date(),
-    status: "INACTIVE",
-    updatedBy: new Types.ObjectId(userId),
-  });
-  if (!doc) throw AppError.notFound("Customer not found");
+  if (!Types.ObjectId.isValid(id)) throw AppError.notFound("Customer not found");
+  const tenant = new Types.ObjectId(businessId);
+  const current = await Customer.findOne({ _id: id, businessId: tenant, deletedAt: null }).lean<{ _id: Types.ObjectId }>();
+  if (!current) throw AppError.notFound("Customer not found");
+  // The same checks and recoverable copy as deleting from the list screen.
+  const impact = await assertDeletable("customers", "Customer", tenant, current);
+  await softDeleteWithCopy({ businessId: tenant, userId: new Types.ObjectId(userId) } as AuthContext, { resource: "customers", label: "Customer", model: Customer, id: current._id, impact });
 }

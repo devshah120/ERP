@@ -75,6 +75,10 @@ MongoDB Database (Replica Set)
   - `POST /api/masters/[resource]/import/template`, `preview`, `commit`.
 - **Covered Entities**: Vendors, Agents, Transporters, Categories, Brands, Units, Warehouses, Branches, Departments, Category-wise Variants, Combo Products, Coupons, Memberships, Discounts, Loyalty, Feedback, Bank Accounts, Tax Rates, Payment Terms, Additional Charges, Devices, Sales Targets.
 
+#### Delete protection & Recover
+- **Files**: `src/lib/recover/dependencies.ts` (one rule per resource key: what refuses a delete, what goes with it, what is unlinked), `src/lib/recover/store.ts`, `src/models/DeletedRecord.ts`, screen `/recover` (`recover.view`/`recover.restore`, Owner unless granted), `components/resource/DeleteDialog.tsx`.
+- A resource with no rule deletes as before. The rule runs inside `deleteResourceRecord`; every delete saves a full copy in the same transaction, edits keep the old values (not employees). A new master with dependants needs a rule in `DELETE_RULES` (and its parent links in `PARENTS` in `store.ts`).
+
 #### C. The Generic Document Framework (Sales & Purchase Chains)
 - **Files**: `src/lib/documents/registry.ts`, `src/lib/documents/service.ts`, `src/lib/documents/workflows.ts`, `src/lib/documents/totals.ts`.
 - **Chains Supported**:

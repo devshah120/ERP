@@ -9,6 +9,7 @@ import { pfEcrFile } from "@/lib/hr/ecr";
 import { applyReportView, parseReportView } from "@/lib/hr/reportView";
 import { monthQuery } from "@/lib/hr/common";
 import { buildExportResponse } from "@/lib/export/exporter";
+import { parseMonthParam } from "@/lib/hr/periodRange";
 
 /**
  * ?year=&month= scope the report (the salary breakdown also takes
@@ -38,6 +39,9 @@ export const GET = withApiHandler(async (req: NextRequest, { params }) => {
     groupBy: sp.get("groupBy") ?? undefined,
     detail: sp.get("detail") === "1",
     employeeId: sp.get("employeeId") || undefined,
+    // Salary register and breakdown: ?from=YYYY-MM&to=YYYY-MM instead of one month.
+    from: parseMonthParam(sp.get("from")) ?? undefined,
+    to: parseMonthParam(sp.get("to")) ?? undefined,
   });
   if (format === "xlsx" || format === "csv") return buildExportResponse(applyReportView(payload, parseReportView(sp)), format);
   return ok(payload);

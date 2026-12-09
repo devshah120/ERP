@@ -16,6 +16,8 @@ import PageHeader from "@/components/ui/PageHeader";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
 import { MonthPicker, downloadHref, fmtDate } from "@/components/hr/HrKit";
+import PeriodRangePicker from "@/components/hr/PeriodRangePicker";
+import { monthParam, type MonthRange, type RangePreset } from "@/lib/hr/periodRange";
 import { formatMoney, formatQuantity } from "@/lib/format/number";
 import { IconArrowLeft, IconDownload, IconPrint, IconRefresh } from "@/components/icons";
 import Select from "@/components/ui/Select";
@@ -48,6 +50,8 @@ function HrReportView({ reportKey: key }: { reportKey: string }) {
   const { me } = useAuth();
   const [period, setPeriod] = useState(lastMonth());
   const [financial, setFinancial] = useState(false);
+  // Salary register and breakdown can span months; they start on last month, like the others.
+  const [range, setRange] = useState<{ value: MonthRange; preset: RangePreset }>(() => ({ value: { from: lastMonth(), to: lastMonth() }, preset: "last-month" }));
   const [report, setReport] = useState<HrReportPayload | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
@@ -64,9 +68,11 @@ function HrReportView({ reportKey: key }: { reportKey: string }) {
 
   const needs = def.needs;
   const isBreakdown = key === "salary-breakdown";
+  const ranged = key === "salary-register" || isBreakdown;
   const isLeaveBook = key === "form-16-leave-book";
-  const scope: Record<string, number> =
-    needs === "month" ? { year: period.year, month: period.month } : needs === "year" ? { year: period.year } : needs === "period" ? { year: period.year, fy: financial ? 1 : 0 } : needs === "fy" ? { year: period.year, fy: 1 } : {};
+  const scope: Record<string, string | number> = ranged
+    ? { from: monthParam(range.value.from), to: monthParam(range.value.to) }
+    : needs === "month" ? { year: period.year, month: period.month } : needs === "year" ? { year: period.year } : needs === "period" ? { year: period.year, fy: financial ? 1 : 0 } : needs === "fy" ? { year: period.year, fy: 1 } : {};
   const params: Record<string, string | number> = { ...scope, ...(isBreakdown ? { groupBy, detail: detail ? 1 : 0 } : {}), ...(isLeaveBook && employeeId ? { employeeId } : {}) };
   const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
 
@@ -190,7 +196,8 @@ function HrReportView({ reportKey: key }: { reportKey: string }) {
 
       <div className="toolbar">
         {needs === "none" && <span className="hrMuted">As of today</span>}
-        {needs === "month" && <MonthPicker year={period.year} month={period.month} onChange={setPeriod} />}
+        {ranged && <PeriodRangePicker value={range.value} preset={range.preset} onChange={(value, preset) => setRange({ value, preset })} />}
+        {needs === "month" && !ranged && <MonthPicker year={period.year} month={period.month} onChange={setPeriod} />}
         {needs === "period" && (
           <>
             <Select className="select" style={{ width: "auto" }} value={financial ? "FY" : "CY"} onChange={(e) => setFinancial(e.target.value === "FY")} aria-label="Year type">

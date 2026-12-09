@@ -1656,10 +1656,16 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     await updateSettings(ctx.businessId, ctx.userId, "hr-payroll-settings", { salaryAmountBasis: "MONTHLY" });
     await expect(update("hr-employees", e!._id, { ...base, salaryAmount: "1000" })).rejects.toMatchObject({ statusCode: 400 });
 
-    // Mandatory reporting manager (Payroll Settings → Employee configurations; the form now always asks for one).
+    // Reporting manager is optional by default (the first employee has no one to report to)…
+    const noManager = await create("hr-employees", { ...base, name: "No Manager", employeeCode: "SAL-T-2", salaryAmount: "30000", reportingManagerId: "" });
+    expect(noManager.status).toBe(201);
+    expect((await Employee.findOne({ businessId, employeeCode: "SAL-T-2" }).lean<{ reportingManagerId: unknown }>())?.reportingManagerId ?? null).toBeNull();
+
+    // …and mandatory when Payroll Settings → Employee configurations says so.
     await updateSettings(ctx.businessId, ctx.userId, "hr-payroll-settings", { reportingManagerMandatory: true });
-    await expect(create("hr-employees", { ...base, name: "No Manager", employeeCode: "SAL-T-2", salaryAmount: "30000", reportingManagerId: "" })).rejects.toMatchObject({
-      issues: [expect.objectContaining({ path: ["reportingManagerId"] })],
+    await expect(create("hr-employees", { ...base, name: "No Manager 2", employeeCode: "SAL-T-3", salaryAmount: "30000", reportingManagerId: "" })).rejects.toMatchObject({
+      statusCode: 400,
+      errors: [expect.objectContaining({ path: ["reportingManagerId"] })],
     });
 
     // Restrict salary when a PF-deducted employee has no UAN / PF number.

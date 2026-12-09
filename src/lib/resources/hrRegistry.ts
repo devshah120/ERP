@@ -468,9 +468,12 @@ const employees = define("hr-employees", "Employee", {
     departmentId: idRef("Choose a department"),
     designationId: idRef("Choose a designation"),
     gradeId: idRef("Choose a grade"),
-    reportingManagerId: idRef("Choose who the employee reports to"),
+    // Optional: the first employees (the owner, a director) have no one to report to, and the manager
+    // has to exist before the people under them. Payroll Settings → "Reporting manager mandatory" makes it required (prepareWrite).
+    reportingManagerId: optionalRef,
     shiftId: idRef("Choose a shift"),
-    holidayCalendarId: idRef("Choose a holiday calendar"),
+    // Optional: with none, the employee gets the workspace's default calendar (see holidayCalendars.ts).
+    holidayCalendarId: optionalRef,
     branchId: optionalRef,
     workLocation: z.string({ error: "Enter the work location" }).trim().min(1, "Enter the work location").max(120),
     employmentType: z.enum(EMPLOYMENT_TYPES).default("FULL_TIME"),

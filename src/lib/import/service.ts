@@ -29,7 +29,7 @@ export interface ParsedSheet {
 /* Parsing                                                             */
 /* ------------------------------------------------------------------ */
 
-function splitCsvLine(line: string): string[] {
+function splitCsvLine(line: string, delimiter = ","): string[] {
   const out: string[] = [];
   let current = "";
   let inQuotes = false;
@@ -50,7 +50,7 @@ function splitCsvLine(line: string): string[] {
       }
     } else if (ch === '"') {
       inQuotes = true;
-    } else if (ch === ",") {
+    } else if (ch === delimiter) {
       out.push(current);
       current = "";
     } else {
@@ -66,16 +66,23 @@ function parseCsv(text: string): ParsedSheet {
   const lines = clean.split(/\r?\n/).filter((l) => l.trim() !== "");
   if (lines.length === 0) return { headers: [], rows: [] };
 
-  const headers = splitCsvLine(lines[0]);
-  const rows = lines.slice(1).map((line, i) => {
-    const cells = splitCsvLine(line);
-    const record: Record<string, string> = {};
-    headers.forEach((h, idx) => {
-      record[h] = cells[idx] ?? "";
-    });
-    // +2: row 1 is the header, and the data starts on row 2.
-    return { rowNumber: i + 2, cells: record };
-  });
+  // Excel in some regions saves CSV with ";" between columns. Only when the header has no comma at all.
+  const delimiter = !lines[0].includes(",") && lines[0].includes(";") ? ";" : ",";
+  const headers = splitCsvLine(lines[0], delimiter);
+  const rows = lines
+    .slice(1)
+    .map((line, i) => {
+      const cells = splitCsvLine(line, delimiter);
+      const record: Record<string, string> = {};
+      headers.forEach((h, idx) => {
+        record[h] = cells[idx] ?? "";
+      });
+      // +2: row 1 is the header, and the data starts on row 2.
+      return { rowNumber: i + 2, cells: record, blank: cells.every((c) => c === "") };
+    })
+    // A row of only commas (what Excel leaves under the data) is not a record.
+    .filter((r) => !r.blank)
+    .map(({ rowNumber, cells }) => ({ rowNumber, cells }));
 
   return { headers, rows };
 }
@@ -150,6 +157,30 @@ function coerce(value: string, type?: string): unknown {
   if (type === "money") return value;
   if (type === "boolean") return ["true", "yes", "y", "1"].includes(value.toLowerCase());
   return value;
+}
+
+const YES = ["true", "yes", "y", "1"];
+const NO = ["false", "no", "n", "0"];
+const isYesNo = (v: string) => YES.includes(v.toLowerCase()) || NO.includes(v.toLowerCase());
+
+/** "full time", "Full-Time" and "FULL_TIME" are the same choice. */
+const squash = (v: string) => v.toLowerCase().replace(/[\s_-]+/g, "");
+const matchOption = (cell: string, options: string[]) => options.find((o) => squash(o) === squash(cell));
+
+/**
+ * A calendar day as yyyy-mm-dd. Takes yyyy-mm-dd (also with a time after it) and the Indian
+ * day-first forms dd-mm-yyyy / dd/mm/yyyy / dd.mm.yyyy; undefined when it isn't a real date.
+ */
+export function parseDay(raw: string): string | undefined {
+  const s = raw.trim();
+  let y: number, m: number, d: number;
+  let hit = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/.exec(s);
+  if (hit) [y, m, d] = [Number(hit[1]), Number(hit[2]), Number(hit[3])];
+  else if ((hit = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(s))) [d, m, y] = [Number(hit[1]), Number(hit[2]), Number(hit[3])];
+  else return undefined;
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return undefined;
+  return date.toISOString().slice(0, 10);
 }
 
 /**
@@ -273,6 +304,29 @@ export async function previewImport(
         continue;
       }
 
+      if (field.type === "boolean" && !isYesNo(cell)) {
+        errors.push({ row: raw.rowNumber, column: field.header, message: `"${cell}" is not Yes or No` });
+        continue;
+      }
+      if (field.options && field.type !== "boolean") {
+        const matched = matchOption(cell, field.options);
+        if (!matched) {
+          errors.push({ row: raw.rowNumber, column: field.header, message: `"${cell}" is not one of ${field.options.join(", ")}` });
+          continue;
+        }
+        payload = setPath(payload, field.path, matched);
+        continue;
+      }
+      if (field.type === "date") {
+        const iso = parseDay(cell);
+        if (!iso) {
+          errors.push({ row: raw.rowNumber, column: field.header, message: `"${cell}" is not a valid date — use yyyy-mm-dd, e.g. 2026-04-01` });
+          continue;
+        }
+        payload = setPath(payload, field.path, iso);
+        continue;
+      }
+
       payload = setPath(payload, field.path, coerce(cell, field.type));
     }
 
@@ -295,6 +349,36 @@ export async function previewImport(
       }
     }
 
+    // Resources that opt in: the checks the form runs before saving (salary split, punch card,
+    // mandatory fields from settings), on a copy so the preview stays read-only.
+    let summary: string | undefined;
+    if (def.fullCheck && errors.length === 0 && resourceDef) {
+      const candidate = structuredClone(payload);
+      try {
+        if (resourceDef.prepareWrite) await resourceDef.prepareWrite(ctx, candidate);
+        if (resourceDef.validateCreate) await resourceDef.validateCreate(ctx, {}, candidate);
+        if (def.summaryFields) {
+          summary = def.summaryFields
+            .map((s) => [s.label, getPath(candidate, s.path)] as const)
+            .filter(([, v]) => v !== undefined && v !== null && v !== "")
+            .map(([label, v]) => `${label} ${v}`)
+            .join(" · ");
+        }
+      } catch (err) {
+        if (!(err instanceof AppError)) throw err;
+        const details = (err.errors ?? []) as { path?: (string | number)[]; message?: string }[];
+        if (details.length > 0) {
+          for (const issue of details) {
+            const path = (issue.path ?? []).join(".");
+            const field = def.fields.find((f) => f.path === path);
+            errors.push({ row: raw.rowNumber, column: field?.header, message: issue.message ?? err.message });
+          }
+        } else {
+          errors.push({ row: raw.rowNumber, message: err.message });
+        }
+      }
+    }
+
     // Duplicates — against the database and within the file itself.
     let duplicate = false;
     if (def.duplicateKey) {
@@ -312,7 +396,7 @@ export async function previewImport(
       }
     }
 
-    rows.push({ row: raw.rowNumber, values: payload, errors, duplicate });
+    rows.push({ row: raw.rowNumber, values: payload, errors, duplicate, ...(summary && errors.length === 0 ? { summary } : {}) });
   }
 
   const errorRows = rows.filter((r) => r.errors.length > 0).length;
@@ -428,8 +512,11 @@ export async function commitImport(
 
 /** Sample .xlsx template: an instructions sheet plus a Data sheet with the
  *  exact headers the importer expects and one example row. */
-export async function buildImportTemplate(def: ImportDefinition): Promise<Buffer> {
+export async function buildImportTemplate(def: ImportDefinition, ctx?: AuthContext): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
+
+  // The workspace's own values for every lookup column (departments, grades, …), when the module asks for them.
+  const lists = def.workspaceLists && ctx ? await workspaceLists(def, ctx) : new Map<string, string[]>();
 
   const info = wb.addWorksheet("Instructions");
   info.getCell("A1").value = `${def.title} — import template`;
@@ -437,17 +524,18 @@ export async function buildImportTemplate(def: ImportDefinition): Promise<Buffer
   info.getCell("A3").value =
     "Fill in the Data sheet. Keep the header row exactly as it is — columns are matched by header name.";
   info.getCell("A4").value =
-    "The example row is for reference only; delete it before uploading. Required columns must not be blank.";
+    "The example row is for reference only; delete it before uploading. Required columns (red headers) must not be blank.";
   info.getColumn(1).width = 28;
   info.getColumn(2).width = 12;
-  info.getColumn(3).width = 70;
+  info.getColumn(3).width = 90;
 
   info.getRow(6).values = ["Column", "Required", "Notes"];
   info.getRow(6).font = { bold: true };
 
   def.fields.forEach((f, i) => {
     const row = info.getRow(7 + i);
-    row.values = [f.header, f.required ? "Yes" : "No", f.hint ?? ""];
+    const choices = f.type === "boolean" ? "Yes or No" : f.options ? `One of: ${f.options.join(", ")}` : "";
+    row.values = [f.header, f.required ? "Yes" : "No", [f.hint, choices].filter(Boolean).join(". ")];
   });
 
   const data = wb.addWorksheet("Data");
@@ -456,17 +544,93 @@ export async function buildImportTemplate(def: ImportDefinition): Promise<Buffer
     key: f.header,
     width: Math.min(32, Math.max(14, f.header.length + 4)),
   }));
+  // Text and date columns stay text, so a phone, Aadhaar or account number keeps its leading zeros.
+  def.fields.forEach((f, i) => {
+    if (f.type === "text" || f.type === "date") data.getColumn(i + 1).numFmt = "@";
+  });
   data.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
-  data.getRow(1).eachCell((cell) => {
-    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF3B4A6B" } };
+  data.getRow(1).eachCell((cell, col) => {
+    const required = def.fields[col - 1]?.required;
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: required ? "FFB3261E" : "FF3B4A6B" } };
   });
   data.views = [{ state: "frozen", ySplit: 1 }];
 
   const example: Record<string, string> = {};
-  for (const f of def.fields) example[f.header] = f.example ?? "";
+  for (const f of def.fields) {
+    // A lookup example that exists in this workspace beats a made-up name the import would refuse.
+    // (A lookup left blank in the definition stays blank in the sample.)
+    example[f.header] = f.lookup && f.example && lists.has(f.header) ? (lists.get(f.header)?.[0] ?? "") : (f.example ?? "");
+  }
   data.addRow(example);
 
+  // Drop-downs: fixed choices, Yes/No, and (with lists) the workspace's own values.
+  if (lists.size > 0) {
+    const sheet = wb.addWorksheet("Lists");
+    let col = 1;
+    const refs = new Map<string, string>();
+    for (const f of def.fields) {
+      const values = lists.get(f.header);
+      if (!f.lookup || !values) continue;
+      sheet.getColumn(col).width = 28;
+      sheet.getCell(1, col).value = f.header;
+      sheet.getCell(1, col).font = { bold: true };
+      values.forEach((v, i) => (sheet.getCell(2 + i, col).value = v));
+      if (values.length > 0) refs.set(f.header, `Lists!$${sheet.getColumn(col).letter}$2:$${sheet.getColumn(col).letter}$${values.length + 1}`);
+      col += 1;
+    }
+    def.fields.forEach((f, i) => {
+      const ref = refs.get(f.header);
+      if (ref) applyList(data, i + 1, [ref]);
+    });
+  }
+  def.fields.forEach((f, i) => {
+    if (f.type === "boolean") applyList(data, i + 1, ['"Yes,No"']);
+    else if (f.options) applyList(data, i + 1, [`"${f.options.join(",")}"`]);
+  });
+
   return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+/** Drop-down on a Data column for the rows a file may use. Blank stays allowed. */
+function applyList(sheet: ExcelJS.Worksheet, col: number, formulae: string[]) {
+  for (let r = 2; r <= 1001; r++) {
+    sheet.getCell(r, col).dataValidation = { type: "list", allowBlank: true, showErrorMessage: false, formulae };
+  }
+}
+
+/** The live values each lookup column accepts, keyed by column header. */
+async function workspaceLists(def: ImportDefinition, ctx: AuthContext): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  for (const f of def.fields) {
+    if (!f.lookup) continue;
+    const lookupDef = getResource(f.lookup.resource);
+    if (!lookupDef) continue;
+    const matchFields = Array.isArray(f.lookup.matchField) ? f.lookup.matchField : [f.lookup.matchField];
+    const field = f.lookup.listField ?? matchFields[matchFields.length - 1];
+    const docs = await new TenantRepository(lookupDef.model).find(ctx.businessId, { deletedAt: null });
+    const values = docs.map((d) => String(d[field] ?? "").trim()).filter(Boolean);
+    out.set(f.header, [...new Set(values)].sort((a, b) => a.localeCompare(b)).slice(0, 1000));
+  }
+  return out;
+}
+
+/** The same columns as a CSV file: header row and one example row. UTF-8 with a BOM so Excel reads it right. */
+export function buildCsvTemplate(def: ImportDefinition, examples?: Map<string, string>): Buffer {
+  const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const header = def.fields.map((f) => cell(f.header)).join(",");
+  const sample = def.fields.map((f) => cell(examples?.get(f.header) ?? f.example ?? "")).join(",");
+  return Buffer.from(`﻿${header}\r\n${sample}\r\n`, "utf8");
+}
+
+/** Sample-row values for the CSV: the workspace's first real value for each lookup column. */
+export async function csvExamples(def: ImportDefinition, ctx: AuthContext): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!def.workspaceLists) return out;
+  const lists = await workspaceLists(def, ctx);
+  for (const f of def.fields) {
+    if (f.lookup && f.example && lists.has(f.header)) out.set(f.header, lists.get(f.header)?.[0] ?? "");
+  }
+  return out;
 }
 
 export { Types };

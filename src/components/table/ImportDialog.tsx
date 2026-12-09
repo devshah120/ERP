@@ -33,6 +33,7 @@ interface RowError {
 interface PreviewRow {
   row: number;
   values: Record<string, unknown>;
+  summary?: string;
   errors: RowError[];
   duplicate?: boolean;
 }
@@ -75,17 +76,17 @@ export default function ImportDialog({
 
   useEscapeHandler(onClose, busy === null);
 
-  async function downloadTemplate() {
-    setBusy("template");
+  async function downloadTemplate(format: "xlsx" | "csv") {
+    setBusy(format === "csv" ? "template-csv" : "template");
     setError(null);
     try {
-      const res = await fetch(`/api/masters/${resource}/import/template`, { credentials: "include" });
+      const res = await fetch(`/api/masters/${resource}/import/template${format === "csv" ? "?format=csv" : ""}`, { credentials: "include" });
       if (!res.ok) throw new Error(`Could not download template (${res.status})`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${resource}-import-template.xlsx`;
+      a.download = `${resource}-import-template.${format}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -211,12 +212,22 @@ export default function ImportDialog({
           <Button
             variant="outlined"
             size="small"
-            onClick={downloadTemplate}
+            onClick={() => downloadTemplate("xlsx")}
             disabled={busy !== null}
             startIcon={busy === "template" ? <CircularProgress size={14} /> : undefined}
             sx={{ textTransform: "none", fontWeight: 600 }}
           >
-            {busy === "template" ? "Preparing..." : "Download sample template"}
+            {busy === "template" ? "Preparing..." : "Download Excel template"}
+          </Button>
+          <Button
+            variant="outlined"
+            size="small"
+            onClick={() => downloadTemplate("csv")}
+            disabled={busy !== null}
+            startIcon={busy === "template-csv" ? <CircularProgress size={14} /> : undefined}
+            sx={{ textTransform: "none", fontWeight: 600 }}
+          >
+            {busy === "template-csv" ? "Preparing..." : "Download CSV template"}
           </Button>
 
           <Button variant="outlined" component="label" size="small" sx={{ textTransform: "none" }}>
@@ -225,9 +236,22 @@ export default function ImportDialog({
               ref={fileRef}
               type="file"
               hidden
-              accept=".xlsx,.csv"
+              accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
               onChange={(e) => {
                 const f = e.target.files?.[0] ?? null;
+                // The picker's filter can be switched to "All files", so check the file here too.
+                if (f && !/\.(xlsx|csv)$/i.test(f.name)) {
+                  setFile(null);
+                  setPreview(null);
+                  setDone(null);
+                  setError(
+                    /\.xls$/i.test(f.name)
+                      ? `"${f.name}" is an old Excel file (.xls). Open it in Excel and use Save As → Excel Workbook (.xlsx), or CSV.`
+                      : `"${f.name}" can't be imported. Choose an Excel (.xlsx) or CSV (.csv) file.`
+                  );
+                  e.target.value = "";
+                  return;
+                }
                 setFile(f);
                 setDone(null);
                 if (f) runPreview(f);
@@ -321,6 +345,11 @@ export default function ImportDialog({
                                 .slice(0, 4)
                                 .map(([k, v]) => `${k}: ${v}`)
                                 .join(" · ")}
+                              {r.summary && (
+                                <Box component="span" sx={{ display: "block", mt: 0.25, color: "text.primary", fontWeight: 600 }}>
+                                  Salary split: {r.summary}
+                                </Box>
+                              )}
                             </Typography>
                           )}
                         </TableCell>

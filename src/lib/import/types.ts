@@ -8,7 +8,16 @@ export interface ImportFieldDef {
   hint?: string;
   /** Example value for the sample row. */
   example?: string;
-  type?: "text" | "number" | "money" | "boolean";
+  /**
+   * "text" keeps the column as text in the Excel template (phone, Aadhaar and account numbers
+   * keep their leading zeros); "date" takes yyyy-mm-dd or dd-mm-yyyy / dd/mm/yyyy and sends yyyy-mm-dd.
+   */
+  type?: "text" | "number" | "money" | "boolean" | "date";
+  /**
+   * The only values the column takes (a drop-down in the Excel template). Matched ignoring case,
+   * spaces and underscores ("full time" = FULL_TIME) and sent as written here.
+   */
+  options?: string[];
   /**
    * Resolve a human-readable value (e.g. a category *name*) to the id the API
    * expects. Declared per field so imports can reference masters by name
@@ -21,6 +30,8 @@ export interface ImportFieldDef {
     label: string;
     /** The cell lists several, separated by commas; the path gets a list of ids. */
     multiple?: boolean;
+    /** Which of the match fields the template's drop-down lists; the last one by default. */
+    listField?: string;
   };
 }
 
@@ -31,6 +42,22 @@ export interface ImportDefinition {
   fields: ImportFieldDef[];
   /** Field used to detect rows that already exist. */
   duplicateKey?: { path: string; header: string };
+  /**
+   * Also run the resource's own pre-save checks (`prepareWrite`, `validateCreate`) on every row in the
+   * preview, so a row the form would refuse (salary that can't be split, punch card already used) is
+   * flagged before anything is saved, not at commit.
+   */
+  fullCheck?: boolean;
+  /**
+   * The Excel template gets a "Lists" sheet with the workspace's own values for every lookup column
+   * (drop-downs in the Data sheet), and the sample row uses the first of each.
+   */
+  workspaceLists?: boolean;
+  /**
+   * Values worked out on the server (after `fullCheck`), shown under each ready row in the preview,
+   * e.g. the salary heads a gross amount splits into.
+   */
+  summaryFields?: { label: string; path: string }[];
 }
 
 export interface ImportRowError {
@@ -46,6 +73,8 @@ export interface ImportPreviewRow {
   errors: ImportRowError[];
   /** True when an existing record already has this duplicate key. */
   duplicate?: boolean;
+  /** Calculated values for the preview (see `summaryFields`). */
+  summary?: string;
 }
 
 export interface ImportPreviewResult {

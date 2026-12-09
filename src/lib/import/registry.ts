@@ -248,6 +248,154 @@ IMPORTS["hr-assets"] = {
   ],
 };
 
+const YES_NO = ["Yes", "No"];
+const byCodeOrName = (resource: string, label: string) => ({ resource, matchField: ["code", "name"], label });
+
+/**
+ * Employees (HRMS). Same rules as the employee form: the columns below are the ones the form
+ * asks for, and every row goes through the form's own validation. Salary heads (basic, HRA, …)
+ * are not columns: they are worked out from the salary structure and amount, as on the form.
+ */
+IMPORTS["hr-employees"] = {
+  resource: "hr-employees",
+  title: "Employees",
+  duplicateKey: { path: "employeeCode", header: "Employee Code" },
+  fullCheck: true,
+  workspaceLists: true,
+  // Only the gross is typed; the heads come from the salary structure when the row is checked and saved.
+  summaryFields: [
+    { label: "Basic", path: "basic" },
+    { label: "HRA", path: "hra" },
+    { label: "Conveyance", path: "conveyance" },
+    { label: "Special", path: "specialAllowance" },
+    { label: "Other", path: "otherAllowance" },
+  ],
+  fields: [
+    // Personal
+    { header: "Employee Name", path: "name", required: true, type: "text", example: "Asha Verma" },
+    { header: "Employee Code", path: "employeeCode", type: "text", hint: "Leave blank to number automatically (EMP-…). A code already in use is treated as a duplicate", example: "" },
+    { header: "Mobile Number", path: "phone", required: true, type: "text", example: "9820011221" },
+    { header: "Gender", path: "gender", options: ["MALE", "FEMALE", "OTHER"], example: "FEMALE" },
+    { header: "Date of Birth", path: "dateOfBirth", type: "date", hint: "yyyy-mm-dd", example: "1995-08-14" },
+    { header: "Marital Status", path: "maritalStatus", options: ["SINGLE", "MARRIED", "DIVORCED", "WIDOWED"], example: "SINGLE" },
+    { header: "Blood Group", path: "bloodGroup", type: "text", example: "B+" },
+    { header: "Father / Spouse Name", path: "fatherOrSpouseName", type: "text", example: "" },
+    { header: "Work Email", path: "workEmail", type: "text", example: "asha@company.example" },
+    { header: "Personal Email", path: "personalEmail", type: "text", example: "" },
+    { header: "Emergency Contact Name", path: "emergencyContactName", type: "text", example: "" },
+    { header: "Emergency Contact Phone", path: "emergencyContactPhone", type: "text", example: "" },
+    { header: "Current Address", path: "currentAddress", type: "text", example: "" },
+    { header: "Permanent Address", path: "permanentAddress", type: "text", example: "" },
+
+    // Job
+    {
+      header: "Department",
+      path: "departmentId",
+      required: true,
+      hint: "Code or name from Departments (must already exist)",
+      example: "Human Resources",
+      lookup: byCodeOrName("hr-departments", "Department"),
+    },
+    {
+      header: "Designation",
+      path: "designationId",
+      required: true,
+      hint: "Code or name from Designations (must already exist)",
+      example: "Executive",
+      lookup: byCodeOrName("hr-designations", "Designation"),
+    },
+    {
+      header: "Grade",
+      path: "gradeId",
+      required: true,
+      hint: "Code or name from Grades; sets the leave days through its leave group",
+      example: "G1",
+      lookup: byCodeOrName("hr-grades", "Grade"),
+    },
+    {
+      header: "Reports To",
+      path: "reportingManagerId",
+      hint: "Optional. Employee Code or name of the manager. The manager must already exist (or be imported earlier); leave blank for the first employees. Required only if Payroll Settings makes it mandatory",
+      example: "",
+      lookup: { resource: "hr-employees", matchField: ["employeeCode", "name"], label: "Manager", listField: "employeeCode" },
+    },
+    {
+      header: "Shift",
+      path: "shiftId",
+      required: true,
+      hint: "Shift name from Shifts",
+      example: "General",
+      lookup: { resource: "hr-shifts", matchField: ["code", "name"], label: "Shift" },
+    },
+    {
+      header: "Holiday Calendar",
+      path: "holidayCalendarId",
+      hint: "Optional. Code or name from Holiday Calendars; blank uses the default calendar",
+      example: "Default",
+      lookup: byCodeOrName("hr-holiday-calendars", "Holiday calendar"),
+    },
+    {
+      header: "Branch",
+      path: "branchId",
+      hint: "Optional. Branch code or name",
+      example: "",
+      lookup: byCodeOrName("branches", "Branch"),
+    },
+    { header: "Work Location", path: "workLocation", required: true, type: "text", example: "Head office" },
+    { header: "Employment Type", path: "employmentType", options: ["FULL_TIME", "PART_TIME", "CONTRACT", "INTERN", "CONSULTANT"], hint: "Blank = FULL_TIME", example: "FULL_TIME" },
+    { header: "Employment Status", path: "employmentStatus", options: ["PROBATION", "CONFIRMED", "ON_NOTICE"], hint: "Blank = PROBATION", example: "PROBATION" },
+    { header: "Date of Joining", path: "dateOfJoining", required: true, type: "date", hint: "yyyy-mm-dd", example: "2026-04-01" },
+    { header: "Probation End Date", path: "probationEndDate", required: true, type: "date", hint: "yyyy-mm-dd", example: "2026-09-30" },
+    { header: "Confirmation Date", path: "confirmationDate", required: true, type: "date", hint: "yyyy-mm-dd", example: "2026-10-01" },
+
+    // Attendance
+    { header: "Punch Card No", path: "punchCardNo", type: "text", hint: "Must not belong to another employee", example: "" },
+    { header: "OT Applicable", path: "otApplicable", type: "boolean", options: YES_NO, hint: "Blank = No. Yes needs an OT Setting", example: "No" },
+    { header: "OT Setting", path: "otSettingId", hint: "Name of an active OT setting; only with OT Applicable = Yes", example: "", lookup: { resource: "hr-ot-settings", matchField: ["name"], label: "OT setting" } },
+    { header: "Permanent WFH", path: "permanentWfh", type: "boolean", options: YES_NO, hint: "Blank = No", example: "No" },
+
+    // Statutory IDs
+    { header: "PAN", path: "panNumber", type: "text", hint: "ABCDE1234F", example: "ABCPV1234K" },
+    { header: "Aadhaar", path: "aadhaarNumber", type: "text", hint: "12 digits", example: "" },
+    { header: "UAN", path: "uanNumber", type: "text", hint: "12 digits", example: "" },
+    { header: "PF Number", path: "pfNumber", type: "text", example: "" },
+    { header: "ESI Number", path: "esiNumber", type: "text", example: "" },
+
+    // Salary payment
+    { header: "Salary Payment Mode", path: "salaryPaymentMode", options: ["BANK", "CASH", "CHEQUE"], hint: "Blank = BANK", example: "BANK" },
+    { header: "Bank Name", path: "bankName", type: "text", example: "HDFC Bank" },
+    { header: "Bank Account Number", path: "bankAccountNumber", type: "text", example: "50100123456789" },
+    { header: "IFSC", path: "ifscCode", type: "text", hint: "HDFC0001234", example: "HDFC0001234" },
+    { header: "CRN", path: "crnNumber", type: "text", example: "" },
+    { header: "Bonus Applicable", path: "bonusApplicable", type: "boolean", options: YES_NO, hint: "Blank = No", example: "No" },
+    { header: "Loan Applicable", path: "loanApplicable", type: "boolean", options: YES_NO, hint: "Blank = No", example: "No" },
+    { header: "Advance Applicable", path: "advanceApplicable", type: "boolean", options: YES_NO, hint: "Blank = No", example: "No" },
+
+    // Salary
+    {
+      header: "Salary Structure",
+      path: "salaryStructureId",
+      required: true,
+      hint: "Code or name from Salary Structures. Its percentages split the gross into basic, HRA, conveyance, special and other allowance",
+      example: "Standard",
+      lookup: byCodeOrName("hr-salary-structures", "Salary structure"),
+    },
+    {
+      header: "Gross Salary",
+      path: "salaryAmount",
+      required: true,
+      type: "money",
+      hint: "Gross only, digits without commas (per month, or per year if Payroll Settings says annual). Basic, HRA and the other heads are not typed: they are calculated from the Salary Structure",
+      example: "30000",
+    },
+    { header: "PF Applicable", path: "pfApplicable", type: "boolean", options: YES_NO, hint: "Blank = Yes", example: "Yes" },
+    { header: "ESI Applicable", path: "esiApplicable", type: "boolean", options: YES_NO, hint: "Blank = No", example: "No" },
+    { header: "PT Applicable", path: "ptApplicable", type: "boolean", options: YES_NO, hint: "Blank = Yes", example: "Yes" },
+    { header: "Professional Tax", path: "professionalTax", type: "money", hint: "Blank = 200", example: "200" },
+    { header: "Monthly TDS", path: "monthlyTds", type: "money", hint: "Blank = 0", example: "0" },
+  ],
+};
+
 export function getImportDefinition(resource: string): ImportDefinition | undefined {
   return IMPORTS[resource];
 }

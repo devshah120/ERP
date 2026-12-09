@@ -8,7 +8,7 @@ import type { AnyDoc } from "./common";
  * "Assign Leave Group to Grade" (master hr-grade-leave-groups): which leave
  * group each grade follows. An employee's leave entitlement comes from the
  * group of their grade (see balancesFor in leave.ts); a grade with no group
- * keeps each leave type's own quota.
+ * is granted no leave.
  */
 
 /**

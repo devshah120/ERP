@@ -144,7 +144,7 @@ export default function LeaveBalancesPage() {
     <>
       <PageHeader
         title="Leave balances"
-        description={`Days available in ${year}: granted (the leave type's yearly quota, pro-rated for people who joined this year, unless changed here) plus carry-forward, minus approved leave.${canAllocate ? " Click a number to change what an employee is granted." : ""}`}
+        description={`Days available in ${year}: granted (the days set for the leave type in the leave group assigned to the employee's grade, pro-rated for people who joined this year, unless changed here; no group, no leave) plus carry-forward, minus approved leave.${canAllocate ? " Click a number to change what an employee is granted." : ""}`}
         actions={
           <>
             {canAllocate && (
@@ -178,7 +178,7 @@ export default function LeaveBalancesPage() {
             <tr>
               <th>Employee</th>
               {data?.leaveTypes.map((t) => (
-                <th key={t.id} className="numCell" title={`${t.name}: ${t.annualQuota} days a year`}>
+                <th key={t.id} className="numCell" title={t.name}>
                   {t.code}
                 </th>
               ))}

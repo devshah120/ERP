@@ -225,7 +225,6 @@ const leaveTypes = master("hr-leave-types", "Leave Types", "Leave type", {
   columns: [
     { key: "code", label: "Code", filterParam: "code", sortField: "code" },
     { key: "name", label: "Leave type", filterParam: "name", sortField: "name" },
-    { key: "annualQuota", label: "Days / year", type: "number", sortField: "annualQuota" },
     { key: "isPaid", label: "Paid", type: "yesno" },
     { key: "carryForward", label: "Carry forward", type: "yesno" },
     { key: "encashable", label: "Encashable", type: "yesno" },
@@ -234,10 +233,10 @@ const leaveTypes = master("hr-leave-types", "Leave Types", "Leave type", {
   sections: [
     {
       label: "Policy",
+      description: "The days granted each year are set per leave group (Leave Groups), and a grade gets them once its group is assigned on Assign Leave Group to Grade.",
       fields: [
         { name: "code", label: "Code", type: "text", required: true, placeholder: "CL" },
         { name: "name", label: "Name", type: "text", required: true, placeholder: "Casual Leave" },
-        { name: "annualQuota", label: "Days per year", type: "number", defaultValue: 12 },
         { name: "maxCarryForward", label: "Most days carried to next year (0 = no limit)", type: "number", defaultValue: 0, showWhen: { field: "carryForward", values: ["true"] } },
         { name: "isPaid", label: "Paid leave (unpaid leave is deducted from salary)", type: "checkbox", defaultValue: true },
         { name: "allowHalfDay", label: "Can be taken as a half day", type: "checkbox", defaultValue: true },

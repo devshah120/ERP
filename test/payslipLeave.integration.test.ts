@@ -28,14 +28,18 @@ describe("Payslip leave details", () => {
   };
 
   it("sets up leave types, two employees and some approved leave", async () => {
-    const { Employee, LeaveType, LeaveAllocation, LeaveApplication, Attendance } = await import("@/models/hr");
+    const { Employee, LeaveType, LeaveAllocation, LeaveApplication, Attendance, HrGrade, LeaveGroup, GradeLeaveGroup } = await import("@/models/hr");
     const live = { businessId, deletedAt: null, status: "ACTIVE" };
     const add = async (model: { collection: { insertOne: (d: object) => Promise<{ insertedId: unknown }> } }, doc: object) => (await model.collection.insertOne(doc)).insertedId as Types.ObjectId;
 
-    const pto = await add(LeaveType as never, { ...live, code: "PTO", name: "Paid time off", annualQuota: 12, isPaid: true, prorateForJoiners: false });
-    const lop = await add(LeaveType as never, { ...live, code: "LOP", name: "Loss of pay", annualQuota: 0, isPaid: false });
-    emp = await add(Employee as never, { ...live, employeeCode: "L1", name: "Asha", dateOfJoining: new Date("2020-01-01") });
-    joiner = await add(Employee as never, { ...live, employeeCode: "L2", name: "New", dateOfJoining: new Date("2031-03-10") });
+    const pto = await add(LeaveType as never, { ...live, code: "PTO", name: "Paid time off", isPaid: true, prorateForJoiners: false });
+    const lop = await add(LeaveType as never, { ...live, code: "LOP", name: "Loss of pay", isPaid: false });
+    // Leave is credited through the leave group of the employee's grade.
+    const grade = await add(HrGrade as never, { ...live, code: "G1", name: "Staff" });
+    const group = await add(LeaveGroup as never, { ...live, code: "LG1", name: "Staff", leaveTypes: [{ leaveTypeId: pto, annualQuota: 12 }] });
+    await add(GradeLeaveGroup as never, { ...live, gradeId: grade, leaveGroupId: group });
+    emp = await add(Employee as never, { ...live, employeeCode: "L1", name: "Asha", dateOfJoining: new Date("2020-01-01"), gradeId: grade });
+    joiner = await add(Employee as never, { ...live, employeeCode: "L2", name: "New", dateOfJoining: new Date("2031-03-10"), gradeId: grade });
     await add(LeaveAllocation as never, { businessId, employeeId: emp, leaveTypeId: pto, year: 2031, allocated: 12, carriedForward: 3 });
 
     const leave = async (typeId: Types.ObjectId, days: [string, string][]) => {

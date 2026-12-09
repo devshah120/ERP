@@ -146,6 +146,25 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     await expect(assertEmployeeSeats(bId, 1)).resolves.toBeUndefined();
   });
 
+  it("credits leave only once a leave group is assigned to the employee's grade", async () => {
+    const { balancesFor } = await import("@/lib/hr/leave");
+    const { Employee, LeaveType, LeaveGroup, HrGrade, GradeLeaveGroup } = await import("@/models/hr");
+    const bId = new Types.ObjectId(businessId);
+    const days = async () => Object.fromEntries((await balancesFor(bId, [emp.asha], 2031)).get(String(emp.asha))!.map((b) => [b.code, b.allocated]));
+    const l1 = await HrGrade.findOne({ businessId, code: "L1" }).lean<{ _id: Types.ObjectId }>();
+    await Employee.updateMany({ _id: { $in: [emp.asha, emp.ravi, emp.neha] } }, { gradeId: l1!._id });
+
+    // A grade with no leave group grants nothing, whatever the leave types say.
+    expect(await days()).toMatchObject({ CL: 0, SL: 0, EL: 0, LOP: 0 });
+
+    // The starter policy as a group on the employees' grade.
+    const types = await LeaveType.find({ businessId }).lean<{ _id: Types.ObjectId; code: string }[]>();
+    const quota: Record<string, number> = { CL: 12, SL: 7, EL: 15 };
+    const group = await LeaveGroup.create({ businessId, code: "LG-STD", name: "Standard", leaveTypes: types.filter((t) => quota[t.code]).map((t) => ({ leaveTypeId: t._id, annualQuota: quota[t.code] })) });
+    await GradeLeaveGroup.create({ businessId, gradeId: l1!._id, leaveGroupId: group._id });
+    expect(await days()).toMatchObject({ CL: 12, SL: 7, EL: 15, LOP: 0 });
+  });
+
   it("approving leave marks the days on the attendance sheet and uses up the balance", async () => {
     const { applyLeave, approveLeave, balancesFor } = await import("@/lib/hr/leave");
     const { Attendance, LeaveType } = await import("@/models/hr");
@@ -862,11 +881,12 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
 
     const staff = await LeaveGroup.create({ businessId, code: "LG-STAFF", name: "Staff", leaveTypes: [{ leaveTypeId: types.get("CL"), annualQuota: 20 }, { leaveTypeId: types.get("SL"), annualQuota: 5 }] });
     const paused = await LeaveGroup.create({ businessId, code: "LG-OLD", name: "Old policy", status: "INACTIVE", leaveTypes: [] });
+    const before = (await Employee.findById(emp.asha).lean<{ gradeId: unknown }>())!.gradeId;
     await Employee.updateOne({ _id: emp.asha }, { gradeId: l4!._id });
     const days = async () => Object.fromEntries((await balancesFor(new Types.ObjectId(businessId), [emp.asha], 2031)).get(String(emp.asha))!.map((b) => [b.code, b.allocated]));
 
-    // No group on the grade yet: each leave type's own days.
-    expect(await days()).toMatchObject({ CL: 12, SL: 7, EL: 15 });
+    // No group on the grade yet: no leave.
+    expect(await days()).toMatchObject({ CL: 0, SL: 0, EL: 0 });
 
     const row = await assign(l4!._id, staff._id);
     // The group's days; a type left out of the group grants none.
@@ -888,12 +908,12 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     expect((await list("")).items.map((r) => r.gradeId)).toContain(String(l5!._id));
     expect((await HrGrade.findById(l5!._id).lean<{ leaveGroupId: unknown }>())!.leaveGroupId).toBeNull();
 
-    // Deleting the assignment goes back to the leave types' days.
+    // Deleting the assignment takes the leave away again.
     await deleteHandler(def)(call("DELETE", `/${row.id}`), row.id);
-    expect(await days()).toMatchObject({ CL: 12, SL: 7, EL: 15 });
+    expect(await days()).toMatchObject({ CL: 0, SL: 0, EL: 0 });
 
-    await GradeLeaveGroup.deleteMany({ businessId });
-    await Employee.updateOne({ _id: emp.asha }, { gradeId: null });
+    await GradeLeaveGroup.deleteMany({ businessId, leaveGroupId: staff._id });
+    await Employee.updateOne({ _id: emp.asha }, { gradeId: before });
   });
 
   it("applies the attendance regularization policy and reasons", async () => {

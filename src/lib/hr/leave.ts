@@ -78,7 +78,7 @@ function yearRange(year: number) {
 /**
  * Days a year per leave type for each employee whose grade is assigned to an
  * active leave group (employee id → leave type id → days). Employees missing
- * here use each leave type's own quota.
+ * here are granted nothing until their grade is assigned a group.
  */
 async function groupQuotas(businessId: Types.ObjectId, emps: AnyDoc[]): Promise<Map<string, Map<string, number>>> {
   const gradeIds = [...new Set(emps.map((e) => e.gradeId && String(e.gradeId)).filter(Boolean))];
@@ -105,8 +105,8 @@ async function groupQuotas(businessId: Types.ObjectId, emps: AnyDoc[]): Promise<
 /**
  * Every leave type's balance for a set of employees in a calendar year:
  * granted (the year's allocation, or else the quota: the days set for the type
- * in the leave group of the employee's grade, or the type's own annual quota
- * when the grade has no group) plus carry-forward, less approved days; pending
+ * in the leave group of the employee's grade, none when the grade has no group
+ * or the group leaves the type out) plus carry-forward, less approved days; pending
  * requests are shown separately and held against what can still be applied for.
  */
 export async function balancesFor(businessId: Types.ObjectId, employeeIds: Types.ObjectId[], year: number): Promise<Map<string, LeaveBalance[]>> {
@@ -132,7 +132,9 @@ export async function balancesFor(businessId: Types.ObjectId, employeeIds: Types
       types.map((t) => {
         const a = alloc.get(`${eid}:${t._id}`);
         const group = fromGroup.get(String(eid));
-        const quota = group ? group.get(String(t._id)) ?? 0 : t.annualQuota ?? 0;
+        // Leave is credited only through the leave group of the employee's grade:
+        // no group (or a type left out of it) grants nothing.
+        const quota = group?.get(String(t._id)) ?? 0;
         const byHand = a && a.allocated !== null && a.allocated !== undefined;
         const fromQuota = t.prorateForJoiners === false ? quota : proratedQuota(quota, year, joinedOn.get(String(eid)));
         const allocated = byHand ? a.allocated : fromQuota;

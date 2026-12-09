@@ -34,6 +34,8 @@ interface Dashboard {
   announcements: { id: string; title: string; message: string; publishDate: string; pinned: boolean }[];
 }
 
+const TOP = 5; // cards list the top 5; as one drops off (decided, date passed) the next moves up
+
 export default function HrDashboardPage() {
   const { hasPermission } = useAuth();
   const [data, setData] = useState<Dashboard | null>(null);
@@ -130,7 +132,7 @@ export default function HrDashboardPage() {
                 <EmptyState compact title="Nothing waiting" description="New leave requests appear here for approval." />
               ) : (
                 <ul className="hrList">
-                  {data.pendingLeaves.items.map((l) => (
+                  {data.pendingLeaves.items.slice(0, TOP).map((l) => (
                     <li key={l.id}>
                       <span>
                         <strong>{l.employeeName}</strong>
@@ -173,7 +175,7 @@ export default function HrDashboardPage() {
                 <EmptyState compact title="None coming up" />
               ) : (
                 <ul className="hrList">
-                  {data.celebrations.map((c) => (
+                  {data.celebrations.slice(0, TOP).map((c) => (
                     <li key={`${c.kind}-${c.employeeId}`}>
                       <span>
                         <Link href={`/hr/employees/${c.employeeId}`} className="textLink">
@@ -192,7 +194,8 @@ export default function HrDashboardPage() {
               {data.holidays.length === 0 ? (
                 <EmptyState compact title="No holidays listed" description="Add your holiday list under Time & Leave → Holiday Calendar." />
               ) : (
-                <ul className="hrList">
+                // About five rows tall; the rest scroll.
+                <ul className="hrList" style={{ maxHeight: "14rem", overflowY: "auto" }}>
                   {data.holidays.map((h) => (
                     <li key={h.date + h.name}>
                       <span>{h.name}</span>

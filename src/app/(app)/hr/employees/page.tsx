@@ -209,6 +209,7 @@ export default function EmployeeDirectoryPage() {
                 </Link>
                 <div className="dirBody">
                   <div className="dirNameRow">
+                    <span className="dirLabel">Name :</span>
                     <Link href={`/hr/employees/${r.id}`} className="dirName">
                       {r.name}
                     </Link>
@@ -219,42 +220,19 @@ export default function EmployeeDirectoryPage() {
                       ]}
                     />
                   </div>
-                  <div className="dirRole">
-                    {r.designation || <span className="cellMuted">No designation</span>}
-                    {!WORKING.includes(r.employmentStatus) && <span className="badge badgeNeutral" style={{ marginLeft: "0.5rem" }}>{EMPLOYMENT_STATUS_LABELS[r.employmentStatus] ?? r.employmentStatus}</span>}
-                  </div>
+                  {!WORKING.includes(r.employmentStatus) && (
+                    <div className="dirRole">
+                      <span className="badge badgeNeutral">{EMPLOYMENT_STATUS_LABELS[r.employmentStatus] ?? r.employmentStatus}</span>
+                    </div>
+                  )}
                   <dl className="dirFacts">
-                    {r.department && (
-                      <div>
-                        <dt>Department</dt>
-                        <dd>{r.department}</dd>
-                      </div>
-                    )}
-                    {r.location && (
-                      <div>
-                        <dt>Location</dt>
-                        <dd>{r.location}</dd>
-                      </div>
-                    )}
-                    {r.workEmail && (
-                      <div>
-                        <dt>Email</dt>
-                        <dd>
-                          <a href={`mailto:${r.workEmail}`}>{r.workEmail}</a>
-                        </dd>
-                      </div>
-                    )}
-                    {r.phone && (
-                      <div>
-                        <dt>Work</dt>
-                        <dd>
-                          <a href={`tel:${r.phone}`}>{r.phone}</a>
-                        </dd>
-                      </div>
-                    )}
                     <div>
-                      <dt>Code</dt>
-                      <dd className="cellMono">{r.employeeCode}</dd>
+                      <dt>Mobile No</dt>
+                      <dd>{r.phone ? <a href={`tel:${r.phone}`}>{r.phone}</a> : <span className="cellMuted">No number</span>}</dd>
+                    </div>
+                    <div>
+                      <dt>Email</dt>
+                      <dd>{r.workEmail ? <a href={`mailto:${r.workEmail}`}>{r.workEmail}</a> : <span className="cellMuted">No email</span>}</dd>
                     </div>
                   </dl>
                 </div>

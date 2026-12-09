@@ -64,7 +64,7 @@ export async function hrDashboard(ctx: AuthContext) {
     LeaveApplication.find({ businessId: ctx.businessId, status: "PENDING" }).sort({ createdAt: -1 }).limit(6).lean<AnyDoc[]>(),
     ExpenseClaim.find({ businessId: ctx.businessId, status: "PENDING" }, { amount: 1 }).lean<AnyDoc[]>(),
     PayrollRun.find({ businessId: ctx.businessId, status: { $ne: "CANCELLED" } }).sort({ year: -1, month: -1 }).limit(6).lean<AnyDoc[]>(),
-    Holiday.find({ businessId: ctx.businessId, deletedAt: null, status: "ACTIVE", date: { $gte: today } }).sort({ date: 1 }).limit(5).lean<AnyDoc[]>(),
+    Holiday.find({ businessId: ctx.businessId, deletedAt: null, status: "ACTIVE", date: { $gte: today } }).sort({ date: 1 }).limit(50).lean<AnyDoc[]>(), // the dashboard card scrolls through these
     HrDepartment.find({ businessId: ctx.businessId, deletedAt: null }, { name: 1 }).lean<AnyDoc[]>(),
     Employee.countDocuments({ businessId: ctx.businessId, deletedAt: null, dateOfJoining: { $gte: monthStart, $lte: monthEnd } }),
     Employee.countDocuments({ businessId: ctx.businessId, deletedAt: null, dateOfExit: { $gte: monthStart, $lte: monthEnd } }),

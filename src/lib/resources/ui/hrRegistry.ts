@@ -714,7 +714,7 @@ const contractWorkers = master("hr-contract-workers", "Contract Workers", "Worke
         { name: "phone", label: "Mobile number", type: "tel", required: true },
         { name: "emergencyPhone", label: "Emergency number", type: "tel" },
         { name: "workerCode", label: "Worker code", type: "text", hint: "Leave blank to number automatically" },
-        { name: "contractorIds", label: "Works under", type: "multiReference", reference: CONTRACTOR_REF, required: true, fullWidth: true, hint: "Tick every contractor this worker works for" },
+        { name: "contractorIds", label: "Works under", type: "multiReference", reference: CONTRACTOR_REF, required: true, hint: "Tick every contractor this worker works for" },
       ],
     },
     {

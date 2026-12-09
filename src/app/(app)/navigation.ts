@@ -240,10 +240,11 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         key: "hr-settings",
         label: "Settings",
-        keywords: "hr settings setup configuration leave holiday attendance policy payroll",
+        // One link to the card page (like HR Reports); the entries below stay for search, permissions and breadcrumbs.
+        hubHref: "/hr/settings",
+        keywords: "hr settings setup configuration leave holiday attendance policy payroll guide help demo which module employee contractor daily wage worker",
         icon: IconSettings,
         children: [
-          { href: "/hr/settings", label: "All HR Settings", enabled: true, keywords: "hr settings home setup guide help demo which module employee contractor daily wage worker" },
           { href: "/hr/settings/payroll", label: "Payroll Settings", enabled: true, keywords: "payroll settings ctc monthly annual salary amount restrict pf account pending leave employee defaults mandatory" },
           { href: "/hr-salary-structures", label: "Salary Structures", enabled: true, createHref: "/hr-salary-structures/new", keywords: "salary structure template basic hra conveyance special allowance percent gross ctc split" },
           { href: "/hr-salary-heads", label: "Salary Heads", enabled: true, createHref: "/hr-salary-heads/new", keywords: "salary head component earning da dearness medical lta allowance add new head" },

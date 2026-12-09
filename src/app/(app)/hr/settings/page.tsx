@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ComponentType, type SVGProps } from "react";
+import { useEffect, useMemo, useState, type ComponentType, type SVGProps } from "react";
 import Link from "next/link";
 import { useAuth } from "@/app/(app)/AuthProvider";
 import { getRequiredPermission } from "@/app/(app)/navigation";
@@ -78,8 +78,15 @@ const CATEGORIES: Category[] = [
 export default function HrSettingsPage() {
   const { hasPermission } = useAuth();
   const toast = useToast();
-  const [category, setCategory] = useState("payroll");
   const [query, setQuery] = useState("");
+  // The guided flows and the "which module for whom" table are off the page unless it is opened with #flows (the Help and account menus link there).
+  const [showGuide, setShowGuide] = useState(false);
+  useEffect(() => {
+    const sync = () => setShowGuide(window.location.hash.startsWith("#flows"));
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
   const [confirmDemo, setConfirmDemo] = useState(false);
   const [busy, setBusy] = useState(false);
   const [demoError, setDemoError] = useState<string | null>(null);
@@ -95,10 +102,11 @@ export default function HrSettingsPage() {
       })).filter((c) => c.cards.length > 0),
     [hasPermission]
   );
+  // Every group with the cards that match the search (all of them when it is empty); a group with none left is hidden.
   const q = query.trim().toLowerCase();
-  const cards = q
-    ? visible.flatMap((c) => c.cards).filter((c) => `${c.title} ${c.description}`.toLowerCase().includes(q))
-    : visible.find((c) => c.key === category)?.cards ?? visible[0]?.cards ?? [];
+  const groups = visible
+    .map((c) => ({ ...c, cards: q ? c.cards.filter((card) => `${card.title} ${card.description}`.toLowerCase().includes(q)) : c.cards }))
+    .filter((c) => c.cards.length > 0);
 
   async function createDemo() {
     setBusy(true);
@@ -131,89 +139,85 @@ export default function HrSettingsPage() {
         }
       />
 
-      <GuidedFlows />
-
-      <div className="hrSettingsLayout">
-        <nav className="hrSettingsNav" aria-label="Settings categories">
-          {visible.map((c) => (
-            <button
-              key={c.key}
-              type="button"
-              aria-current={!q && category === c.key}
-              onClick={() => {
-                setCategory(c.key);
-                setQuery("");
-              }}
-            >
-              <span style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
-                <c.icon /> {c.label}
-              </span>
-              <span className="cellMuted">{c.cards.length}</span>
-            </button>
-          ))}
-        </nav>
-
-        <div>
-          {cards.length === 0 ? (
-            <EmptyState title="No settings match" description="Try another word, or clear the search." />
-          ) : (
-            <div className="hrSettingsCards">
-              {cards.map((c) => (
-                <Link key={c.href} href={c.href} className="hrSettingsCard">
-                  <div className="hrSettingsCardTitle">{c.title}</div>
-                  <div className="hrSettingsCardDesc">{c.description}</div>
+      {groups.length === 0 ? (
+        <EmptyState title="No settings match" description="Try another word, or clear the search." />
+      ) : (
+        groups.map((g) => (
+          <section key={g.key} aria-label={g.label} style={{ marginBottom: "1.25rem" }}>
+            <h2 style={{ display: "flex", alignItems: "center", gap: "0.5rem", margin: "0 0 0.625rem", fontSize: "0.9375rem", fontWeight: 600, color: "var(--text-heading)" }}>
+              <g.icon /> {g.label}
+              <span className="cellMuted" style={{ fontWeight: 400 }}>{g.cards.length}</span>
+            </h2>
+            <div className="dirGrid">
+              {g.cards.map((c) => (
+                <Link key={c.href} href={c.href} className="dirCard" style={{ textDecoration: "none", alignItems: "flex-start" }}>
+                  <span className="dirPhoto" aria-hidden>
+                    <g.icon />
+                  </span>
+                  <div className="dirBody">
+                    <div className="dirName" style={{ display: "block" }}>{c.title}</div>
+                    <div className="hrMuted" style={{ marginTop: "0.125rem", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                      {c.description}
+                    </div>
+                  </div>
                 </Link>
               ))}
             </div>
-          )}
-        </div>
-      </div>
+          </section>
+        ))
+      )}
 
-      <section className="formSection" style={{ marginTop: "1rem" }}>
-        <div className="formSectionHead">
-          <div className="formSectionTitle" style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <IconUsers /> Which module for whom
+      {showGuide && (
+        <>
+        <GuidedFlows />
+
+        <section className="formSection" style={{ marginTop: "1rem" }}>
+          <div className="formSectionHead">
+            <div className="formSectionTitle" style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <IconUsers /> Which module for whom
+            </div>
+            <div className="formSectionDesc">Monthly staff go through payroll. Contractors and daily-wage workers go through Contract Labour.</div>
           </div>
-          <div className="formSectionDesc">Monthly staff go through payroll. Contractors and daily-wage workers go through Contract Labour.</div>
-        </div>
-        <div className="formSectionBody">
-          <div className="tableWrap" style={{ boxShadow: "none" }}>
-            <table className="table hrWorkforceTable">
-              <thead>
-                <tr>
-                  <th>Who</th>
-                  <th>Use</th>
-                  <th>How they are paid</th>
-                  <th>Set up</th>
-                </tr>
-              </thead>
-              <tbody>
-                {WORKFORCE_GUIDE.map((w) => (
-                  <tr key={w.who}>
-                    <td style={{ fontWeight: 600 }}>{w.who}</td>
-                    <td>
-                      <Link className="textLink" href={w.href}>
-                        {w.module}
-                      </Link>
-                    </td>
-                    <td>{w.pay}</td>
-                    <td>
-                      <ol style={{ margin: 0, paddingLeft: "1.1rem" }}>
-                        {w.setup.map((s) => (
-                          <li key={s}>{s}</li>
-                        ))}
-                      </ol>
-                    </td>
+          <div className="formSectionBody">
+            <div className="tableWrap" style={{ boxShadow: "none" }}>
+              <table className="table hrWorkforceTable">
+                <thead>
+                  <tr>
+                    <th>Who</th>
+                    <th>Use</th>
+                    <th>How they are paid</th>
+                    <th>Set up</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {WORKFORCE_GUIDE.map((w) => (
+                    <tr key={w.who}>
+                      <td style={{ fontWeight: 600 }}>{w.who}</td>
+                      <td>
+                        <Link className="textLink" href={w.href}>
+                          {w.module}
+                        </Link>
+                      </td>
+                      <td>{w.pay}</td>
+                      <td>
+                        <ol style={{ margin: 0, paddingLeft: "1.1rem" }}>
+                          {w.setup.map((s) => (
+                            <li key={s}>{s}</li>
+                          ))}
+                        </ol>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="hrGuideNote">
+              <IconBook /> Example: a ₹30,000-a-month accountant goes in Employees with the “Standard Staff” structure. A loader paid ₹600 a day through a labour agency goes in Contract Labour → Workers under that agency.
+            </p>
           </div>
-          <p className="hrGuideNote">
-            <IconBook /> Example: a ₹30,000-a-month accountant goes in Employees with the “Standard Staff” structure. A loader paid ₹600 a day through a labour agency goes in Contract Labour → Workers under that agency.
-          </p>
-        </div>
-      </section>
+        </section>
+        </>
+      )}
 
       {confirmDemo && (
         <ConfirmDialog

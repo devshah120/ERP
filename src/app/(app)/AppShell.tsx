@@ -112,6 +112,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     // Syncing the sidebar to the router: the pathname is external state.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (g) setOpenGroups((prev) => (prev.size === 1 && prev.has(g.key) ? prev : new Set([g.key])));
+    // A screen that is a link of its own (the dashboard, a hub page) sits in no open group, so the one left open closes.
+    else if (findNavMatch(pathname)) setOpenGroups((prev) => (prev.size === 0 ? prev : new Set()));
     setMobileOpen(false);
     setFlyout(null);
   }, [pathname]);
@@ -177,7 +179,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             const groupHit = hit(g.label, q) || hit(g.keywords, q);
             if (!groupHit) kids = kids.filter((c) => hit(c.label, q) || hit(c.keywords, q));
           }
-          return kids.length > 0 ? { group: g, children: kids } : null;
+          // A hub group is one link to its page; someone who can't open that page still gets the entries they can reach, listed as usual.
+          const hubOpen = !g.hubHref || (canReach(g.hubHref) && (!getRequiredPermission(g.hubHref) || hasPermission(getRequiredPermission(g.hubHref) as string)));
+          const shown = hubOpen ? g : { ...g, hubHref: undefined };
+          return kids.length > 0 ? { group: shown, children: kids } : null;
         })
         .filter((x): x is { group: NavGroup; children: NavChild[] } => x !== null),
     })).filter((s) => s.groups.length > 0);

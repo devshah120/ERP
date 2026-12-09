@@ -1,6 +1,7 @@
 import mongoose, { Types } from "mongoose";
 import Decimal from "decimal.js";
 import { z } from "zod";
+import { optionalPhoneSchema } from "@/lib/validation/phone";
 import { addColumnFilters, refName } from "@/lib/table/serverFilters";
 import { AppError } from "@/lib/errors/AppError";
 import { Item } from "@/models/Item";
@@ -250,7 +251,7 @@ export const quoteSchema = z.object({
 export const orderSchema = quoteSchema.extend({
   registerId: z.string().trim().min(1, "Open a register first"),
   customerName: z.string().trim().max(150).optional(),
-  customerPhone: z.string().trim().max(20).optional(),
+  customerPhone: optionalPhoneSchema(),
   notes: z.string().trim().max(500).optional(),
   payments: z
     .array(

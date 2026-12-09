@@ -16,6 +16,7 @@ import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
 import { initials } from "@/components/shell/UserMenu";
 import { IconRefresh, IconPlus, IconCopy, IconAlertCircle } from "@/components/icons";
 import Select from "@/components/ui/Select";
+import { phoneProblem, PHONE_MAX_LENGTH } from "@/lib/validation/phone";
 
 interface UserRow {
   id: string;
@@ -132,7 +133,17 @@ export default function UsersPage() {
     setEditing(u);
   }
 
+  /** Checks the phone before sending, so a bad number is caught without a round trip. */
+  function phoneOk(): boolean {
+    const problem = phoneProblem(form.phone ?? "");
+    if (!problem) return true;
+    setFormError(null);
+    setFieldErrors({ phone: problem });
+    return false;
+  }
+
   async function submitInvite() {
+    if (!phoneOk()) return;
     setBusy(true);
     setFormError(null);
     setFieldErrors({});
@@ -151,6 +162,7 @@ export default function UsersPage() {
 
   async function submitEdit() {
     if (!editing) return;
+    if (!phoneOk()) return;
     setBusy(true);
     setFormError(null);
     setFieldErrors({});
@@ -190,7 +202,13 @@ export default function UsersPage() {
           type={opts.type ?? "text"}
           value={form[name] ?? ""}
           aria-invalid={fieldErrors[name] ? true : undefined}
-          onChange={(e) => setForm((f) => ({ ...f, [name]: e.target.value }))}
+          inputMode={opts.type === "tel" ? "tel" : undefined}
+          maxLength={opts.type === "tel" ? PHONE_MAX_LENGTH : undefined}
+          placeholder={opts.type === "tel" ? "98765 43210" : undefined}
+          onChange={(e) => {
+            setForm((f) => ({ ...f, [name]: e.target.value }));
+            if (fieldErrors[name]) setFieldErrors((errs) => Object.fromEntries(Object.entries(errs).filter(([k]) => k !== name)));
+          }}
         />
         {fieldErrors[name] && <span className="fieldError">{fieldErrors[name]}</span>}
       </div>

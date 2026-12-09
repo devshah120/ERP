@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Types } from "mongoose";
 import { moneyStringSchema } from "@/lib/validation/money";
+import { phoneSchema, optionalPhoneSchema } from "@/lib/validation/phone";
 import { AppError } from "@/lib/errors/AppError";
 import { Business } from "@/models/Business";
 import { recordFormWrite } from "@/lib/hr/history";
@@ -538,9 +539,9 @@ const employees = define("hr-employees", "Employee", {
     fatherOrSpouseName: optionalText(150),
     workEmail: optionalEmail,
     personalEmail: optionalEmail,
-    phone: z.string({ error: "Enter the mobile number" }).trim().min(1, "Enter the mobile number").max(20),
+    phone: phoneSchema("Enter the mobile number"),
     emergencyContactName: optionalText(150),
-    emergencyContactPhone: optionalText(20),
+    emergencyContactPhone: optionalPhoneSchema(),
     currentAddress: optionalText(500),
     permanentAddress: optionalText(500),
 
@@ -668,10 +669,10 @@ const contractors = define("hr-contractors", "Contractor", {
     gender: z.enum([...GENDERS_HR, ""]).default(""),
     dateOfBirth: optionalDate,
     fatherOrSpouseName: optionalText(150),
-    phone: optionalText(20),
+    phone: optionalPhoneSchema(),
     email: optionalEmail,
     emergencyContactName: optionalText(150),
-    emergencyContactPhone: optionalText(20),
+    emergencyContactPhone: optionalPhoneSchema(),
     currentAddress: optionalText(500),
     permanentAddress: optionalText(500),
 
@@ -731,8 +732,8 @@ const contractWorkers = define("hr-contract-workers", "Contract worker", {
   fields: {
     workerCode: optionalCode,
     name: z.string().trim().min(2).max(150),
-    phone: z.string().trim().min(6, "Enter the mobile number").max(20),
-    emergencyPhone: optionalText(20),
+    phone: phoneSchema("Enter the mobile number"),
+    emergencyPhone: optionalPhoneSchema(),
     contractorIds: z
       .array(z.string().trim().regex(objectIdString, "Choose a contractor"))
       .min(1, "Choose at least one contractor")
@@ -810,7 +811,7 @@ const candidates = define("hr-candidates", "Candidate", {
     code: optionalCode,
     name: z.string().trim().min(2).max(150),
     email: optionalEmail,
-    phone: optionalText(20),
+    phone: optionalPhoneSchema(),
     jobOpeningId: optionalRef,
     stage: z.enum(CANDIDATE_STAGES).default("APPLIED"),
     source: optionalText(60),

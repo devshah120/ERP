@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { moneyStringSchema } from "@/lib/validation/money";
 import { gstinSchema } from "@/lib/validation/gstin";
+import { phoneSchema, optionalPhoneSchema } from "@/lib/validation/phone";
 import { Account, ACCOUNT_TYPES } from "@/models/Account";
 import { Customer } from "@/models/Customer";
 import { Vendor } from "@/models/Vendor";
@@ -43,8 +44,8 @@ const customerFields = {
   companyName: z.string().trim().max(200).optional(),
   contactPerson: z.string().trim().max(120).optional(),
   email: z.string().trim().toLowerCase().email().optional().or(z.literal("")),
-  phone: z.string().trim().min(7).max(20),
-  alternatePhone: z.string().trim().max(20).optional(),
+  phone: phoneSchema(),
+  alternatePhone: optionalPhoneSchema(),
   billingAddress: addressInput,
   shippingAddress: addressInput.optional(),
   gstin: gstinSchema,
@@ -125,8 +126,8 @@ const vendorFields = {
   companyName: z.string().trim().max(200).optional(),
   contactPerson: z.string().trim().max(120).optional(),
   email: z.string().trim().toLowerCase().email().optional().or(z.literal("")),
-  phone: z.string().trim().min(7).max(20),
-  alternatePhone: z.string().trim().max(20).optional(),
+  phone: phoneSchema(),
+  alternatePhone: optionalPhoneSchema(),
   billingAddress: addressInput,
   gstin: gstinSchema,
   panNumber: z.string().trim().toUpperCase().max(20).optional(),
@@ -168,7 +169,7 @@ const vendors: ResourceDefinition = {
 
 const agentFields = {
   name: z.string().trim().min(2).max(200),
-  phone: z.string().trim().min(7).max(20),
+  phone: phoneSchema(),
   email: z.string().trim().toLowerCase().email().optional().or(z.literal("")),
   commissionPercent: z.coerce.number().min(0).max(100).default(0),
   panNumber: z.string().trim().toUpperCase().max(20).optional(),
@@ -197,7 +198,7 @@ const agents: ResourceDefinition = {
 const transporterFields = {
   name: z.string().trim().min(2).max(200),
   contactPerson: z.string().trim().max(120).optional(),
-  phone: z.string().trim().min(7).max(20),
+  phone: phoneSchema(),
   email: z.string().trim().toLowerCase().email().optional().or(z.literal("")),
   gstin: gstinSchema,
   transporterId: z.string().trim().toUpperCase().max(30).optional(),

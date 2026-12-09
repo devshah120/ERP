@@ -11,6 +11,7 @@ import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { getPath, setPath } from "@/lib/resources/ui/paths";
 import type { ResourceUi, FieldConfig } from "@/lib/resources/ui/types";
 import { COMPUTED_FIELDS } from "@/lib/resources/ui/computed";
+import { phoneProblem, PHONE_MAX_LENGTH } from "@/lib/validation/phone";
 import { SALARY_HEADS, amountFromHeads, previewSalary, sameHeads, type FormStructure, type SalaryBasis } from "@/lib/hr/salaryForm";
 import VariantsEditor, { type VariantRow } from "./VariantsEditor";
 import LinesEditor, { type LineRow, type ReferenceOption } from "./LinesEditor";
@@ -156,6 +157,18 @@ function missingRequired(config: ResourceUi, state: FormState): FieldConfig[] {
     .flatMap((s) => s.fields)
     .filter((f) => f.required && isShown(f, state) && !["checkbox", "lines", "variants", "multiReference", "image"].includes(f.type))
     .filter((f) => String(getPath(state, f.name) ?? "").trim() === "");
+}
+
+/** Phone fields on screen holding a number that isn't one, with what is wrong. */
+function badPhones(config: ResourceUi, state: FormState): [FieldConfig, string][] {
+  return config.sections
+    .flatMap((s) => s.fields)
+    .filter((f) => f.type === "tel" && isShown(f, state))
+    .flatMap((f): [FieldConfig, string][] => {
+      const value = String(getPath(state, f.name) ?? "").trim();
+      const problem = value === "" ? null : phoneProblem(value);
+      return problem ? [[f, problem]] : [];
+    });
 }
 
 export default function ResourceFormView({
@@ -433,6 +446,13 @@ export default function ResourceFormView({
       setFieldErrors(Object.fromEntries(missing.map((f) => [f.name, "Required"])));
       toast.error("Fill in the required fields", names);
       goToField(missing[0].name);
+      return;
+    }
+    const phones = badPhones(view, state);
+    if (phones.length > 0) {
+      setError(phones.map(([f, problem]) => `${f.label}: ${problem}`).join(". "));
+      setFieldErrors(Object.fromEntries(phones.map(([f, problem]) => [f.name, problem])));
+      goToField(phones[0][0].name);
       return;
     }
     // Then the browser's own checks (email and number formats).
@@ -754,9 +774,15 @@ export default function ResourceFormView({
               aria-invalid={error ? true : undefined}
               className="input"
               type={field.type === "email" ? "email" : field.type === "tel" ? "tel" : "text"}
+              inputMode={field.type === "tel" ? "tel" : undefined}
+              maxLength={field.type === "tel" ? PHONE_MAX_LENGTH : undefined}
               value={String(value ?? "")}
               onChange={(e) => updateField(field.name, e.target.value)}
-              placeholder={field.placeholder}
+              onBlur={field.type === "tel" ? (e) => {
+                const problem = e.target.value.trim() === "" ? null : phoneProblem(e.target.value);
+                if (problem) setFieldErrors((errs) => ({ ...errs, [field.name]: problem }));
+              } : undefined}
+              placeholder={field.placeholder ?? (field.type === "tel" ? "98765 43210" : undefined)}
               required={field.required}
             />
           );

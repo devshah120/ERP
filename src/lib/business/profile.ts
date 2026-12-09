@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalPhoneSchema } from "@/lib/validation/phone";
 import { AppError } from "@/lib/errors/AppError";
 import { Business } from "@/models/Business";
 import { recordAudit } from "@/lib/services/auditService";
@@ -21,7 +22,7 @@ export const businessProfileSchema = z.object({
       .optional()
   ),
   state: z.preprocess(blank, z.string().trim().max(100).optional()),
-  phone: z.preprocess(blank, z.string().trim().min(7, "Enter a valid phone number").max(20).optional()),
+  phone: z.preprocess(blank, optionalPhoneSchema()),
   email: z.string().trim().toLowerCase().email("Enter a valid email address"),
   city: z.preprocess(blank, z.string().trim().max(100).optional()),
   address: z.preprocess(blank, z.string().trim().max(300).optional()),

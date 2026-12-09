@@ -1,6 +1,7 @@
 import { uniqueUsername } from "@/lib/auth/username";
 import { Types } from "mongoose";
 import { z } from "zod";
+import { phoneSchema } from "@/lib/validation/phone";
 import { AppError } from "@/lib/errors/AppError";
 import { User } from "@/models/User";
 import { Role, OWNER_ALL_PERMISSIONS } from "@/models/Role";
@@ -23,7 +24,7 @@ type AnyDoc = any;
 export const userCreateSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email: z.string().trim().toLowerCase().email(),
-  phone: z.string().trim().min(7).max(20),
+  phone: phoneSchema(),
   roleId: z.string().trim().min(1, "Choose a role"),
   password: z
     .string()
@@ -33,7 +34,7 @@ export const userCreateSchema = z.object({
 
 export const userUpdateSchema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
-  phone: z.string().trim().min(7).max(20).optional(),
+  phone: phoneSchema().optional(),
   roleId: z.string().trim().min(1).optional(),
   status: z.enum(["ACTIVE", "DISABLED"]).optional(),
 });

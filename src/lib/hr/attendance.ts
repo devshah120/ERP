@@ -336,7 +336,7 @@ export const saveSheetSchema = z.object({
  * Days created by an approved leave are left alone — cancel the leave to
  * change them — and a month with approved payroll is locked.
  */
-export async function saveDailySheet(ctx: AuthContext, input: z.infer<typeof saveSheetSchema>, opts: ApprovedRun = {}) {
+export async function saveDailySheet(ctx: AuthContext, input: z.infer<typeof saveSheetSchema>, opts: ApprovedRun & { dryRun?: boolean } = {}) {
   const date = toDay(input.date);
   await assertPayrollOpen(ctx.businessId, [date]);
   const policy = await attendancePolicy(ctx.businessId);
@@ -369,6 +369,8 @@ export async function saveDailySheet(ctx: AuthContext, input: z.infer<typeof sav
     ops.push(markDayOp(ctx, emp, shiftFor(cal, emp.shiftId, emp.holidayCalendarId), date, row, rounding));
     saved += 1;
   }
+  // An import's preview runs every check above without writing or asking for approval.
+  if (opts.dryRun) return { date: dayKey(date), saved, skipped };
   if (!opts.approved && ops.length > 0) {
     const held = await holdForApproval(ctx, {
       document: "hr-attendance-daily",
@@ -495,7 +497,7 @@ export async function employeeMonthSheet(ctx: AuthContext, query: z.infer<typeof
  * alone (counted as skipped); days before joining or after the last working
  * day, or outside the month, are refused, as is a payroll-locked month.
  */
-export async function saveEmployeeMonth(ctx: AuthContext, input: z.infer<typeof saveMonthSchema>, opts: ApprovedRun = {}) {
+export async function saveEmployeeMonth(ctx: AuthContext, input: z.infer<typeof saveMonthSchema>, opts: ApprovedRun & { dryRun?: boolean } = {}) {
   const { start, end } = monthRange(input.year, input.month);
   const emp = await Employee.findOne({ _id: input.employeeId, businessId: ctx.businessId, deletedAt: null }).lean<AnyDoc>();
   if (!emp) throw AppError.notFound("Employee not found");
@@ -523,6 +525,8 @@ export async function saveEmployeeMonth(ctx: AuthContext, input: z.infer<typeof 
   const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId);
   const rows = input.rows.filter((r) => !leaveDays.has(r.date));
   const monthKey = `${input.year}-${String(input.month).padStart(2, "0")}`;
+  // An import's preview runs every check above without writing or asking for approval.
+  if (opts.dryRun) return { saved: rows.length, skipped: input.rows.length - rows.length };
   if (!opts.approved && rows.length > 0) {
     const held = await holdForApproval(ctx, {
       document: "hr-attendance-monthly",

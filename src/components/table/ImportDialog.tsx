@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -59,12 +59,26 @@ export default function ImportDialog({
   title,
   onClose,
   onImported,
+  apiBase,
+  extra,
+  headerSlot,
+  summaryLabel = "Salary split",
 }: {
   resource: string;
   title: string;
   onClose: () => void;
   onImported: () => void;
+  /** Where the template / preview / commit live; the generic master import by default. */
+  apiBase?: string;
+  /** Sent with the template request and with every upload (e.g. the month an attendance file is for). */
+  extra?: Record<string, string>;
+  /** Controls shown above the buttons (e.g. the month picker); changing `extra` clears the chosen file. */
+  headerSlot?: ReactNode;
+  /** Label for a row's calculated summary. */
+  summaryLabel?: string;
 }) {
+  const base = apiBase ?? `/api/masters/${resource}/import`;
+  const extraKey = JSON.stringify(extra ?? {});
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const toast = useToast();
@@ -74,19 +88,34 @@ export default function ImportDialog({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
+  const [seenExtra, setSeenExtra] = useState(extraKey);
+  if (seenExtra !== extraKey) {
+    // The upload belongs to the month it was checked against: choosing another starts over.
+    setSeenExtra(extraKey);
+    setFile(null);
+    setPreview(null);
+    setDone(null);
+    setError(null);
+  }
+
   useEscapeHandler(onClose, busy === null);
 
   async function downloadTemplate(format: "xlsx" | "csv") {
     setBusy(format === "csv" ? "template-csv" : "template");
     setError(null);
     try {
-      const res = await fetch(`/api/masters/${resource}/import/template${format === "csv" ? "?format=csv" : ""}`, { credentials: "include" });
-      if (!res.ok) throw new Error(`Could not download template (${res.status})`);
+      const query = new URLSearchParams(extra ?? {});
+      if (format === "csv") query.set("format", "csv");
+      const res = await fetch(`${base}/template${query.size > 0 ? `?${query}` : ""}`, { credentials: "include" });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body?.message ?? `Could not download template (${res.status})`);
+      }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${resource}-import-template.${format}`;
+      a.download = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? `${resource}-import-template.${format}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -98,13 +127,13 @@ export default function ImportDialog({
     }
   }
 
-  async function send(path: string, extra?: Record<string, string>) {
+  async function send(path: string, more?: Record<string, string>) {
     if (!file) throw new Error("Choose a file first");
     const form = new FormData();
     form.append("file", file);
-    for (const [k, v] of Object.entries(extra ?? {})) form.append(k, v);
+    for (const [k, v] of Object.entries({ ...extra, ...more })) form.append(k, v);
 
-    const res = await fetch(`/api/masters/${resource}/import/${path}`, {
+    const res = await fetch(`${base}/${path}`, {
       method: "POST",
       body: form,
       credentials: "include",
@@ -124,7 +153,8 @@ export default function ImportDialog({
     try {
       const form = new FormData();
       form.append("file", target);
-      const res = await fetch(`/api/masters/${resource}/import/preview`, {
+      for (const [k, v] of Object.entries(extra ?? {})) form.append(k, v);
+      const res = await fetch(`${base}/preview`, {
         method: "POST",
         body: form,
         credentials: "include",
@@ -208,6 +238,7 @@ export default function ImportDialog({
       </DialogTitle>
 
       <DialogContent sx={{ p: 2.5 }}>
+        {headerSlot && <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", alignItems: "center", mb: 2 }}>{headerSlot}</Box>}
         <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap", alignItems: "center", mb: 2 }}>
           <Button
             variant="outlined"
@@ -233,6 +264,7 @@ export default function ImportDialog({
           <Button variant="outlined" component="label" size="small" sx={{ textTransform: "none" }}>
             Choose File
             <input
+              key={extraKey}
               ref={fileRef}
               type="file"
               hidden
@@ -347,7 +379,7 @@ export default function ImportDialog({
                                 .join(" · ")}
                               {r.summary && (
                                 <Box component="span" sx={{ display: "block", mt: 0.25, color: "text.primary", fontWeight: 600 }}>
-                                  Salary split: {r.summary}
+                                  {summaryLabel}: {r.summary}
                                 </Box>
                               )}
                             </Typography>

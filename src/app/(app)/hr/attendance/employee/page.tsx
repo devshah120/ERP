@@ -15,6 +15,7 @@ import ConfirmDialog from "@/components/table/ConfirmDialog";
 import { MonthPicker, WEEKDAY_SHORT, minutesLabel, MONTH_NAMES } from "@/components/hr/HrKit";
 import { IconCheck, IconChevronLeft, IconChevronRight, IconSave } from "@/components/icons";
 import Select from "@/components/ui/Select";
+import AttendanceImportButton from "@/components/hr/AttendanceImportButton";
 
 interface Day {
   date: string;
@@ -200,6 +201,7 @@ export default function EmployeeMonthAttendancePage() {
             <Link href="/hr/attendance" className="button buttonSecondary">
               Daily attendance
             </Link>
+            <AttendanceImportButton kind="monthly" year={period.year} month={period.month} onImported={load} />
             {canEdit && (
               <button type="button" data-save className="button buttonPrimary" onClick={save} disabled={saving || dirty.size === 0} title="Save (Ctrl + S)">
                 {saving ? <span className="spinner" /> : <IconSave />} Save {dirty.size > 0 ? `(${dirty.size})` : ""}

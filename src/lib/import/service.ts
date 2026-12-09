@@ -121,7 +121,8 @@ async function parseXlsx(buffer: Buffer): Promise<ParsedSheet> {
         else if ("richText" in value) {
           value = (value as { richText: { text: string }[] }).richText.map((r) => r.text).join("") as never;
         } else if (value instanceof Date) {
-          value = value.toISOString().slice(0, 10) as never;
+          // A time typed into an Excel cell (09:30) comes back as a date in 1899: keep the clock time.
+          value = (value.getUTCFullYear() < 1901 ? value.toISOString().slice(11, 16) : value.toISOString().slice(0, 10)) as never;
         }
       }
 

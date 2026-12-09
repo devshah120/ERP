@@ -15,6 +15,7 @@ import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
 import { fmtDate, todayKey, minutesLabel } from "@/components/hr/HrKit";
 import { IconChevronLeft, IconChevronRight, IconCheck, IconSave } from "@/components/icons";
 import Select from "@/components/ui/Select";
+import AttendanceImportButton from "@/components/hr/AttendanceImportButton";
 
 interface SheetRow {
   employeeId: string;
@@ -184,6 +185,7 @@ export default function DailyAttendancePage() {
             <Link href="/hr/attendance/register" className="button buttonSecondary">
               Monthly register
             </Link>
+            <AttendanceImportButton kind="daily" date={date} onImported={load} />
             {canEdit && (
               <button type="button" data-save className="button buttonPrimary" onClick={save} disabled={saving || dirty.size === 0} title="Save (Ctrl + S)">
                 {saving ? <span className="spinner" /> : <IconSave />} Save {dirty.size > 0 ? `(${dirty.size})` : ""}

@@ -29,6 +29,28 @@ export const APPRAISAL_STAGES = ["DRAFT", "SELF_REVIEW", "MANAGER_REVIEW", "COMP
 const money = { type: Schema.Types.Decimal128, default: "0" };
 /** One added salary head's monthly amount, on an employee, a dated change or a payslip. */
 const extraHeadSchema = new Schema({ code: { type: String, required: true, trim: true, uppercase: true }, amount: money }, { _id: false });
+/** A job the employee held before joining, as typed on the employee form. */
+const experienceSchema = new Schema(
+  {
+    company: { type: String, required: true, trim: true },
+    designation: { type: String, trim: true },
+    fromDate: { type: Date, default: null },
+    toDate: { type: Date, default: null },
+    reasonForLeaving: { type: String, trim: true },
+  },
+  { _id: false }
+);
+/** A qualification the employee holds (degree, diploma, certificate). */
+const qualificationSchema = new Schema(
+  {
+    qualification: { type: String, required: true, trim: true },
+    specialization: { type: String, trim: true },
+    institution: { type: String, trim: true },
+    yearOfPassing: { type: String, trim: true },
+    grade: { type: String, trim: true },
+  },
+  { _id: false }
+);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function defineHrModel(name: string, schema: Schema): Model<any> {
@@ -255,6 +277,10 @@ export const Employee = defineMasterModel(
     confirmationDate: { type: Date, default: null },
     dateOfExit: { type: Date, default: null },
     exitReason: { type: String, trim: true },
+
+    /** Jobs held before joining, latest first as entered. */
+    previousExperience: { type: [experienceSchema], default: [] },
+    qualifications: { type: [qualificationSchema], default: [] },
 
     /** Number on the employee's punch / biometric card; unique per workspace among live employees when filled in. */
     punchCardNo: { type: String, trim: true },

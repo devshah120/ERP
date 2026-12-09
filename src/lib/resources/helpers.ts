@@ -54,7 +54,7 @@ export function documentConverter(opts: {
   /** Fields holding a list of ids, e.g. a worker's contractors. */
   refArrays?: string[];
   dates?: string[];
-  lines?: Record<string, { refs?: string[]; money?: string[] }>;
+  lines?: Record<string, { refs?: string[]; money?: string[]; dates?: string[] }>;
 }) {
   return (input: Record<string, unknown>): Record<string, unknown> => {
     const out: Record<string, unknown> = {};
@@ -90,6 +90,7 @@ export function documentConverter(opts: {
             if (v === undefined || v === "") continue;
             if (lineRule.refs?.includes(k)) converted[k] = toObjectIdOrNull(v);
             else if (lineRule.money?.includes(k)) converted[k] = stringToDecimal128(String(v));
+            else if (lineRule.dates?.includes(k)) converted[k] = new Date(String(v));
             else converted[k] = v;
           }
           return converted;

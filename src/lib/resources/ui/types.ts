@@ -21,7 +21,7 @@ export type FieldType =
 export interface LineColumnConfig {
   name: string;
   label: string;
-  type: "text" | "number" | "money" | "reference" | "variant" | "select";
+  type: "text" | "number" | "money" | "date" | "reference" | "variant" | "select";
   /** For "select": the fixed choices. For "reference": fixed choices listed before the master's. */
   options?: { value: string; label: string }[];
   /** For "reference": which master to load options from; `valueField` stores that field (e.g. "code") instead of the id. */

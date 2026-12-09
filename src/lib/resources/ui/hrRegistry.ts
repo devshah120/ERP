@@ -451,6 +451,46 @@ const employees = master("hr-employees", "Employee Records", "Employee", {
       ],
     },
     {
+      label: "Previous experience",
+      description: "Jobs held before joining, latest first. Leave empty for a fresher.",
+      fields: [
+        {
+          name: "previousExperience",
+          label: "Previous experience",
+          type: "lines",
+          addLabel: "Add experience",
+          defaultValue: [],
+          columns: [
+            { name: "company", label: "Company", type: "text", required: true, placeholder: "Acme Textiles" },
+            { name: "designation", label: "Designation", type: "text", placeholder: "Accountant" },
+            { name: "fromDate", label: "From", type: "date", width: "10rem" },
+            { name: "toDate", label: "To", type: "date", width: "10rem" },
+            { name: "reasonForLeaving", label: "Reason for leaving", type: "text" },
+          ],
+        },
+      ],
+    },
+    {
+      label: "Qualification",
+      description: "Degrees, diplomas and certificates, highest first.",
+      fields: [
+        {
+          name: "qualifications",
+          label: "Qualification",
+          type: "lines",
+          addLabel: "Add qualification",
+          defaultValue: [],
+          columns: [
+            { name: "qualification", label: "Qualification", type: "text", required: true, placeholder: "B.Com" },
+            { name: "specialization", label: "Specialization", type: "text", placeholder: "Accounting" },
+            { name: "institution", label: "University / institute", type: "text" },
+            { name: "yearOfPassing", label: "Year", type: "text", placeholder: "2018", width: "6rem" },
+            { name: "grade", label: "% / grade", type: "text", placeholder: "72%", width: "7rem" },
+          ],
+        },
+      ],
+    },
+    {
       label: "Punch card & overtime",
       description: "The number on the employee's punch card, whether overtime is paid and by which rule, and whether they work from home.",
       fields: [

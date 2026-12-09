@@ -42,6 +42,8 @@ interface Profile {
   currentAddress?: string;
   emergencyContactName?: string;
   emergencyContactPhone?: string;
+  previousExperience?: { company: string; designation?: string; fromDate?: string; toDate?: string; reasonForLeaving?: string }[];
+  qualifications?: { qualification: string; specialization?: string; institution?: string; yearOfPassing?: string; grade?: string }[];
   department: string;
   designation: string;
   manager: { id: string; name: string } | null;
@@ -88,6 +90,23 @@ interface Profile {
   payslips: { id: string; payrollRunId: string; period: string; netPay: string; status: string }[];
   directReports: { id: string; name: string; employeeCode: string }[];
   portal: { email: string; status: string; lastLoginAt?: string } | null;
+}
+
+/** Whole months between two dates, counting a part month as a month only past its middle. */
+function monthsBetween(from?: string, to?: string): number {
+  if (!from || !to) return 0;
+  const a = new Date(from);
+  const b = new Date(to);
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime()) || b < a) return 0;
+  const months = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + (b.getUTCMonth() - a.getUTCMonth());
+  return months + (b.getUTCDate() - a.getUTCDate() >= 15 ? 1 : 0);
+}
+
+function fmtDuration(months: number): string {
+  if (months <= 0) return "";
+  const y = Math.floor(months / 12);
+  const m = months % 12;
+  return [y ? `${y} yr${y > 1 ? "s" : ""}` : "", m ? `${m} mo` : ""].filter(Boolean).join(" ");
 }
 
 type Tab = "overview" | "job" | "salary" | "history" | "leave" | "payslips";
@@ -264,6 +283,51 @@ export default function EmployeeProfilePage() {
                 ["Address", p.currentAddress],
               ]}
             />
+          </Card>
+          <Card
+            title="Previous experience"
+            action={(() => {
+              const total = fmtDuration((p.previousExperience ?? []).reduce((n, x) => n + monthsBetween(x.fromDate, x.toDate), 0));
+              return total ? <span className="hrMuted">Total {total}</span> : undefined;
+            })()}
+          >
+            {(p.previousExperience ?? []).length === 0 ? (
+              <EmptyState compact title="No previous experience" />
+            ) : (
+              <ul className="hrList">
+                {(p.previousExperience ?? []).map((x, i) => (
+                  <li key={i}>
+                    <span>
+                      <strong>{x.company}</strong>
+                      {x.designation ? ` · ${x.designation}` : ""}
+                      {x.reasonForLeaving && <span className="hrMuted" style={{ display: "block" }}>Left: {x.reasonForLeaving}</span>}
+                    </span>
+                    <span className="hrMuted">
+                      {[x.fromDate ? fmtDate(x.fromDate) : "", x.toDate ? fmtDate(x.toDate) : ""].filter(Boolean).join(" – ")}
+                      {fmtDuration(monthsBetween(x.fromDate, x.toDate)) && ` (${fmtDuration(monthsBetween(x.fromDate, x.toDate))})`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+          <Card title="Qualification">
+            {(p.qualifications ?? []).length === 0 ? (
+              <EmptyState compact title="No qualification recorded" />
+            ) : (
+              <ul className="hrList">
+                {(p.qualifications ?? []).map((q, i) => (
+                  <li key={i}>
+                    <span>
+                      <strong>{q.qualification}</strong>
+                      {q.specialization ? ` · ${q.specialization}` : ""}
+                      {q.institution && <span className="hrMuted" style={{ display: "block" }}>{q.institution}</span>}
+                    </span>
+                    <span className="hrMuted">{[q.yearOfPassing, q.grade].filter(Boolean).join(" · ")}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </Card>
           <Card title="Assets issued" action={<Link href="/hr-assets/new">Issue asset</Link>}>
             {p.assets.length === 0 ? (

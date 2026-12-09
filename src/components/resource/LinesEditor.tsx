@@ -109,6 +109,20 @@ export default function LinesEditor({
       );
     }
 
+    if (col.type === "date") {
+      return (
+        <input
+          aria-label={label}
+          type="date"
+          // Saved rows come back as ISO timestamps; the input wants yyyy-mm-dd.
+          value={typeof v === "string" ? v.slice(0, 10) : ""}
+          onChange={(e) => update(index, col.name, e.target.value)}
+          readOnly={readOnly}
+          style={style}
+        />
+      );
+    }
+
     return (
       <input
         aria-label={label}

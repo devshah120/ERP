@@ -108,6 +108,38 @@ function define(
 }
 
 /** A yyyy-mm-dd date that must be given; a blank one gets only the "enter it" message. */
+/** Jobs held before joining; rows without a company name are dropped. */
+const experienceInput = z
+  .array(
+    z.object({
+      company: z.string().trim().max(150).optional().default(""),
+      designation: optionalText(120),
+      fromDate: optionalDate,
+      toDate: optionalDate,
+      reasonForLeaving: optionalText(300),
+    })
+  )
+  .max(30)
+  .transform((rows) => rows.filter((r) => r.company !== ""))
+  .superRefine((rows, c) => {
+    rows.forEach((r, i) => {
+      if (r.fromDate && r.toDate && Date.parse(r.toDate) < Date.parse(r.fromDate)) c.addIssue({ code: "custom", path: [i, "toDate"], message: "Before the from date" });
+    });
+  });
+/** Degrees, diplomas and certificates; rows without a qualification name are dropped. */
+const qualificationsInput = z
+  .array(
+    z.object({
+      qualification: z.string().trim().max(120).optional().default(""),
+      specialization: optionalText(120),
+      institution: optionalText(200),
+      yearOfPassing: z.string().trim().regex(/^(\d{4})?$/, "Year like 2018").optional(),
+      grade: optionalText(30),
+    })
+  )
+  .max(30)
+  .transform((rows) => rows.filter((r) => r.qualification !== ""));
+
 const filledDate = (message: string) =>
   z.string({ error: message }).trim().min(1, message).refine((v) => v === "" || !Number.isNaN(Date.parse(v)), "Enter a valid date");
 
@@ -451,7 +483,7 @@ async function assertEmployeePunchAndOt(ctx: { businessId: Types.ObjectId }, inp
 
 const employeeDocument = documentConverter({
   money: ["basic", "hra", "conveyance", "specialAllowance", "otherAllowance", "professionalTax", "monthlyTds", "salaryAmount"],
-  lines: { extraHeads: { money: ["amount"] } },
+  lines: { extraHeads: { money: ["amount"] }, previousExperience: { dates: ["fromDate", "toDate"] }, qualifications: {} },
   refs: ["departmentId", "designationId", "gradeId", "reportingManagerId", "shiftId", "holidayCalendarId", "branchId", "salaryStructureId", "otSettingId"],
   dates: ["dateOfBirth", "dateOfJoining", "probationEndDate", "confirmationDate", "dateOfExit"],
 });
@@ -495,6 +527,10 @@ const employees = define("hr-employees", "Employee", {
     confirmationDate: filledDate("Enter the confirmation date"),
     dateOfExit: optionalDate,
     exitReason: optionalText(500),
+
+    // No default: an edit that leaves them out keeps the stored rows.
+    previousExperience: experienceInput.optional(),
+    qualifications: qualificationsInput.optional(),
 
     punchCardNo: optionalText(30),
     otApplicable: z.coerce.boolean().default(false),

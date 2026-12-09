@@ -131,7 +131,7 @@ describe("Approval schemes (real replica set)", () => {
   });
 
   it("runs three stages in order; nobody skips ahead, approves their own request or acts out of turn", async () => {
-    const { saveScheme, schemeInputSchema, decideClaim, approvalQueue, queueSchema } = await svc();
+    const { saveScheme, schemeInputSchema, decideClaim, approvalQueue, queueSchema, approvalTurnFor } = await svc();
     await saveScheme(
       ctx.owner,
       "hr-claim",
@@ -160,10 +160,18 @@ describe("Approval schemes (real replica set)", () => {
     expect((await approvalQueue(ctx.a, queueSchema.parse({}), false)).total).toBe(0);
     await expect(approvalQueue(ctx.mgr, queueSchema.parse({ scope: "all" }), false)).rejects.toMatchObject({ statusCode: 403 });
 
+    // Lists show the buttons only to whoever's turn it is; HR sees who it is waiting for.
+    expect((await approvalTurnFor(ctx.mgr, "hr-claim", [id])).get(id)?.canAct).toBe(true);
+    const hrTurn = (await approvalTurnFor(ctx.hr, "hr-claim", [id])).get(id);
+    expect(hrTurn?.canAct).toBe(false);
+    expect(hrTurn?.waiting).toMatch(/Stage-1 · Reporting Manager/);
+
     const r1 = await decide(ctx.mgr, id, "approve", "Fine by me");
     expect(r1.approvalMessage).toMatch(/Stage-1 approved/);
     expect(await claimStatus(id)).toBe("PENDING");
     await expect(decide(ctx.mgr, id, "approve")).rejects.toMatchObject({ statusCode: 403 }); // can't approve stage 2 too
+    expect((await approvalTurnFor(ctx.mgr, "hr-claim", [id])).get(id)?.canAct).toBe(false);
+    expect((await approvalTurnFor(ctx.a, "hr-claim", [id])).get(id)?.canAct).toBe(true);
 
     await decide(ctx.a, id, "approve");
     expect(await claimStatus(id)).toBe("PENDING");

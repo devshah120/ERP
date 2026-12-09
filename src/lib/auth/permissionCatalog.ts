@@ -224,7 +224,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       // One module per Employees sub-menu: the directory & profiles, the org tree, and the employee records themselves.
       m("hr-employee-directory", "Employee directory", ["view", "edit"]),
       m("hr-org-tree", "Organization tree", VIEW),
-      m("hr-employees", "Employee records", CRUD, ["hr-grades.view", "hr-holiday-calendars.view", "hr-salary-structures.view", "hr-salary-heads.view", "hr-ot-settings.view"]),
+      m("hr-employees", "Employee records", CRUD, ["hr-grades.view", "hr-holiday-calendars.view", "hr-salary-structures.view", "hr-salary-heads.view", "hr-ot-settings.view", "hr-departments.view", "hr-designations.view", "hr-shifts.view"]),
       m("hr-departments", "HR departments"),
       m("hr-designations", "Designations"),
       m("hr-grades", "Grades"),
@@ -277,7 +277,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-arrears-da", "DA arrear", ["view", "edit"]),
       m("hr-gratuity", "Gratuity calculation", VIEW),
       m("hr-fnf", "F & F settlement", ["view", "process", "approve"]),
-      m("hr-incentive", "Incentive calculation", ["view", "process"]),
+      m("hr-incentive", "Incentive calculation", ["view", "process"], ["hr-incentive-matrices.view", "hr-departments.view"]),
       m("hr-pay-components", "Pay components"),
       m("hr-salary-structures", "Salary structures", CRUD, ["hr-salary-heads.view"]),
       m("hr-salary-heads", "Salary heads"),
@@ -399,7 +399,7 @@ export function isSelfServiceKey(key: string): boolean {
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 10;
+export const PERMISSIONS_VERSION = 11;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
 export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
@@ -592,6 +592,16 @@ function legacyGrantsV10(): Record<string, string[]> {
   };
 }
 
+/** Version 11: lists a form or screen picks from, for whoever already opens it (the employee form needs departments, designations and shifts; Incentive Calculation needs the matrix and departments). */
+function legacyGrantsV11(): Record<string, string[]> {
+  return {
+    "hr-departments.view": ["hr-employees.view"],
+    "hr-designations.view": ["hr-employees.view"],
+    "hr-shifts.view": ["hr-employees.view"],
+    "hr-incentive-matrices.view": ["hr-incentive.view"],
+  };
+}
+
 /**
  * Grants per catalog version. A role is given only the grants of versions
  * newer than its own, so a right revoked after an earlier upgrade is never
@@ -608,6 +618,7 @@ export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<s
   8: legacyGrantsV8(),
   9: legacyGrantsV9(),
   10: legacyGrantsV10(),
+  11: legacyGrantsV11(),
 };
 
 /** Every legacy grant of every version (new key → old keys). */

@@ -8,7 +8,7 @@ import { hasPermission, type AuthContext } from "@/lib/auth/context";
 import { toDay, dayKey, loadCalendar, shiftFor, workingDays, todayIn } from "./calendar";
 import { attendancePolicy, assertLeaveCancellable } from "./attendancePolicy";
 import { assertPayrollOpen, type ApprovedRun } from "./attendance";
-import { approvalGate, openApproval, cancelApproval, approvalFingerprint, holdForApproval } from "@/lib/approvals/service";
+import { approvalTurnFor, approvalGate, openApproval, cancelApproval, approvalFingerprint, holdForApproval } from "@/lib/approvals/service";
 import { addColumnFilters, refName } from "@/lib/table/serverFilters";
 import { nextHrNumber, findEmployee, selfEmployee, employeeLabels, employeeWhere, objectId, escapeRegex, pageQuery, businessTimeZone, type AnyDoc } from "./common";
 
@@ -523,6 +523,8 @@ export async function listLeaves(
   );
   const decidable = (employeeId: string) =>
     actsForOthers(ctx) || (employeeId !== mine && (decidesAnyone(ctx) || (Boolean(mine) && managers.get(employeeId) === mine)));
+  // With an approval scheme only the current stage's approver may decide; the others see who it is waiting for.
+  const turn = await approvalTurnFor(ctx, "hr-leave", rows.filter((r) => r.status === "PENDING").map((r) => r._id));
   const pending = await LeaveApplication.countDocuments({ businessId: ctx.businessId, status: "PENDING", ...scope });
 
   return {
@@ -547,7 +549,8 @@ export async function listLeaves(
         decisionNote: r.decisionNote,
         decidedAt: r.decidedAt,
         decidedAs: r.decidedAs ?? "",
-        decidable: decidable(String(r.employeeId)),
+        decidable: decidable(String(r.employeeId)) && (turn.get(String(r._id))?.canAct ?? true),
+        waitingFor: turn.get(String(r._id))?.waiting ?? "",
         createdAt: r.createdAt,
       };
     }),

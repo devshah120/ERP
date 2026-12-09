@@ -802,6 +802,26 @@ async function mayAct(ctx: AuthContext, req: AnyDoc): Promise<boolean> {
   return isOwner(ctx) || (await isNamedApprover(ctx, req));
 }
 
+/**
+ * For records waiting on an approval scheme: whether this user is the one
+ * who may act now, else who it is waiting for. Records with no open request
+ * (no scheme, or already decided) are left out, so the caller keeps its own rules.
+ */
+export async function approvalTurnFor(ctx: AuthContext, document: string, recordIds: unknown[]): Promise<Map<string, { canAct: boolean; waiting: string }>> {
+  const out = new Map<string, { canAct: boolean; waiting: string }>();
+  if (!recordIds.length || !(await approvalActive(ctx.businessId, document))) return out;
+  const open = await ApprovalRequest.find({ businessId: ctx.businessId, document, status: "PENDING", recordId: { $in: recordIds.map((r) => oid(r)) } })
+    .sort({ createdAt: -1 })
+    .lean<AnyDoc[]>();
+  for (const req of open) {
+    const key = String(req.recordId);
+    if (out.has(key)) continue;
+    const canAct = await mayAct(ctx, req);
+    out.set(key, { canAct, waiting: canAct ? "" : await currentApproverLabel(ctx.businessId, req) });
+  }
+  return out;
+}
+
 /** "Stage-2 · Reporting Manager (Asha Rao)" */
 export async function currentApproverLabel(businessId: Types.ObjectId, req: AnyDoc): Promise<string> {
   const st = req.stages.find((s: AnyDoc) => s.stage === req.currentStage);

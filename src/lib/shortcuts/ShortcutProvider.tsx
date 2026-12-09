@@ -77,7 +77,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 
 export function ShortcutProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const { canReach, hasProduct } = useAuth();
+  const { canReach, hasProduct, refresh: refreshAuth } = useAuth();
   // A ref, not state: the keydown listener must see the current scopes
   // without being torn down and rebuilt on every screen change. A screen and
   // the parts inside it (a table's filters, a tab) each register their own;
@@ -277,12 +277,17 @@ export function ShortcutProvider({ children }: { children: ReactNode }) {
 
       // Only steal the browser's reload when there is something better to do
       // with it; otherwise let the page reload as normal.
-      if (mod && key === "r" && !event.shiftKey) run(action("onRefresh"), "Refreshed");
+      if (mod && key === "r" && !event.shiftKey) {
+        const onRefresh = action("onRefresh");
+        // Also re-read this person's own rights first, so a role or permission changed in another tab shows now
+        // (and a renewed token is in place before the screen reloads its data).
+        run(onRefresh && (() => void refreshAuth().finally(onRefresh)), "Refreshed");
+      }
     }
 
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [router, flash, helpOpen, paletteOpen, canReach, hasProduct]);
+  }, [router, flash, helpOpen, paletteOpen, canReach, hasProduct, refreshAuth]);
 
   const value = useMemo(
     () => ({ register, pushEscape, openHelp, helpOpen, closeHelp, openPalette, paletteOpen, closePalette, toast }),

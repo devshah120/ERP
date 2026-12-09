@@ -38,6 +38,8 @@ interface Row {
   decidedAs?: string;
   /** The server says this user may decide it (reporting manager or HR, not their own). */
   decidable?: boolean;
+  /** Under an approval scheme: who the request is waiting for, when that is not this user. */
+  waitingFor?: string;
   createdAt: string;
 }
 
@@ -242,6 +244,7 @@ function LeaveRequests() {
                 <td>
                   <StatusBadge status={r.status} />
                   {r.decidedAs === "MANAGER" && <div className="hrMuted">by manager</div>}
+                  {r.status === "PENDING" && r.waitingFor && <div className="hrMuted">Waiting for {r.waitingFor}</div>}
                 </td>
                 <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
                   {decidable(r) && r.status === "PENDING" && (

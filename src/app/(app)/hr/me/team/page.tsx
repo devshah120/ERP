@@ -33,6 +33,9 @@ interface Row {
   status: string;
   decisionNote: string;
   decidedAs: string;
+  /** False once an approval scheme has moved on to someone else. */
+  decidable?: boolean;
+  waitingFor?: string;
 }
 
 type Pending = { row: Row; action: "approve" | "reject" } | null;
@@ -235,9 +238,10 @@ function TeamLeave({ onSummary }: { onSummary: (s: CorrectionSummary) => void })
                 <td>
                   <StatusBadge status={r.status} />
                   {r.decidedAs && <div className="hrMuted">{r.decidedAs === "MANAGER" ? "by manager" : "by HR"}</div>}
+                  {r.status === "PENDING" && r.waitingFor && <div className="hrMuted">Waiting for {r.waitingFor}</div>}
                 </td>
                 <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
-                  {r.status === "PENDING" && (
+                  {r.status === "PENDING" && r.decidable !== false && (
                     <>
                       <button type="button" className="button buttonSecondary buttonSm" onClick={() => (setActionError(null), setPending({ row: r, action: "approve" }))}>
                         <IconCheck /> Approve

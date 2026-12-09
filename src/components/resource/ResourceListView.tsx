@@ -308,6 +308,8 @@ export default function ResourceListView({ config }: { config: ResourceUi }) {
 
   const columnFilterCount = Object.values(filters).filter(Boolean).length + (statusColumn && status ? 1 : 0);
   const hasFilters = Boolean(query || status || columnFilterCount > 0);
+  // System-provided rows (e.g. built-in salary heads): read-only, first page, unfiltered list only.
+  const fixedRows = result && !error && !hasFilters && page === 1 ? (config.fixedRows ?? []) : [];
 
   const exportParams = () => {
     const p = new URLSearchParams();
@@ -330,7 +332,7 @@ export default function ResourceListView({ config }: { config: ResourceUi }) {
     <>
       <PageHeader
         title={config.title}
-        count={result?.total ?? null}
+        count={result ? result.total + (config.fixedRows?.length ?? 0) : null}
         description={MODULE_DESCRIPTIONS[config.key]}
         help={config.help}
         actions={
@@ -537,7 +539,41 @@ export default function ResourceListView({ config }: { config: ResourceUi }) {
                 </td>
               </tr>
             )}
-            {!loading && !error && rows.length === 0 && (
+            {fixedRows.map((record, i) => (
+              <tr key={`fixed-${i}`}>
+                <td className="checkCell" />
+                {visibleColumns.map((col, index) => {
+                  const isNum = col.type === "money" || col.type === "number";
+                  return (
+                    <td key={col.key} className={isNum ? "numCell" : undefined}>
+                      {index === 0 ? (
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
+                          <span className="cellPrimary">{renderCell(record, col)}</span>
+                          <span className="badge badgeNeutral badgePlain">Built-in</span>
+                        </span>
+                      ) : (
+                        renderCell(record, col)
+                      )}
+                    </td>
+                  );
+                })}
+                <td className="actionCell" />
+              </tr>
+            ))}
+            {!loading && !error && rows.length === 0 && fixedRows.length > 0 && (
+              <tr>
+                <td colSpan={visibleColumns.length + 2} className="cellMuted" style={{ textAlign: "center", padding: "1rem" }}>
+                  No {config.title.toLowerCase()} of your own yet.
+                  {canCreate && (
+                    <>
+                      {" "}
+                      <Link href={`${config.basePath}/new`}>Add a {singularLower}</Link>
+                    </>
+                  )}
+                </td>
+              </tr>
+            )}
+            {!loading && !error && rows.length === 0 && fixedRows.length === 0 && (
               <tr>
                 <td colSpan={visibleColumns.length + 2}>
                   {hasFilters ? (

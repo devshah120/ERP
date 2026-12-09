@@ -149,4 +149,10 @@ export interface ResourceUi {
   permissions?: { create: string; edit: string; delete: string };
   /** Key into PAYROLL_HELP (src/lib/hr/payrollHelp.ts): a "How this works" panel on the list and form. */
   help?: string;
+  /**
+   * Rows the system provides rather than the master (e.g. the built-in salary heads),
+   * listed first with a "Built-in" badge and no select, edit or delete. Keyed like the
+   * columns; hidden while searching or filtering, and only on the first page.
+   */
+  fixedRows?: Record<string, unknown>[];
 }

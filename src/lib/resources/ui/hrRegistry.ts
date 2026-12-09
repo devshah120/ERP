@@ -1,5 +1,5 @@
 import type { ResourceUi, FieldConfig } from "./types";
-import { COMPONENT_LABELS, CALC_TYPE_LABELS } from "@/lib/hr/salaryStructureMath";
+import { BUILT_IN_HEADS, COMPONENT_LABELS, CALC_TYPE_LABELS } from "@/lib/hr/salaryStructureMath";
 
 /** Screens for the HRMS masters in src/lib/resources/hrRegistry.ts. */
 
@@ -996,6 +996,8 @@ const salaryStructures = master("hr-salary-structures", "Salary Structures", "Sa
 
 const salaryHeads = master("hr-salary-heads", "Salary Heads", "Salary head", {
   help: "hr-salary-heads",
+  // Payroll counts basic towards PF wages and every built-in head towards ESI wages (payrollMath.ts).
+  fixedRows: BUILT_IN_HEADS.map((code) => ({ code, name: COMPONENT_LABELS[code], pfApplicable: code === "BASIC", esiApplicable: true, status: "ACTIVE" })),
   columns: [
     { key: "code", label: "Code", filterParam: "code", sortField: "code" },
     { key: "name", label: "Head", filterParam: "name", sortField: "name" },

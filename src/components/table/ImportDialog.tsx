@@ -20,7 +20,7 @@ import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
-import { IconClose } from "@/components/icons";
+import { IconClose, IconDownload, IconFile, IconUpload } from "@/components/icons";
 import { useToast } from "@/components/ui/Toast";
 import { useEscapeHandler } from "@/lib/shortcuts/ShortcutProvider";
 
@@ -87,6 +87,7 @@ export default function ImportDialog({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   const [seenExtra, setSeenExtra] = useState(extraKey);
   if (seenExtra !== extraKey) {
@@ -190,7 +191,26 @@ export default function ImportDialog({
     }
   }
 
-  const canImport = preview && preview.errorRows === 0 && preview.validRows + (skipDuplicates ? 0 : preview.duplicateRows) > 0;
+  function pickFile(f: File | null) {
+    if (!f) return;
+    // The picker's filter can be switched to "All files", and drops aren't filtered at all.
+    if (!/\.(xlsx|csv)$/i.test(f.name)) {
+      setFile(null);
+      setPreview(null);
+      setDone(null);
+      setError(
+        /\.xls$/i.test(f.name)
+          ? `"${f.name}" is an old Excel file (.xls). Open it in Excel and use Save As → Excel Workbook (.xlsx), or CSV.`
+          : `"${f.name}" can't be imported. Choose an Excel (.xlsx) or CSV (.csv) file.`
+      );
+      return;
+    }
+    setFile(f);
+    setDone(null);
+    runPreview(f);
+  }
+
+  const canImport =preview && preview.errorRows === 0 && preview.validRows + (skipDuplicates ? 0 : preview.duplicateRows) > 0;
 
   return (
     <Dialog
@@ -237,78 +257,107 @@ export default function ImportDialog({
         </IconButton>
       </DialogTitle>
 
-      <DialogContent sx={{ p: 2.5 }}>
-        {headerSlot && <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", alignItems: "center", mb: 2 }}>{headerSlot}</Box>}
-        <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap", alignItems: "center", mb: 2 }}>
-          <Button
-            variant="outlined"
-            size="small"
-            onClick={() => downloadTemplate("xlsx")}
-            disabled={busy !== null}
-            startIcon={busy === "template" ? <CircularProgress size={14} /> : undefined}
-            sx={{ textTransform: "none", fontWeight: 600 }}
-          >
-            {busy === "template" ? "Preparing..." : "Download Excel template"}
-          </Button>
-          <Button
-            variant="outlined"
-            size="small"
-            onClick={() => downloadTemplate("csv")}
-            disabled={busy !== null}
-            startIcon={busy === "template-csv" ? <CircularProgress size={14} /> : undefined}
-            sx={{ textTransform: "none", fontWeight: 600 }}
-          >
-            {busy === "template-csv" ? "Preparing..." : "Download CSV template"}
-          </Button>
+      {/* MUI drops the content's top padding after a title; "&&" puts it back. */}
+      <DialogContent sx={{ "&&": { p: 2.5 }, display: "flex", flexDirection: "column", gap: 2.5 }}>
+        {headerSlot && <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", alignItems: "center" }}>{headerSlot}</Box>}
 
-          <Button variant="outlined" component="label" size="small" sx={{ textTransform: "none" }}>
-            Choose File
+        <Box>
+          <StepLabel n={1}>Get the template</StepLabel>
+          <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap" }}>
+            <Button
+              variant="outlined"
+              size="small"
+              onClick={() => downloadTemplate("xlsx")}
+              disabled={busy !== null}
+              startIcon={busy === "template" ? <CircularProgress size={14} /> : <IconDownload width={16} height={16} />}
+              sx={{ textTransform: "none", fontWeight: 600 }}
+            >
+              {busy === "template" ? "Preparing..." : "Excel template (.xlsx)"}
+            </Button>
+            <Button
+              variant="outlined"
+              size="small"
+              onClick={() => downloadTemplate("csv")}
+              disabled={busy !== null}
+              startIcon={busy === "template-csv" ? <CircularProgress size={14} /> : <IconDownload width={16} height={16} />}
+              sx={{ textTransform: "none", fontWeight: 600 }}
+            >
+              {busy === "template-csv" ? "Preparing..." : "CSV template (.csv)"}
+            </Button>
+          </Box>
+        </Box>
+
+        <Box>
+          <StepLabel n={2}>Upload the filled file</StepLabel>
+          <Box
+            component="label"
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (busy === null) setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              if (busy === null) pickFile(e.dataTransfer.files?.[0] ?? null);
+            }}
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              gap: 1.5,
+              px: 2,
+              py: 1.75,
+              border: "1.5px dashed",
+              borderColor: dragging ? "primary.main" : "divider",
+              borderRadius: 2,
+              bgcolor: dragging ? "action.hover" : "transparent",
+              cursor: busy === null ? "pointer" : "default",
+              transition: "border-color 120ms, background-color 120ms",
+              "&:hover": busy === null ? { borderColor: "primary.main" } : undefined,
+            }}
+          >
+            <Box
+              sx={{
+                display: "grid",
+                placeItems: "center",
+                width: 36,
+                height: 36,
+                flexShrink: 0,
+                borderRadius: "50%",
+                bgcolor: "action.hover",
+                color: "primary.main",
+              }}
+            >
+              {busy === "preview" ? <CircularProgress size={16} /> : file ? <IconFile width={18} height={18} /> : <IconUpload width={18} height={18} />}
+            </Box>
+            <Box sx={{ minWidth: 0, flex: 1 }}>
+              <Typography variant="body2" sx={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {busy === "preview" ? "Validating…" : file ? file.name : "Choose a file or drag it here"}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {file ? "Click to choose a different file" : "Excel (.xlsx) or CSV (.csv). Nothing is saved until you confirm."}
+              </Typography>
+            </Box>
             <input
               key={extraKey}
               ref={fileRef}
               type="file"
               hidden
+              disabled={busy !== null}
               accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
               onChange={(e) => {
-                const f = e.target.files?.[0] ?? null;
-                // The picker's filter can be switched to "All files", so check the file here too.
-                if (f && !/\.(xlsx|csv)$/i.test(f.name)) {
-                  setFile(null);
-                  setPreview(null);
-                  setDone(null);
-                  setError(
-                    /\.xls$/i.test(f.name)
-                      ? `"${f.name}" is an old Excel file (.xls). Open it in Excel and use Save As → Excel Workbook (.xlsx), or CSV.`
-                      : `"${f.name}" can't be imported. Choose an Excel (.xlsx) or CSV (.csv) file.`
-                  );
-                  e.target.value = "";
-                  return;
-                }
-                setFile(f);
-                setDone(null);
-                if (f) runPreview(f);
+                pickFile(e.target.files?.[0] ?? null);
+                e.target.value = "";
               }}
             />
-          </Button>
-          {file && (
-            <Typography variant="caption" sx={{ color: "text.primary", fontWeight: 500 }}>
-              {file.name}
-            </Typography>
-          )}
-
-          {busy === "preview" && (
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "text.secondary" }}>
-              <CircularProgress size={14} />
-              <Typography variant="caption">Validating…</Typography>
-            </Box>
-          )}
+          </Box>
         </Box>
 
-        {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-        {done && <Alert severity="success" sx={{ mb: 2 }}>{done}</Alert>}
+        {error && <Alert severity="error">{error}</Alert>}
+        {done && <Alert severity="success">{done}</Alert>}
 
         {preview && (
-          <Box sx={{ mt: 1 }}>
+          <Box>
             <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 2 }}>
               <Chip label={`Total: ${preview.totalRows}`} size="small" variant="outlined" />
               <Chip label={`Ready: ${preview.validRows}`} size="small" color="success" />
@@ -415,5 +464,30 @@ export default function ImportDialog({
         </Button>
       </DialogActions>
     </Dialog>
+  );
+}
+
+function StepLabel({ n, children }: { n: number; children: ReactNode }) {
+  return (
+    <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1.25 }}>
+      <Box
+        sx={{
+          display: "grid",
+          placeItems: "center",
+          width: 20,
+          height: 20,
+          borderRadius: "50%",
+          bgcolor: "primary.main",
+          color: "primary.contrastText",
+          fontSize: "0.6875rem",
+          fontWeight: 700,
+        }}
+      >
+        {n}
+      </Box>
+      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+        {children}
+      </Typography>
+    </Box>
   );
 }

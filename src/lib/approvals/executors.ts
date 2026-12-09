@@ -5,6 +5,7 @@ import { createResourceRecord, updateResourceRecord, deleteResourceRecord } from
 import { commitImport } from "@/lib/import/service";
 import { saveDailySheet, saveEmployeeMonth, saveSheetSchema, saveMonthSchema } from "@/lib/hr/attendance";
 import { cancelLeave, setAllocation, allocationSchema, carryForwardLeave, carryForwardSchema } from "@/lib/hr/leave";
+import { saveLeaveBalances, leaveBalanceUploadSchema } from "@/lib/hr/leaveBalanceUpload";
 import { recordChange, deleteChange, changeSchema } from "@/lib/hr/history";
 import { assignShift, shiftAssignSchema } from "@/lib/hr/shiftAssign";
 import { assignCalendar, assignSchema } from "@/lib/hr/holidayCalendars";
@@ -136,6 +137,10 @@ export const ACTION_EXECUTORS: Record<string, ActionRunner> = {
     return "Leave cancelled and its days cleared";
   },
   "hr-leave-balance": async (ctx, p) => {
+    if (p && "changes" in p) {
+      const r = done(await saveLeaveBalances(ctx, leaveBalanceUploadSchema.parse(p), APPROVED));
+      return `Leave balance upload saved: ${"saved" in r ? r.saved : 0} change(s) for ${"employees" in r ? r.employees : 0} employee(s)`;
+    }
     if (p && "fromYear" in p) {
       const r = done(await carryForwardLeave(ctx, carryForwardSchema.parse(p), APPROVED));
       return `Carried forward into ${r.toYear}: ${r.totals.carried} day(s)`;

@@ -41,6 +41,7 @@ const CATEGORIES: Category[] = [
     cards: [
       { href: "/hr-shifts", title: "Shifts", description: "Shift timings, grace and weekly offs." },
       { href: "/hr/shifts/assign/employees", title: "Assign Shift to Employees", description: "Put employees on a shift in bulk." },
+      { href: "/hr-shift-rotations", title: "Shift Rotation", description: "Rotate employees between shifts by date, by hand or from Excel." },
       { href: "/hr-holiday-calendars", title: "Holiday Calendars", description: "Holiday lists per state or location." },
       { href: "/hr/holidays/assign", title: "Assign Holiday Calendar", description: "Which employees follow which calendar." },
       { href: "/hr-leave-types", title: "Leave Types", description: "Casual, sick, earned leave and their quotas." },

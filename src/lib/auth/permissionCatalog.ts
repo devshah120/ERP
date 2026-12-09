@@ -257,6 +257,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       // approve: leave of people who report to you; approve-all: anyone's leave (HR).
       m("hr-leaves", "Leave requests", ["view", "create", "approve", "approve-all"]),
       m("hr-leave-balances", "Leave balances", ["view", "allocate"]),
+      m("hr-leave-balance-upload", "Upload leave balances", ["view", "edit"]),
     ],
   },
   {
@@ -399,7 +400,7 @@ export function isSelfServiceKey(key: string): boolean {
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 11;
+export const PERMISSIONS_VERSION = 12;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
 export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
@@ -602,6 +603,14 @@ function legacyGrantsV11(): Record<string, string[]> {
   };
 }
 
+/** Version 12: Upload Leave Balances, for whoever may change leave allocations one by one. */
+function legacyGrantsV12(): Record<string, string[]> {
+  return {
+    "hr-leave-balance-upload.view": ["hr-leave-balances.allocate"],
+    "hr-leave-balance-upload.edit": ["hr-leave-balances.allocate"],
+  };
+}
+
 /**
  * Grants per catalog version. A role is given only the grants of versions
  * newer than its own, so a right revoked after an earlier upgrade is never
@@ -619,6 +628,7 @@ export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<s
   9: legacyGrantsV9(),
   10: legacyGrantsV10(),
   11: legacyGrantsV11(),
+  12: legacyGrantsV12(),
 };
 
 /** Every legacy grant of every version (new key → old keys). */

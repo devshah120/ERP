@@ -152,6 +152,11 @@ export default function LeaveBalancesPage() {
                 {carryBusy && !carry && <span className="spinner" />} Carry forward from {year - 1}
               </button>
             )}
+            {hasPermission("hr-leave-balance-upload.view") && (
+              <Link href="/hr/leaves/balances/upload" className="button buttonSecondary">
+                Upload sheet
+              </Link>
+            )}
             <Link href="/hr-leave-types" className="button buttonSecondary">
               Leave types
             </Link>

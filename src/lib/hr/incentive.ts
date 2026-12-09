@@ -343,7 +343,7 @@ export async function restDayWorking(ctx: AuthContext, start: Date, end: Date) {
   for (const r of records) {
     const e = empBy.get(String(r.employeeId));
     if (!e) continue;
-    const kind = dayKind(cal, shiftFor(cal, e.shiftId, e.holidayCalendarId), toDay(r.date));
+    const kind = dayKind(cal, shiftFor(cal, e.shiftId, e.holidayCalendarId, e._id), toDay(r.date));
     if (kind === "WORKING") continue;
     const k = String(e._id);
     const acc = out.get(k) ?? { weeklyOffs: [], holidays: [], minutes: 0, days: 0 };

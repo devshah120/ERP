@@ -35,6 +35,7 @@ import {
   IconWallet,
 } from "@/components/icons";
 import Select from "@/components/ui/Select";
+import { phoneProblem, PHONE_MAX_LENGTH } from "@/lib/validation/phone";
 
 interface Register {
   id: string;
@@ -462,6 +463,12 @@ export default function PosRegisterPage() {
 
   async function completeSale(pays: { mode: Mode; amount: string; reference?: string }[]) {
     if (!register || !canPay) return;
+    const phoneError = walkInPhone.trim() ? phoneProblem(walkInPhone) : null;
+    if (phoneError) {
+      setSaleError(`Walk-in phone: ${phoneError}`);
+      toast.error("Check the walk-in phone", phoneError);
+      return;
+    }
     setSubmitting(true);
     setSaleError(null);
     try {
@@ -472,7 +479,7 @@ export default function PosRegisterPage() {
           lines: cartPayload,
           customerId: customerId || undefined,
           customerName: walkInName || undefined,
-          customerPhone: walkInPhone || undefined,
+          customerPhone: walkInPhone.trim() || undefined,
           couponCode: appliedCoupon || undefined,
           payments: pays,
         }),
@@ -811,7 +818,7 @@ export default function PosRegisterPage() {
                 {!settings?.requireCustomer && (
                   <>
                     <input className="input" placeholder="Walk-in name" value={walkInName} onChange={(e) => setWalkInName(e.target.value)} aria-label="Walk-in name" />
-                    <input className="input" placeholder="Phone" inputMode="tel" value={walkInPhone} onChange={(e) => setWalkInPhone(e.target.value)} aria-label="Walk-in phone" />
+                    <input className="input" placeholder="Phone" type="tel" inputMode="tel" maxLength={PHONE_MAX_LENGTH} value={walkInPhone} onChange={(e) => setWalkInPhone(e.target.value)} aria-label="Walk-in phone" />
                   </>
                 )}
               </>

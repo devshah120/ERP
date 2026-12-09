@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalPhoneSchema } from "@/lib/validation/phone";
 import { isPasswordStrongEnough } from "@/lib/auth/password";
 
 const passwordField = z
@@ -33,7 +34,7 @@ export const registerSchema = z
 
     ownerName: z.string().trim().min(2, "Your name is required").max(120),
     email: z.string().trim().toLowerCase().email("Enter a valid email address"),
-    phone: optionalText(7, 20),
+    phone: z.preprocess(blankToUndefined, optionalPhoneSchema()),
     password: passwordField,
     confirmPassword: z.string().optional(),
 

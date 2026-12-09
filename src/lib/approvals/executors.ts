@@ -148,6 +148,7 @@ export const ACTION_EXECUTORS: Record<string, ActionRunner> = {
     return `${"updated" in r ? r.updated : 0} moved to ${"shift" in r && r.shift ? r.shift : "the default shift"}`;
   },
   "hr-shift-change": (ctx, p) => runResource(ctx, p),
+  "hr-shift-rotation": (ctx, p) => runResource(ctx, p),
   "hr-holiday-change": runHoliday,
 
   "hr-payroll-disburse": async (ctx, p) => {

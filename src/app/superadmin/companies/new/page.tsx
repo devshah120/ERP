@@ -7,6 +7,7 @@ import SAHeader, { PLAN_OPTIONS } from "../../SAHeader";
 import { IconAlertCircle, IconCheckCircle } from "@/components/icons";
 import { PRODUCTS, PRODUCT_LABELS, type Product } from "@/lib/products";
 import Select from "@/components/ui/Select";
+import { phoneProblem, PHONE_MAX_LENGTH } from "@/lib/validation/phone";
 
 const PRODUCT_BLURB: Record<Product, string> = {
   ERP: "Sales, purchase, stock, POS, GST and accounting.",
@@ -73,6 +74,12 @@ export default function NewAccountPage() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    const phone = form.phone.trim() ? phoneProblem(form.phone) : null;
+    if (phone) {
+      setError(null);
+      setErrors({ phone });
+      return;
+    }
     setSaving(true);
     setError(null);
     setErrors({});
@@ -277,7 +284,17 @@ export default function NewAccountPage() {
                   </div>
                   <div className="saField">
                     <label htmlFor="n-phone">Phone</label>
-                    <input id="n-phone" className="saInput" value={form.phone} onChange={(e) => set("phone", e.target.value)} />
+                    <input
+                      id="n-phone"
+                      className="saInput"
+                      type="tel"
+                      inputMode="tel"
+                      maxLength={PHONE_MAX_LENGTH}
+                      placeholder="98765 43210"
+                      value={form.phone}
+                      onChange={(e) => set("phone", e.target.value)}
+                    />
+                    {err("phone")}
                   </div>
                   <div className="saField">
                     <label htmlFor="n-pass">Temporary password *</label>

@@ -22,6 +22,8 @@ interface Day {
   weekday: number;
   dayKind: "WORKING" | "WEEKLY_OFF" | "HOLIDAY";
   holiday: string | null;
+  /** The shift worked that day, when the employee is on a Shift Rotation. */
+  shift?: string | null;
   employed: boolean;
   suggested: string;
   record: { status: string; checkIn: string; checkOut: string; workedMinutes: number; lateMinutes: number; notes: string; source: string; fromLeave: boolean } | null;
@@ -31,7 +33,7 @@ interface Sheet {
   year: number;
   month: number;
   employees: { id: string; name: string; code: string }[];
-  employee: { id: string; name: string; code: string; department: string; designation: string; shift: { name: string; startTime: string; endTime: string } } | null;
+  employee: { id: string; name: string; code: string; department: string; designation: string; shift: { name: string; startTime: string; endTime: string }; rotating?: boolean } | null;
   locked: boolean;
   days: Day[];
   summary: { present: number; absent: number; halfDays: number; paidLeave: number; unpaidLeave: number; holidays: number; weeklyOffs: number; onDuty: number; unmarked: number; lateDays: number; lopDays: number; penaltyDays?: number } | null;
@@ -64,6 +66,9 @@ function stepMonth(p: { year: number; month: number }, n: number) {
   return { year: p.year + Math.floor(m / 12), month: ((m % 12) + 12) % 12 + 1 };
 }
 
+/** The bulk bar's choice: blank times keep each selected day's own. */
+const NO_BULK = { status: "PRESENT", checkIn: "", checkOut: "" };
+
 /** Monthly attendance: mark one employee's whole month in one go. */
 export default function EmployeeMonthAttendancePage() {
   const { hasPermission } = useAuth();
@@ -74,7 +79,7 @@ export default function EmployeeMonthAttendancePage() {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [dirty, setDirty] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [bulkStatus, setBulkStatus] = useState("PRESENT");
+  const [bulk, setBulk] = useState(NO_BULK);
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   /** A switch to another employee or month waiting for "discard changes?". */
@@ -107,6 +112,7 @@ export default function EmployeeMonthAttendancePage() {
       setDrafts(next);
       setDirty(new Set());
       setSelected(new Set());
+      setBulk(NO_BULK);
     } catch (err) {
       setError(err);
     }
@@ -146,11 +152,19 @@ export default function EmployeeMonthAttendancePage() {
     setDirty(changed);
   }
 
+  /** Status for every selected day; in / out times only where one was typed (blank keeps each day's own). */
   function applyToSelected() {
     const next = { ...drafts };
     const changed = new Set(dirty);
+    const working = WORKING.has(bulk.status);
     for (const date of selected) {
-      next[date] = { ...next[date], status: bulkStatus, ...(WORKING.has(bulkStatus) ? {} : { checkIn: "", checkOut: "" }) };
+      const d = next[date];
+      next[date] = {
+        ...d,
+        status: bulk.status,
+        checkIn: working ? bulk.checkIn || d.checkIn : "",
+        checkOut: working ? bulk.checkOut || d.checkOut : "",
+      };
       changed.add(date);
     }
     setDrafts(next);
@@ -193,7 +207,7 @@ export default function EmployeeMonthAttendancePage() {
         title="Monthly attendance"
         description={
           sheet?.employee
-            ? `${sheet.employee.name} · ${sheet.employee.code}${sheet.employee.department ? ` · ${sheet.employee.department}` : ""} · ${sheet.employee.shift.name} ${sheet.employee.shift.startTime}–${sheet.employee.shift.endTime}`
+            ? `${sheet.employee.name} · ${sheet.employee.code}${sheet.employee.department ? ` · ${sheet.employee.department}` : ""} · ${sheet.employee.rotating ? "Shift rotation (shift shown per day)" : `${sheet.employee.shift.name} ${sheet.employee.shift.startTime}–${sheet.employee.shift.endTime}`}`
             : "Mark one employee's whole month at once. Days nobody marks are paid as present."
         }
         actions={
@@ -269,13 +283,19 @@ export default function EmployeeMonthAttendancePage() {
           <span>
             <strong>{selected.size}</strong> day{selected.size === 1 ? "" : "s"} selected
           </span>
-          <Select className="select" style={{ width: "auto" }} value={bulkStatus} onChange={(e) => setBulkStatus(e.target.value)} aria-label="Status for the selected days">
+          <Select className="select" style={{ width: "auto" }} value={bulk.status} onChange={(e) => setBulk({ ...bulk, status: e.target.value })} aria-label="Status for the selected days">
             {STATUSES.map((st) => (
               <option key={st.value} value={st.value}>
                 {st.label}
               </option>
             ))}
           </Select>
+          {WORKING.has(bulk.status) && (
+            <>
+              <input type="time" className="input attTime" value={bulk.checkIn} onChange={(e) => setBulk({ ...bulk, checkIn: e.target.value })} aria-label="Check in for the selected days" title="In time (blank keeps each day's own)" />
+              <input type="time" className="input attTime" value={bulk.checkOut} onChange={(e) => setBulk({ ...bulk, checkOut: e.target.value })} aria-label="Check out for the selected days" title="Out time (blank keeps each day's own)" />
+            </>
+          )}
           <button type="button" className="button buttonPrimary buttonSm" onClick={applyToSelected}>
             Apply to selected
           </button>
@@ -361,7 +381,7 @@ export default function EmployeeMonthAttendancePage() {
                       <strong>{Number(d.date.slice(8, 10))}</strong> {MONTH_NAMES[period.month - 1].slice(0, 3)}
                       <span className="hrMuted"> · {WEEKDAY_SHORT[d.weekday]}</span>
                     </td>
-                    <td className="hrMuted">{d.holiday ?? (d.dayKind === "WEEKLY_OFF" ? "Weekly off" : "")}</td>
+                    <td className="hrMuted">{d.holiday ?? (d.dayKind === "WEEKLY_OFF" ? "Weekly off" : d.shift ?? "")}</td>
                     <td>
                       {!d.employed ? (
                         <span className="hrMuted">Not employed</span>

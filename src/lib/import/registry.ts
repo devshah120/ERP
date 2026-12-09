@@ -436,6 +436,44 @@ IMPORTS["hr-employees"] = {
   ],
 };
 
+/**
+ * Shift Rotation (HRMS): one row per employee and rotation. Employees and shifts must already exist.
+ * Rows are not duplicates of each other: where two rotations overlap, the one starting later wins.
+ */
+const rotationShift = (n: string, required = false) => ({
+  header: `${n} Shift`,
+  path: `shift${n[0]}Id`,
+  required,
+  hint: required ? "Name of an active shift" : "Optional. Name of an active shift; blank = rotation has fewer shifts",
+  // The sample row gets the workspace's first shift in the 1st slot only.
+  example: required ? "General" : "",
+  lookup: { resource: "hr-shifts", matchField: ["name"], label: "Shift" },
+});
+IMPORTS["hr-shift-rotations"] = {
+  resource: "hr-shift-rotations",
+  title: "Shift Rotation",
+  fullCheck: true,
+  workspaceLists: true,
+  fields: [
+    {
+      header: "Employee Code",
+      path: "employeeId",
+      required: true,
+      hint: "Employee Code (or name) of an employee that already exists",
+      example: "EMP-000001",
+      lookup: { resource: "hr-employees", matchField: ["employeeCode", "name"], label: "Employee", listField: "employeeCode" },
+    },
+    rotationShift("1st", true),
+    rotationShift("2nd"),
+    rotationShift("3rd"),
+    rotationShift("4th"),
+    { header: "Change Every (Days)", path: "rotateEveryDays", required: true, type: "number", hint: "Days on each shift before moving to the next: 7 = weekly, 1 = daily", example: "7" },
+    { header: "From Date", path: "fromDate", required: true, type: "date", hint: "The day the 1st shift starts (yyyy-mm-dd or dd-mm-yyyy)", example: "2026-12-01" },
+    { header: "To Date", path: "toDate", type: "date", hint: "Optional. Blank = until changed", example: "" },
+    { header: "Notes", path: "notes", type: "text", hint: "Optional", example: "" },
+  ],
+};
+
 export function getImportDefinition(resource: string): ImportDefinition | undefined {
   return IMPORTS[resource];
 }

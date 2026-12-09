@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
+import { optionalPhoneSchema } from "@/lib/validation/phone";
 import { withApiHandler } from "@/lib/http/withApiHandler";
 import { ok, created } from "@/lib/http/response";
 import { getSAContext } from "@/lib/auth/superAdminContext";
@@ -78,7 +79,7 @@ const createSchema = z.object({
   tradeName: z.string().trim().max(200).optional().or(z.literal("")),
   ownerName: z.string().trim().min(2, "Enter the owner's name").max(120),
   email: z.string().trim().toLowerCase().email("Enter a valid email"),
-  phone: z.string().trim().max(20).optional().or(z.literal("")),
+  phone: optionalPhoneSchema(),
   password: z
     .string()
     .min(8, "At least 8 characters")

@@ -111,6 +111,13 @@ export async function copyEdit(ctx: AuthContext, args: { resource: string; label
 const PARENTS: Record<string, [string, string, string][]> = {
   Contractor: [["parentContractorId", "Contractor", "main contractor"]],
   Holiday: [["calendarId", "HolidayCalendar", "holiday calendar"]],
+  ShiftRotation: [
+    ["employeeId", "Employee", "employee"],
+    ["shift1Id", "Shift", "1st shift"],
+    ["shift2Id", "Shift", "2nd shift"],
+    ["shift3Id", "Shift", "3rd shift"],
+    ["shift4Id", "Shift", "4th shift"],
+  ],
   GradeLeaveGroup: [
     ["gradeId", "HrGrade", "grade"],
     ["leaveGroupId", "LeaveGroup", "leave group"],

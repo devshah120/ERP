@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { ApiError } from "@/lib/api/client";
 import Select from "@/components/ui/Select";
+import { phoneProblem, PHONE_MAX_LENGTH } from "@/lib/validation/phone";
 
 export interface AddressForm {
   line1: string;
@@ -100,6 +101,7 @@ export default function CustomerForm({
 
   function update<K extends keyof CustomerFormState>(key: K, value: CustomerFormState[K]) {
     setForm((f) => ({ ...f, [key]: value }));
+    if (fieldErrors[key]) setFieldErrors((errs) => Object.fromEntries(Object.entries(errs).filter(([k]) => k !== key)));
   }
 
   function updateBilling<K extends keyof AddressForm>(key: K, value: string) {
@@ -114,6 +116,15 @@ export default function CustomerForm({
     e.preventDefault();
     setError(null);
     setFieldErrors({});
+    const phoneErrors: Record<string, string> = {};
+    const phone = phoneProblem(form.phone);
+    if (phone) phoneErrors.phone = phone;
+    const alternate = form.alternatePhone.trim() ? phoneProblem(form.alternatePhone) : null;
+    if (alternate) phoneErrors.alternatePhone = alternate;
+    if (Object.keys(phoneErrors).length > 0) {
+      setFieldErrors(phoneErrors);
+      return;
+    }
     setSubmitting(true);
     try {
       await onSubmit(form);
@@ -156,11 +167,23 @@ export default function CustomerForm({
           />
         </Field>
         <Field label="Phone" error={fieldErrors.phone}>
-          <input className="input" required value={form.phone} onChange={(e) => update("phone", e.target.value)} />
-        </Field>
-        <Field label="Alternate phone" hint="Optional">
           <input
             className="input"
+            required
+            type="tel"
+            inputMode="tel"
+            maxLength={PHONE_MAX_LENGTH}
+            placeholder="98765 43210"
+            value={form.phone}
+            onChange={(e) => update("phone", e.target.value)}
+          />
+        </Field>
+        <Field label="Alternate phone" hint="Optional" error={fieldErrors.alternatePhone}>
+          <input
+            className="input"
+            type="tel"
+            inputMode="tel"
+            maxLength={PHONE_MAX_LENGTH}
             value={form.alternatePhone}
             onChange={(e) => update("alternatePhone", e.target.value)}
           />

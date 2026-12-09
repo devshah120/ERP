@@ -247,6 +247,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-shifts", "Shifts"),
       m("hr-shift-assign-employees", "Assign shift to employees", ["view", "edit"]),
       m("hr-shift-assign-contractors", "Assign shift to contractors", ["view", "edit"]),
+      m("hr-shift-rotations", "Shift rotation", CRUD, ["hr-employees.view", "hr-shifts.view"]),
       m("hr-holidays", "Holidays"),
       m("hr-holiday-assign", "Assign holiday calendar", ["view", "edit"]),
       m("hr-holiday-calendars", "Holiday calendars"),
@@ -398,7 +399,7 @@ export function isSelfServiceKey(key: string): boolean {
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 9;
+export const PERMISSIONS_VERSION = 10;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
 export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
@@ -581,6 +582,16 @@ function legacyGrantsV9(): Record<string, string[]> {
   return Object.fromEntries(["view", "create", "edit", "delete"].map((a) => [`hr-salary-heads.${a}`, [`hr-salary-structures.${a}`]]));
 }
 
+/** Version 10: Shift Rotation, for whoever may assign shifts to employees (view to view, edit to add, change and delete). */
+function legacyGrantsV10(): Record<string, string[]> {
+  return {
+    "hr-shift-rotations.view": ["hr-shift-assign-employees.view"],
+    "hr-shift-rotations.create": ["hr-shift-assign-employees.edit"],
+    "hr-shift-rotations.edit": ["hr-shift-assign-employees.edit"],
+    "hr-shift-rotations.delete": ["hr-shift-assign-employees.edit"],
+  };
+}
+
 /**
  * Grants per catalog version. A role is given only the grants of versions
  * newer than its own, so a right revoked after an earlier upgrade is never
@@ -596,6 +607,7 @@ export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<s
   7: legacyGrantsV7(),
   8: legacyGrantsV8(),
   9: legacyGrantsV9(),
+  10: legacyGrantsV10(),
 };
 
 /** Every legacy grant of every version (new key → old keys). */

@@ -37,6 +37,7 @@ import {
   WORKING_STATUSES,
 } from "@/models/hr";
 import { salaryHeadUsage } from "@/lib/hr/salaryHeads";
+import { rotationsUsingShift } from "@/lib/hr/shiftRotation";
 
 /*
  * What is linked to a record, and so stops it being deleted.
@@ -310,17 +311,19 @@ const grade: DeleteRule = {
 };
 
 const shift: DeleteRule = {
-  advice: "Assign another shift first, or mark it inactive.",
+  advice: "Assign another shift first (and take it out of shift rotations), or mark it inactive.",
   check: async (businessId, doc) => {
-    const [employees, contractors, workers] = await Promise.all([
+    const [employees, contractors, workers, rotations] = await Promise.all([
       staffUsing(businessId, "shiftId", doc._id),
       Contractor.countDocuments({ businessId, shiftId: doc._id, deletedAt: null }),
       ContractWorker.countDocuments({ businessId, shiftId: doc._id, deletedAt: null }),
+      rotationsUsingShift(businessId, doc._id),
     ]);
     const blockers = found([
       { label: "employee(s) on it", count: employees },
       { label: "contractor(s) on it", count: contractors },
       { label: "contract worker(s) on it", count: workers },
+      { label: "shift rotation(s) using it", count: rotations },
     ]);
     if (doc.isDefault && (await Shift.countDocuments({ businessId, deletedAt: null, _id: { $ne: doc._id } })) > 0) {
       blockers.unshift({ label: "it is the default shift (make another one default first)", count: 0 });

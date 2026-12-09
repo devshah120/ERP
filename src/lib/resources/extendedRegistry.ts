@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { moneyStringSchema } from "@/lib/validation/money";
+import { optionalPhoneSchema } from "@/lib/validation/phone";
 import {
   Department,
   CategoryVariant,
@@ -401,7 +402,7 @@ const feedback = define("feedback", "Feedback", {
   fields: {
     customerId: optionalRef,
     customerName: z.string().trim().min(2).max(150),
-    phone: z.string().trim().max(20).optional(),
+    phone: optionalPhoneSchema(),
     rating: z.coerce.number().int().min(1, "Rating is 1 to 5").max(5, "Rating is 1 to 5"),
     channel: z.enum(FEEDBACK_CHANNELS).default("STORE"),
     stage: z.enum(FEEDBACK_STAGES).default("NEW"),

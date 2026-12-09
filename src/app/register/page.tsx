@@ -7,6 +7,7 @@ import { apiFetch, ApiError } from "@/lib/api/client";
 import AuthLayout from "@/components/auth/AuthLayout";
 import PasswordField, { passwordMeetsPolicy } from "@/components/auth/PasswordField";
 import { IconAlertCircle } from "@/components/icons";
+import { phoneProblem, PHONE_MAX_LENGTH } from "@/lib/validation/phone";
 
 /**
  * Sign-up asks only for what's needed to open a store. The server fills the
@@ -32,7 +33,8 @@ function validate(form: RegisterForm): Partial<Record<Key, string>> {
   if (form.legalName.trim().length < 2) e.legalName = "Store name is required";
   if (form.gstin.trim() && !/^[0-9]{2}[A-Z0-9]{13}$/i.test(form.gstin.trim()))
     e.gstin = "A GST number is 15 characters, starting with the 2-digit state code";
-  if (form.phone.trim() && form.phone.replace(/\D/g, "").length < 7) e.phone = "Enter a valid phone number";
+  const phone = form.phone.trim() ? phoneProblem(form.phone) : null;
+  if (phone) e.phone = phone;
   if (form.ownerName.trim().length < 2) e.ownerName = "Your name is required";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) e.email = "Enter a valid email address";
   if (!passwordMeetsPolicy(form.password)) e.password = "Password doesn't meet the requirements yet";
@@ -144,6 +146,8 @@ export default function RegisterPage() {
               id="phone"
               className="input"
               type="tel"
+              inputMode="tel"
+              maxLength={PHONE_MAX_LENGTH}
               value={form.phone}
               onChange={(e) => update("phone", e.target.value)}
               placeholder="98765 43210"

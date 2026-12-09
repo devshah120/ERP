@@ -165,7 +165,7 @@ export async function balancesFor(businessId: Types.ObjectId, employeeIds: Types
 
 async function leaveDays(businessId: Types.ObjectId, emp: AnyDoc, from: Date, to: Date, halfDay: boolean) {
   const cal = await loadCalendar(businessId, from, to);
-  const days = workingDays(cal, shiftFor(cal, emp.shiftId, emp.holidayCalendarId), from, to);
+  const days = workingDays(cal, shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id), from, to);
   return { dates: days, count: halfDay ? (days.length > 0 ? 0.5 : 0) : days.length };
 }
 

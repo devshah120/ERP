@@ -9,6 +9,7 @@ import Modal from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { IconBuilding, IconClock, IconEdit } from "@/components/icons";
 import Select from "@/components/ui/Select";
+import { phoneProblem, PHONE_MAX_LENGTH } from "@/lib/validation/phone";
 
 function Row({ label, value, mono = false }: { label: string; value?: string | null; mono?: boolean }) {
   return (
@@ -146,6 +147,12 @@ function EditBusinessDialog({ onClose }: { onClose: () => void }) {
   async function save(e?: FormEvent) {
     e?.preventDefault();
     if (!form) return;
+    const phone = form.phone?.trim() ? phoneProblem(form.phone) : null;
+    if (phone) {
+      setError(null);
+      setFieldErrors({ phone });
+      return;
+    }
     setSaving(true);
     setError(null);
     setFieldErrors({});
@@ -235,7 +242,7 @@ function EditBusinessDialog({ onClose }: { onClose: () => void }) {
               </Select>
               <span className="fieldHint">{gstState ? "Set by the GSTIN's state code" : "Decides CGST + SGST vs IGST"}</span>
             </div>
-            {field("phone", "Phone", { type: "tel", maxLength: 20 })}
+            {field("phone", "Phone", { type: "tel", inputMode: "tel", maxLength: PHONE_MAX_LENGTH, placeholder: "98765 43210" })}
             {field("email", "Email", { type: "email", maxLength: 150 })}
             {field("city", "City", { maxLength: 100 })}
             {field("currency", "Currency", { maxLength: 3, onChange: (e) => set("currency", e.target.value.toUpperCase()) })}

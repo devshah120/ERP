@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { moneyStringSchema } from "@/lib/validation/money";
 import { gstinSchema } from "@/lib/validation/gstin";
+import { phoneSchema, optionalPhoneSchema } from "@/lib/validation/phone";
 import { CUSTOMER_STATUSES, BALANCE_TYPES } from "@/models/Customer";
 
 const addressInputSchema = z.object({
@@ -17,8 +18,8 @@ export const createCustomerSchema = z.object({
   companyName: z.string().trim().max(200).optional(),
   contactPerson: z.string().trim().max(120).optional(),
   email: z.string().trim().toLowerCase().email().optional().or(z.literal("")),
-  phone: z.string().trim().min(7).max(20),
-  alternatePhone: z.string().trim().max(20).optional(),
+  phone: phoneSchema(),
+  alternatePhone: optionalPhoneSchema(),
   billingAddress: addressInputSchema,
   shippingAddress: addressInputSchema.optional(),
   gstin: gstinSchema,

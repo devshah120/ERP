@@ -146,7 +146,7 @@ export async function overtimeCalculation(ctx: AuthContext, q: z.infer<typeof ov
     const id = String(e._id);
     const label = labels.get(id);
     const setting = e.otSettingId ? settingBy.get(String(e.otSettingId)) : undefined;
-    const shift = shiftFor(cal, e.shiftId, e.holidayCalendarId);
+    const shift = shiftFor(cal, e.shiftId, e.holidayCalendarId, e._id);
     const fullDayMinutes = Math.max(1, Math.round(shift.fullDayHours * 60));
     const worked = workedBy.get(id) ?? new Map<string, number>();
     const otDays: OtDay[] = dates.map((date) => ({ kind: dayKind(cal, shift, date) as OtDayKind, workedMinutes: worked.get(dayKey(date)) ?? 0 }));

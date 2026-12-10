@@ -23,6 +23,8 @@ interface Row {
   runNumber: string;
   status: string;
   stale: number;
+  /** Draft split by a salary structure that has since changed. */
+  structureChanged: boolean;
   workers: number;
   payableDays: number;
   overtimeHours: string;
@@ -285,6 +287,11 @@ export default function LabourPayrollPage() {
                       {r.stale} worker{r.stale === 1 ? "" : "s"} changed
                     </div>
                   )}
+                  {r.structureChanged && (
+                    <div className="hrMuted" style={{ color: "var(--warning)" }} title="The contractor's salary structure changed after this draft was calculated">
+                      Salary structure changed
+                    </div>
+                  )}
                 </td>
                 <td className="numCell">{r.workers}</td>
                 <td className="numCell">{r.payableDays}</td>
@@ -300,7 +307,7 @@ export default function LabourPayrollPage() {
                 </td>
                 {canProcess && (
                   <td>
-                    {(r.status === "NOT_GENERATED" || r.stale > 0) && (
+                    {(r.status === "NOT_GENERATED" || r.stale > 0 || r.structureChanged) && (
                       <button type="button" className="button buttonSecondary" onClick={() => generate(r.contractorId)} disabled={busy}>
                         {r.status === "NOT_GENERATED" ? "Generate" : "Recalculate"}
                       </button>

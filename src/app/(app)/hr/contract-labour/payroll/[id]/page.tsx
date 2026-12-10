@@ -31,6 +31,8 @@ interface Slip {
   payableDays: number;
   dailyWage: string;
   wages: string;
+  /** Head code → amount, when the wages are split by a salary structure. */
+  heads: Record<string, string>;
   overtimeDays: number;
   overtimeHours: string;
   overtimeRate: string;
@@ -61,6 +63,9 @@ interface RunView {
     gross: string;
     deductions: string;
     net: string;
+    salaryStructure: { code: string; name: string } | null;
+    heads: { code: string; name: string; total: string }[];
+    headsProblem: string;
     paidOn: string | null;
     paymentMode: string;
     paymentReference: string;
@@ -68,6 +73,7 @@ interface RunView {
   };
   slips: Slip[];
   stale: string[];
+  structureChanged: boolean;
   unmarked: { workerId: string; name: string; days: number }[];
   vouchers: { enabled: boolean; accrual: string | null; payment: string | null; missing: boolean };
 }
@@ -155,6 +161,7 @@ export default function LabourPayrollRunPage() {
     return (data?.slips ?? []).filter((s) => !q || s.name.toLowerCase().includes(q) || s.workerCode.toLowerCase().includes(q));
   }, [data, query]);
 
+  const heads = useMemo(() => data?.run.heads ?? [], [data]);
   const tv = useTableView<Slip>(
     "hr-labour-payroll-run",
     [
@@ -162,6 +169,7 @@ export default function LabourPayrollRunPage() {
       { key: "payableDays", label: "Days paid", type: "number" },
       { key: "dailyWage", label: "Day wage", type: "money" },
       { key: "wages", label: "Wages", type: "money" },
+      ...heads.map((h) => ({ key: `head:${h.code}`, label: h.name, type: "money" as const, value: (r: Slip) => r.heads[h.code] ?? "" })),
       { key: "overtimeHours", label: "OT hours", type: "number" },
       { key: "overtimeRate", label: "OT rate / hr", type: "money" },
       { key: "overtimeAmount", label: "OT amount", type: "money" },
@@ -181,7 +189,7 @@ export default function LabourPayrollRunPage() {
   if (error) return <ErrorState message={error instanceof ApiError ? error.message : "Could not load these wages."} onRetry={load} />;
   if (!data) return <SkeletonBlock lines={8} />;
 
-  const { run, stale, unmarked, vouchers } = data;
+  const { run, stale, structureChanged, unmarked, vouchers } = data;
   const draft = run.status === "DRAFT";
   const canProcess = hasPermission("hr-labour-payroll.process");
   const canApprove = hasPermission("hr-labour-payroll.approve");
@@ -236,7 +244,7 @@ export default function LabourPayrollRunPage() {
               </button>
             )}
             {draft && canApprove && (
-              <button type="button" className="button buttonPrimary" onClick={() => open("approve")} disabled={busy || dirty > 0 || stale.length > 0}>
+              <button type="button" className="button buttonPrimary" onClick={() => open("approve")} disabled={busy || dirty > 0 || stale.length > 0 || structureChanged}>
                 <IconCheck /> Approve
               </button>
             )}
@@ -255,7 +263,11 @@ export default function LabourPayrollRunPage() {
       />
 
       <div className="hrKpis" style={{ marginBottom: "0.75rem" }}>
-        <Kpi label="Wages" value={formatMoney(run.wages)} sub={`${run.workers} worker${run.workers === 1 ? "" : "s"}, ${run.payableDays} days`} />
+        <Kpi
+          label="Wages"
+          value={formatMoney(run.wages)}
+          sub={`${run.workers} worker${run.workers === 1 ? "" : "s"}, ${run.payableDays} days${run.salaryStructure ? ` · split by ${run.salaryStructure.name}` : ""}`}
+        />
         <Kpi label="Overtime" value={formatMoney(run.overtimeAmount)} sub={`${run.overtimeHours} hours`} />
         <Kpi label="Incentive" value={formatMoney(run.incentiveAmount)} sub={`${run.incentiveDays} extra day${run.incentiveDays === 1 ? "" : "s"}`} />
         <Kpi label="Deductions" value={formatMoney(run.deductions)} />
@@ -265,6 +277,16 @@ export default function LabourPayrollRunPage() {
       {stale.length > 0 && (
         <div className="banner bannerWarning" style={{ marginBottom: "0.75rem" }}>
           <span>Attendance, wage, overtime or incentive changed after this draft was calculated: {list(stale)}. Recalculate before approving; deductions are kept.</span>
+        </div>
+      )}
+      {structureChanged && (
+        <div className="banner bannerWarning" style={{ marginBottom: "0.75rem" }}>
+          <span>The contractor&apos;s salary structure changed after this draft was calculated. Recalculate to split the wages again before approving; deductions are kept.</span>
+        </div>
+      )}
+      {run.headsProblem && (
+        <div className="banner bannerWarning" style={{ marginBottom: "0.75rem" }}>
+          <span>{run.headsProblem} Their wages are paid in full, just not split into heads.</span>
         </div>
       )}
       {unmarkedDays > 0 && (
@@ -306,6 +328,11 @@ export default function LabourPayrollRunPage() {
               <th className="numCell" title="Present + half days ÷ 2">Days paid</th>
               <th className="numCell">Day wage</th>
               <th className="numCell">Wages</th>
+              {heads.map((h) => (
+                <th key={h.code} className="numCell" title={`Part of the wages: ${run.salaryStructure?.name ?? "salary structure"}`}>
+                  {h.name}
+                </th>
+              ))}
               <th className="numCell">OT hours</th>
               <th className="numCell">OT rate / hr</th>
               <th className="numCell">OT amount</th>
@@ -321,7 +348,7 @@ export default function LabourPayrollRunPage() {
           <tbody>
             {data.slips.length === 0 && (
               <tr>
-                <td colSpan={13}>
+                <td colSpan={13 + heads.length}>
                   <EmptyState title="No wages on this sheet" description={draft ? "The attendance it was made from is gone. Recalculate, or delete the draft." : undefined} />
                 </td>
               </tr>
@@ -342,6 +369,11 @@ export default function LabourPayrollRunPage() {
                   </td>
                   <td className="numCell">{formatMoney(s.dailyWage)}</td>
                   <td className="numCell">{formatMoney(s.wages)}</td>
+                  {heads.map((h) => (
+                    <td key={h.code} className="numCell">
+                      {s.heads[h.code] !== undefined ? formatMoney(s.heads[h.code]) : <span className="cellMuted">—</span>}
+                    </td>
+                  ))}
                   <td className="numCell" title={`${s.overtimeDays} day(s) with overtime`}>
                     {s.overtimeHours}
                   </td>

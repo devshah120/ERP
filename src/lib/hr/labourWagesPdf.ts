@@ -4,8 +4,9 @@ import type { labourRunForPrint } from "./labourPayroll";
 
 /*
  * A contractor's wage sheet (A4 landscape): a row per worker with days,
- * overtime, incentive, deduction and net pay, and a signature column. The
- * heading repeats on every page.
+ * wages (split into the salary structure's heads when the contractor has
+ * one), overtime, incentive, deduction and net pay, and a signature column.
+ * The heading repeats on every page.
  */
 
 type WageSheet = Awaited<ReturnType<typeof labourRunForPrint>>;
@@ -29,7 +30,7 @@ interface Column {
   total?: (r: WageSheet["run"]) => string;
 }
 
-const COLUMNS: Column[] = [
+const BASE_COLUMNS: Column[] = [
   { label: "#", width: 20, text: true, value: (_, i) => String(i + 1) },
   { label: "Code", width: 58, text: true, value: (s) => s.workerCode },
   { label: "Worker", width: 104, text: true, value: (s) => s.name, total: () => "Total" },
@@ -45,8 +46,25 @@ const COLUMNS: Column[] = [
   { label: "Deduction", width: 52, value: (s) => inr(s.deduction), total: (r) => inr(r.deductions) },
   { label: "Net pay", width: 62, value: (s) => inr(s.netPay), total: (r) => inr(r.net) },
 ];
-const SIGN_X = MARGIN + COLUMNS.reduce((t, c) => t + c.width, 0);
 const RIGHT = PAGE.w - MARGIN;
+/** Room the signature column keeps. */
+const SIGN_MIN = 56;
+
+/**
+ * The columns for this sheet: a column per salary head after Wages, with the
+ * number columns narrowed to fit the page when heads are added.
+ */
+function columnsFor(heads: WageSheet["run"]["heads"]): Column[] {
+  const at = BASE_COLUMNS.findIndex((c) => c.label === "Wages") + 1;
+  const headCols: Column[] = heads.map((h) => ({ label: h.name, width: 54, value: (s) => (s.heads[h.code] !== undefined ? inr(s.heads[h.code]) : "-"), total: () => inr(h.total) }));
+  const cols = [...BASE_COLUMNS.slice(0, at), ...headCols, ...BASE_COLUMNS.slice(at)];
+  const room = RIGHT - MARGIN - SIGN_MIN;
+  const textWidth = cols.filter((c) => c.text).reduce((t, c) => t + c.width, 0);
+  const numberWidth = cols.filter((c) => !c.text).reduce((t, c) => t + c.width, 0);
+  if (textWidth + numberWidth <= room) return cols;
+  const scale = (room - textWidth) / numberWidth;
+  return cols.map((c) => (c.text ? c : { ...c, width: c.width * scale }));
+}
 
 /** Cuts text that is wider than its column. */
 function fit(text: string, font: PDFFont, width: number): string {
@@ -58,6 +76,8 @@ function fit(text: string, font: PDFFont, width: number): string {
 
 export async function renderWageSheetPdf(data: WageSheet): Promise<Uint8Array> {
   const { run, slips, business } = data;
+  const COLUMNS = columnsFor(run.heads);
+  const SIGN_X = MARGIN + COLUMNS.reduce((t, c) => t + c.width, 0);
   const doc = await PDFDocument.create();
   doc.setTitle(pdfText(`Wage sheet ${run.contractor.name} ${run.period}`));
   doc.setCreator("NEXORA HRMS");
@@ -92,6 +112,7 @@ export async function renderWageSheetPdf(data: WageSheet): Promise<Uint8Array> {
     y -= 15;
     const { name, firmName, code, panNumber } = run.contractor;
     text(`Contractor: ${name}${firmName ? `, ${firmName}` : ""} (${code})${panNumber ? `   PAN: ${panNumber}` : ""}`, MARGIN, 9, bold);
+    if (run.salaryStructure) right(`Wages split by: ${run.salaryStructure.name}`, 8, regular);
     y -= 18;
     page.drawRectangle({ x: MARGIN, y: y - 5, width: RIGHT - MARGIN, height: 16, color: SHADE });
     cells((c) => c.label, bold);

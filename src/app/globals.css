@@ -16174,3 +16174,905 @@ a.flowTrackCard:hover {
   font-size: 0.75rem;
   color: var(--text-secondary);
 }
+
+/* ==================================================================
+   Custom Report Builder (HR › Reports › Custom Report)
+   ================================================================== */
+
+.crbHubBanner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.875rem 1.125rem;
+  margin-bottom: 1.25rem;
+  border: 1px solid var(--accent-soft-strong);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(90deg, var(--accent-soft), var(--surface));
+  color: var(--text);
+  text-decoration: none;
+}
+.crbHubBanner:hover {
+  border-color: var(--accent);
+}
+.crbHubBannerTitle {
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.crbHubBannerText {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.crb {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.crbActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+.crbDirty {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--warning);
+  background: var(--warning-soft);
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius-full);
+  padding: 0.2rem 0.6rem;
+}
+.crbDirty svg {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+/* Stepper */
+.crbStepper {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 0.375rem;
+  margin-bottom: 1rem;
+  padding: 0.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+.crbStep {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.5rem 0.625rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+.crbStep:disabled {
+  cursor: default;
+  color: var(--text-tertiary);
+}
+.crbStep:not(:disabled):hover {
+  background: var(--surface-hover);
+}
+.crbStepNo {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-strong);
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--surface);
+}
+.crbStepNo svg {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+.crbStepLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crbStep-done .crbStepNo {
+  background: var(--success-soft);
+  border-color: var(--success-border);
+  color: var(--success);
+}
+.crbStep-current {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.crbStep-current .crbStepNo {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--text-inverse);
+}
+
+.crbBody {
+  min-width: 0;
+}
+.crbStepPanel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+  padding: 1.25rem;
+  min-width: 0;
+}
+.crbStepTitle {
+  margin: 0 0 0.25rem;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.crbStepSub {
+  margin: 0 0 1rem;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  max-width: 62rem;
+}
+.crbSubTitle {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.crbMuted {
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+.crbMuted svg {
+  width: 0.85rem;
+  height: 0.85rem;
+  vertical-align: -2px;
+}
+.crbEmptyNote {
+  margin: 0.5rem 0;
+  padding: 1rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  background: var(--surface-subtle);
+}
+.crbChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.5rem;
+  border-radius: var(--radius-full);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  margin-left: 0.375rem;
+}
+.crbChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.crbChips .crbChip {
+  margin-left: 0;
+}
+.crbBadge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.5rem;
+  padding: 0 0.4rem;
+  height: 1.25rem;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--text-inverse);
+  font-size: 0.6875rem;
+  margin-left: 0.25rem;
+  vertical-align: 1px;
+}
+
+/* Step 1: category */
+.crbCategoryGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 1rem;
+}
+.crbCategory {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 1.25rem;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.crbCategory:hover {
+  border-color: var(--accent-bright);
+  box-shadow: var(--shadow-sm);
+}
+.crbCategoryOn {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+.crbCategoryIcon {
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.crbCategoryIcon svg {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+.crbCategoryTitle {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.crbCategoryText {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+.crbCategoryCheck {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.crbCategoryCheck svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+/* Step 2: modules */
+.crbSections {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+.crbSectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+.crbSectionHead h3 {
+  margin: 0;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+}
+.crbModuleGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.625rem;
+}
+.crbModule {
+  display: flex;
+  gap: 0.625rem;
+  align-items: flex-start;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: pointer;
+}
+.crbModule:hover {
+  border-color: var(--accent-bright);
+}
+.crbModule input {
+  margin-top: 0.2rem;
+}
+.crbModuleOn {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.crbModuleText {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.crbModuleTitle {
+  font-weight: 600;
+  font-size: 0.875rem;
+  color: var(--text);
+}
+.crbModuleDesc {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+.crbModuleMeta {
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+}
+
+/* Step 3: columns */
+.crbColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
+  gap: 1rem;
+  align-items: start;
+}
+.crbPanel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-subtle);
+  padding: 0.875rem;
+  min-width: 0;
+}
+.crbSelected {
+  position: sticky;
+  top: 4.5rem;
+  max-height: calc(100vh - 6rem);
+  overflow: auto;
+}
+.crbPanelHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.crbPanelTitle {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.crbPanelSub {
+  margin: 0.125rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+.crbPanelTools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  align-items: center;
+}
+.crbModuleList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.crbModuleBlock {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.crbModuleHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.25rem 0.625rem 0.25rem 0.25rem;
+}
+.crbModuleToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  padding: 0.375rem;
+  cursor: pointer;
+  color: var(--text);
+}
+.crbModuleToggle svg {
+  width: 1rem;
+  height: 1rem;
+  color: var(--text-secondary);
+}
+.crbModuleName {
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+.crbCount {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  background: var(--surface-muted);
+  border-radius: var(--radius-full);
+  padding: 0.05rem 0.45rem;
+}
+.crbSelectAll {
+  font-size: 0.8125rem;
+}
+.crbFieldGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.25rem 0.5rem;
+  padding: 0.25rem 0.75rem 0.75rem;
+  border-top: 1px solid var(--border-subtle);
+}
+.crbField {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.8125rem;
+  cursor: pointer;
+  min-width: 0;
+}
+.crbField:hover {
+  background: var(--surface-hover);
+}
+.crbFieldOn {
+  background: var(--accent-soft);
+}
+.crbFieldBlocked {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.crbFieldLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crbFieldType {
+  flex: none;
+  font-size: 0.6875rem;
+  color: var(--text-tertiary);
+}
+.crbSelList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.crbSelItem {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.3rem 0.375rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: grab;
+}
+.crbDragging {
+  opacity: 0.45;
+}
+.crbDropTarget {
+  border-color: var(--accent);
+  box-shadow: 0 -2px 0 var(--accent) inset;
+}
+.crbGrip {
+  color: var(--text-tertiary);
+  display: inline-flex;
+}
+.crbGrip svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+.crbSelNo {
+  font-size: 0.6875rem;
+  color: var(--text-tertiary);
+  min-width: 1.1rem;
+  text-align: right;
+}
+.crbSelInput {
+  flex: 1;
+  min-width: 0;
+  height: 1.875rem;
+  font-size: 0.8125rem;
+}
+.crbSelBtns {
+  display: inline-flex;
+}
+.crbSelBtns .iconButton svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+.crbColPreview {
+  margin-top: 0.75rem;
+}
+.crbColPreviewLabel {
+  font-size: 0.6875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-tertiary);
+  margin-bottom: 0.25rem;
+}
+.crbColPreviewRow {
+  display: flex;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.crbColPreviewCell {
+  flex: none;
+  padding: 0.375rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--surface-muted);
+  border-right: 1px solid var(--border);
+}
+
+/* Step 4: configure */
+.crbFormGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 1rem;
+}
+.crbTypeGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 0.75rem;
+}
+.crbTypeCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.875rem 1rem;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.crbTypeOn {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.crbTypeTitle {
+  font-weight: 600;
+}
+.crbTypeText {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+.crbPeriod {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.375rem;
+}
+.crbToggles {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+}
+
+/* Step 5: filters */
+.crbFilters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+.crbFilterGroupWrap {
+  width: 100%;
+}
+.crbJoin {
+  display: inline-block;
+  margin: 0 0 0.5rem 1rem;
+  padding: 0.1rem 0.6rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-radius: var(--radius-full);
+}
+.crbFilterGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: flex-start;
+  padding: 0.875rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface-subtle);
+}
+.crbFilterGroupHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  font-size: 0.8125rem;
+}
+.crbPushRight {
+  margin-left: auto;
+}
+.crbSegment {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.crbSegment button {
+  border: 0;
+  background: var(--surface);
+  padding: 0.3rem 0.75rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+  color: var(--text-secondary);
+}
+.crbSegment button + button {
+  border-left: 1px solid var(--border-strong);
+}
+.crbSegOn {
+  background: var(--accent) !important;
+  color: var(--text-inverse) !important;
+}
+.crbRule {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(12rem, 16rem) minmax(10rem, 13rem) minmax(12rem, 1fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+  width: 100%;
+}
+.crbRuleJoin {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  text-align: right;
+}
+.crbRuleValue {
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+  min-width: 0;
+}
+.crbRuleValue > * {
+  flex: 1;
+  min-width: 0;
+}
+.crbRuleValue > .crbMuted {
+  flex: none;
+}
+
+/* Step 6: group & summarize */
+.crbGroupBy {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.crbGroupSlot {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.crbCounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  margin-bottom: 0.75rem;
+}
+.crbAggTable td,
+.crbAggTable th {
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
+}
+
+/* Steps 7–8: preview and report */
+.crbResultHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.crbResultTools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.crbTableCard {
+  min-width: 0;
+}
+.crbTableWrap {
+  overflow-x: auto;
+  max-height: 70vh;
+}
+.crbTableWrap[aria-busy="true"] {
+  opacity: 0.6;
+  transition: opacity 0.15s;
+}
+.crbTable thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-right: 0.75rem;
+  white-space: nowrap;
+}
+.crbTable td {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.crbSortBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-weight: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.numCell .crbSortBtn {
+  flex-direction: row-reverse;
+}
+.crbThLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.crbSortIcon {
+  display: inline-flex;
+  color: var(--text-tertiary);
+}
+.crbSortIcon svg {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+th[aria-sort="ascending"] .crbSortIcon,
+th[aria-sort="descending"] .crbSortIcon {
+  color: var(--accent);
+}
+.crbResize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+}
+.crbResize:hover {
+  background: var(--accent-soft-strong);
+}
+.crbTable thead th {
+  position: sticky;
+}
+.crbSubtotal td {
+  font-weight: 600;
+  background: var(--surface-muted);
+}
+.crbGrandTotal td {
+  font-weight: 700;
+  border-top: 2px solid var(--text);
+  background: var(--surface-subtle);
+  position: sticky;
+  bottom: 0;
+}
+
+.crbFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  position: sticky;
+  bottom: 0.5rem;
+  box-shadow: var(--shadow-sm);
+  z-index: 4;
+}
+.crbFooterInfo {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  text-align: center;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Dashboard */
+.crbRowActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  justify-content: flex-end;
+}
+.crbPdfBtn {
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.crbRowActions .badge svg,
+td .badge svg {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+
+@media (max-width: 1100px) {
+  .crbStepper {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .crbColumns {
+    grid-template-columns: 1fr;
+  }
+  .crbSelected {
+    position: static;
+    max-height: none;
+  }
+}
+@media (max-width: 720px) {
+  .crbStepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    position: static;
+  }
+  .crbRule {
+    grid-template-columns: 1fr;
+  }
+  .crbRuleJoin {
+    text-align: left;
+  }
+  .crbFooter {
+    flex-wrap: wrap;
+  }
+  .crbFooterInfo {
+    order: 3;
+    flex-basis: 100%;
+  }
+}
+
+@media print {
+  .crbNoPrint {
+    display: none !important;
+  }
+  .crbPrint .crbTableWrap {
+    max-height: none;
+    overflow: visible;
+  }
+  .crbPrint .crbTable td {
+    white-space: normal;
+  }
+  .crbPrint .crbResize,
+  .crbPrint .crbSortIcon {
+    display: none;
+  }
+}

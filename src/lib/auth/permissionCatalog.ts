@@ -295,7 +295,11 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
   },
   {
     label: "HR · Reports",
-    modules: HR_REPORTS.map((r) => m(`hr-report-${r.key}`, r.label, VIEW)),
+    modules: [
+      ...HR_REPORTS.map((r) => m(`hr-report-${r.key}`, r.label, VIEW)),
+      // view: open and generate saved reports; create: build and save your own; edit / delete: change or remove reports others shared.
+      m("hr-custom-reports", "Custom reports", CRUD),
+    ],
   },
   {
     label: "HR · Contract labour",

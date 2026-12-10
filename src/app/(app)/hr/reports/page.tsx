@@ -45,24 +45,40 @@ export default function HrReportsPage() {
       .filter((c) => c.cards.length > 0);
   }, [hasPermission, canReach]);
 
-  if (visible.length === 0) return <AccessDenied detail="You don't have access to any HR report." />;
+  const canCustom = canReach("/hr/reports/custom") && hasPermission("hr-custom-reports.view");
+  if (visible.length === 0 && !canCustom) return <AccessDenied detail="You don't have access to any HR report." />;
 
   const q = query.trim().toLowerCase();
   const active = visible.find((c) => c.key === category) ?? visible[0];
-  const cards = q ? visible.flatMap((c) => c.cards).filter((c) => `${c.title} ${c.description}`.toLowerCase().includes(q)) : active.cards;
+  const cards = q ? visible.flatMap((c) => c.cards).filter((c) => `${c.title} ${c.description}`.toLowerCase().includes(q)) : active?.cards ?? [];
 
   return (
     <>
       <PageHeader
         title="HR Reports"
         description="Choose a report. Pick a group on the left, then the report to open."
-        actions={<SearchBox value={query} onChange={setQuery} placeholder="Search reports…" width="16rem" />}
+        actions={
+          <>
+            {canCustom && (
+              <Link href="/hr/reports/custom" className="button buttonPrimary">
+                Custom Report
+              </Link>
+            )}
+            <SearchBox value={query} onChange={setQuery} placeholder="Search reports…" width="16rem" />
+          </>
+        }
       />
+      {canCustom && (
+        <Link href="/hr/reports/custom" className="crbHubBanner">
+          <span className="crbHubBannerTitle">Need a report that isn&apos;t here?</span>
+          <span className="crbHubBannerText">Build your own from employee, attendance, leave, payroll, advance, asset, incentive and contract labour fields, then save it to run again.</span>
+        </Link>
+      )}
 
       <div className="hrSettingsLayout">
         <nav className="hrSettingsNav" aria-label="Report groups">
           {visible.map((c) => (
-            <button key={c.key} type="button" aria-current={!q && active.key === c.key} onClick={() => (setCategory(c.key), setQuery(""))}>
+            <button key={c.key} type="button" aria-current={!q && active?.key === c.key} onClick={() => (setCategory(c.key), setQuery(""))}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
                 <c.icon /> {c.label}
               </span>

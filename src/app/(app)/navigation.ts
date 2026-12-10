@@ -236,7 +236,17 @@ export const NAV_SECTIONS: NavSection[] = [
         hubHref: "/hr/reports",
         keywords: "hr report salary register pf esi statement headcount attendance bank transfer",
         icon: IconClipboard,
-        children: HR_REPORTS.filter((r) => !INCENTIVE_REPORT_KEYS.has(r.key) && !STATUTORY_FORM_KEYS.has(r.key)).map((r) => ({ href: `/hr/reports/${r.key}`, label: r.label, enabled: true, keywords: r.keywords })),
+        children: [
+          {
+            href: "/hr/reports/custom",
+            label: "Custom Report",
+            enabled: true,
+            isNew: true,
+            createHref: "/hr/reports/custom/new",
+            keywords: "custom report builder own report choose columns fields filters group summary detailed save export employee contractor",
+          },
+          ...HR_REPORTS.filter((r) => !INCENTIVE_REPORT_KEYS.has(r.key) && !STATUTORY_FORM_KEYS.has(r.key)).map((r) => ({ href: `/hr/reports/${r.key}`, label: r.label, enabled: true, keywords: r.keywords })),
+        ],
       },
       {
         key: "hr-settings",
@@ -788,6 +798,7 @@ const ROUTE_PERMISSIONS: Record<string, string> = {
   "/hr-appraisals": "hr-appraisals.view",
   // /hr/reports opens the salary register.
   "/hr/reports": hrReportPermission("salary-register"),
+  "/hr/reports/custom": "hr-custom-reports.view",
   ...Object.fromEntries(HR_REPORTS.map((r) => [`/hr/reports/${r.key}`, hrReportPermission(r.key)])),
 };
 
@@ -864,6 +875,7 @@ const CREATE_PERMISSIONS: Record<string, string> = {
   "/hr-job-openings/new": "hr-job-openings.create",
   "/hr-candidates/new": "hr-candidates.create",
   "/hr-appraisals/new": "hr-appraisals.create",
+  "/hr/reports/custom/new": "hr-custom-reports.create",
 };
 
 export function getCreatePermission(createHref: string): string | null {

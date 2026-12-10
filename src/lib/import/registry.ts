@@ -385,8 +385,8 @@ IMPORTS["hr-employees"] = {
     { header: "Employment Type", path: "employmentType", options: ["FULL_TIME", "PART_TIME", "CONTRACT", "INTERN", "CONSULTANT"], hint: "Blank = FULL_TIME", example: "FULL_TIME" },
     { header: "Employment Status", path: "employmentStatus", options: ["PROBATION", "CONFIRMED", "ON_NOTICE"], hint: "Blank = PROBATION", example: "PROBATION" },
     { header: "Date of Joining", path: "dateOfJoining", required: true, type: "date", hint: "yyyy-mm-dd", example: "2026-04-01" },
-    { header: "Probation End Date", path: "probationEndDate", required: true, type: "date", hint: "yyyy-mm-dd", example: "2026-09-30" },
-    { header: "Confirmation Date", path: "confirmationDate", required: true, type: "date", hint: "yyyy-mm-dd", example: "2026-10-01" },
+    { header: "Probation End Date", path: "probationEndDate", type: "date", hint: "yyyy-mm-dd", example: "2026-09-30" },
+    { header: "Confirmation Date", path: "confirmationDate", type: "date", hint: "yyyy-mm-dd", example: "2026-10-01" },
 
     // Attendance
     { header: "Punch Card No", path: "punchCardNo", type: "text", hint: "Must not belong to another employee", example: "" },

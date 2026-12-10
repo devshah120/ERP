@@ -143,8 +143,6 @@ const qualificationsInput = z
   .max(30)
   .transform((rows) => rows.filter((r) => r.qualification !== ""));
 
-const filledDate = (message: string) =>
-  z.string({ error: message }).trim().min(1, message).refine((v) => v === "" || !Number.isNaN(Date.parse(v)), "Enter a valid date");
 
 function dateOrder(fromKey: string, toKey: string, message: string) {
   return (v: Record<string, unknown>, ctx: z.RefinementCtx) => {
@@ -559,8 +557,8 @@ const employees = define("hr-employees", "Employee", {
     employmentType: z.enum(EMPLOYMENT_TYPES).default("FULL_TIME"),
     employmentStatus: z.enum(EMPLOYMENT_STATUSES).default("PROBATION"),
     dateOfJoining: requiredDate,
-    probationEndDate: filledDate("Enter the probation end date"),
-    confirmationDate: filledDate("Enter the confirmation date"),
+    probationEndDate: optionalDate,
+    confirmationDate: optionalDate,
     dateOfExit: optionalDate,
     exitReason: optionalText(500),
 

@@ -1,35 +1,45 @@
 "use client";
 
-import { useMemo, useState, type ComponentType, type SVGProps } from "react";
+import { useMemo } from "react";
 import Link from "next/link";
 import { useAuth } from "@/app/(app)/AuthProvider";
 import { getRequiredPermission } from "@/app/(app)/navigation";
 import { HR_REPORTS, HR_REPORT_CATEGORIES } from "@/lib/hr/reportCatalog";
 import PageHeader from "@/components/ui/PageHeader";
-import SearchBox from "@/components/ui/SearchBox";
 import AccessDenied from "@/components/ui/AccessDenied";
-import { EmptyState } from "@/components/ui/States";
-import { IconUsers, IconWallet, IconClipboard, IconFactory, IconBox } from "@/components/icons";
+import CatalogHub, { type HubGroup } from "@/components/ui/CatalogHub";
+import { IconUsers, IconWallet, IconClipboard, IconFactory, IconBox, IconShield } from "@/components/icons";
 
-type Card = { href: string; title: string; description: string };
-type Category = { key: string; label: string; icon: ComponentType<SVGProps<SVGSVGElement>>; cards: Card[] };
+const ICONS: Record<string, HubGroup["icon"]> = { people: IconUsers, payroll: IconWallet, statutory: IconShield, forms: IconClipboard, assets: IconBox };
 
-const ICONS: Record<string, Category["icon"]> = { people: IconUsers, payroll: IconWallet, statutory: IconClipboard, forms: IconClipboard, assets: IconBox };
+/** The tab a report sits under inside its group; reports not listed are only under "All". */
+const TAB_OF: Record<string, string> = {
+  headcount: "People",
+  exits: "People",
+  "attendance-summary": "Attendance",
+  "yearly-attendance": "Attendance",
+  "weekoff-working": "Attendance",
+  "leave-calendar": "Leave",
+  "leave-register": "Leave",
+  "salary-register": "Salary",
+  "salary-breakdown": "Salary",
+  "bank-transfer": "Salary",
+  "attendance-incentive": "Incentive & loans",
+  "loans-outstanding": "Incentive & loans",
+};
 
-/** Every HR report, grouped as HR looks for them; each card opens that report, and shows only with its own permission. */
+/** Every HR report, grouped as HR looks for them; each card opens that report, and shows only with its own permission. Any report can be pinned. */
 export default function HrReportsPage() {
   const { hasPermission, canReach } = useAuth();
-  const [category, setCategory] = useState("");
-  const [query, setQuery] = useState("");
 
-  const visible = useMemo(() => {
+  const groups = useMemo(() => {
     const listed = new Set(HR_REPORT_CATEGORIES.flatMap((c) => c.keys));
-    const groups = [
+    const all = [
       ...HR_REPORT_CATEGORIES.map((c) => ({ key: c.key, label: c.label, icon: ICONS[c.key] ?? IconClipboard, keys: [...c.keys] })),
       { key: "other", label: "Other reports", icon: IconFactory, keys: HR_REPORTS.filter((r) => !listed.has(r.key)).map((r) => r.key) },
     ];
-    return groups
-      .map((g): Category => ({
+    return all
+      .map((g): HubGroup => ({
         key: g.key,
         label: g.label,
         icon: g.icon,
@@ -39,33 +49,26 @@ export default function HrReportsPage() {
           const href = `/hr/reports/${r.key}`;
           const perm = getRequiredPermission(href);
           if (!canReach(href) || (perm && !hasPermission(perm))) return [];
-          return [{ href, title: r.label, description: r.description }];
+          return [{ href, title: r.label, description: r.description, tab: TAB_OF[r.key] }];
         }),
       }))
-      .filter((c) => c.cards.length > 0);
+      .filter((g) => g.cards.length > 0);
   }, [hasPermission, canReach]);
 
   const canCustom = canReach("/hr/reports/custom") && hasPermission("hr-custom-reports.view");
-  if (visible.length === 0 && !canCustom) return <AccessDenied detail="You don't have access to any HR report." />;
-
-  const q = query.trim().toLowerCase();
-  const active = visible.find((c) => c.key === category) ?? visible[0];
-  const cards = q ? visible.flatMap((c) => c.cards).filter((c) => `${c.title} ${c.description}`.toLowerCase().includes(q)) : active?.cards ?? [];
+  if (groups.length === 0 && !canCustom) return <AccessDenied detail="You don't have access to any HR report." />;
 
   return (
     <>
       <PageHeader
         title="HR Reports"
-        description="Choose a report. Pick a group on the left, then the report to open."
+        description="Pick a group on the left, then the report to open. Pin the ones you run often."
         actions={
-          <>
-            {canCustom && (
-              <Link href="/hr/reports/custom" className="button buttonPrimary">
-                Custom Report
-              </Link>
-            )}
-            <SearchBox value={query} onChange={setQuery} placeholder="Search reports…" width="16rem" />
-          </>
+          canCustom && (
+            <Link href="/hr/reports/custom" className="button buttonPrimary">
+              Custom Report
+            </Link>
+          )
         }
       />
       {canCustom && (
@@ -75,33 +78,14 @@ export default function HrReportsPage() {
         </Link>
       )}
 
-      <div className="hrSettingsLayout">
-        <nav className="hrSettingsNav" aria-label="Report groups">
-          {visible.map((c) => (
-            <button key={c.key} type="button" aria-current={!q && active?.key === c.key} onClick={() => (setCategory(c.key), setQuery(""))}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
-                <c.icon /> {c.label}
-              </span>
-              <span className="cellMuted">{c.cards.length}</span>
-            </button>
-          ))}
-        </nav>
-
-        <div>
-          {cards.length === 0 ? (
-            <EmptyState title="No report matches" description="Try another word, or clear the search." />
-          ) : (
-            <div className="hrSettingsCards">
-              {cards.map((c) => (
-                <Link key={c.href} href={c.href} className="hrSettingsCard">
-                  <div className="hrSettingsCardTitle">{c.title}</div>
-                  <div className="hrSettingsCardDesc">{c.description}</div>
-                </Link>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+      <CatalogHub
+        scope="hr-reports"
+        groups={groups}
+        navLabel="Report groups"
+        searchPlaceholder="Search reports…"
+        noun="report"
+        tip="Press the pin on a report to keep it under Pinned, at the top of this page. Pins are kept on this browser."
+      />
     </>
   );
 }

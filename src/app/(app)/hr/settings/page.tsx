@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ComponentType, type SVGProps } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/app/(app)/AuthProvider";
 import { getRequiredPermission } from "@/app/(app)/navigation";
@@ -8,30 +8,26 @@ import { apiFetch, ApiError } from "@/lib/api/client";
 import { WORKFORCE_GUIDE } from "@/lib/hr/payrollHelp";
 import GuidedFlows from "@/components/help/GuidedFlows";
 import PageHeader from "@/components/ui/PageHeader";
-import SearchBox from "@/components/ui/SearchBox";
-import { EmptyState } from "@/components/ui/States";
+import CatalogHub, { type HubGroup } from "@/components/ui/CatalogHub";
 import { useToast } from "@/components/ui/Toast";
 import ConfirmDialog from "@/components/table/ConfirmDialog";
 import { IconWallet, IconCalendar, IconBuilding, IconFactory, IconUsers, IconBook, IconPlus } from "@/components/icons";
 
-type Card = { href: string; title: string; description: string };
-type Category = { key: string; label: string; icon: ComponentType<SVGProps<SVGSVGElement>>; cards: Card[] };
-
-/** Every HR setup screen, grouped as HR thinks of them. Each card links to an existing screen and shows with that screen's menu permission. */
-const CATEGORIES: Category[] = [
+/** Every HR setup screen, grouped as HR thinks of them. Each card links to an existing screen and shows with that screen's menu permission; `tab` is its tab inside the group. */
+const CATEGORIES: HubGroup[] = [
   {
     key: "payroll",
     label: "Payroll",
     icon: IconWallet,
     cards: [
-      { href: "/hr/settings/payroll", title: "Payroll Settings", description: "Monthly or annual salary entry, salary restrictions, employee defaults." },
-      { href: "/hr/settings/pf", title: "PF Settings", description: "Provident fund rates and the wage ceiling." },
-      { href: "/hr/settings/esic", title: "ESIC Settings", description: "Employee State Insurance rates and gross limit." },
-      { href: "/hr-pt-slabs", title: "PT Slabs", description: "Professional tax by monthly gross for your state." },
-      { href: "/hr-salary-structures", title: "Salary Structures", description: "Split a gross into basic, HRA, conveyance and allowances." },
-      { href: "/hr-salary-heads", title: "Salary Heads", description: "Add your own fixed heads (DA, Medical, LTA…) for structures to split into." },
-      { href: "/hr-pay-components", title: "Pay Components", description: "Monthly extras: bonus, overtime, incentive, recoveries." },
-      { href: "/hr-incentive-matrices", title: "Incentive Matrix", description: "Yearly attendance incentive slabs." },
+      { href: "/hr/settings/payroll", title: "Payroll Settings", description: "Monthly or annual salary entry, salary restrictions, employee defaults.", tab: "Salary" },
+      { href: "/hr/settings/pf", title: "PF Settings", description: "Provident fund rates and the wage ceiling.", tab: "Statutory" },
+      { href: "/hr/settings/esic", title: "ESIC Settings", description: "Employee State Insurance rates and gross limit.", tab: "Statutory" },
+      { href: "/hr-pt-slabs", title: "PT Slabs", description: "Professional tax by monthly gross for your state.", tab: "Statutory" },
+      { href: "/hr-salary-structures", title: "Salary Structures", description: "Split a gross into basic, HRA, conveyance and allowances.", tab: "Salary" },
+      { href: "/hr-salary-heads", title: "Salary Heads", description: "Add your own fixed heads (DA, Medical, LTA…) for structures to split into.", tab: "Salary" },
+      { href: "/hr-pay-components", title: "Pay Components", description: "Monthly extras: bonus, overtime, incentive, recoveries.", tab: "Extras" },
+      { href: "/hr-incentive-matrices", title: "Incentive Matrix", description: "Yearly attendance incentive slabs.", tab: "Extras" },
     ],
   },
   {
@@ -39,17 +35,17 @@ const CATEGORIES: Category[] = [
     label: "Attendance & Leave",
     icon: IconCalendar,
     cards: [
-      { href: "/hr-shifts", title: "Shifts", description: "Shift timings, grace and weekly offs." },
-      { href: "/hr/shifts/assign/employees", title: "Assign Shift to Employees", description: "Put employees on a shift in bulk." },
-      { href: "/hr-shift-rotations", title: "Shift Rotation", description: "Rotate employees between shifts by date, by hand or from Excel." },
-      { href: "/hr-holiday-calendars", title: "Holiday Calendars", description: "Holiday lists per state or location." },
-      { href: "/hr/holidays/assign", title: "Assign Holiday Calendar", description: "Which employees follow which calendar." },
-      { href: "/hr-leave-types", title: "Leave Types", description: "Casual, sick, earned leave and their quotas." },
-      { href: "/hr-leave-groups", title: "Leave Groups", description: "Bundles of leave entitlements." },
-      { href: "/hr-grade-leave-groups", title: "Assign Leave Group to Grade", description: "Leave entitlement by grade." },
-      { href: "/hr/attendance/settings", title: "Attendance Settings", description: "Half days, backdated marking, correction rules and shift rounding." },
-      { href: "/hr-attendance-reasons", title: "Attendance Reg. Reasons", description: "Reasons offered on correction requests." },
-      { href: "/hr-ot-settings", title: "OT Settings", description: "Overtime pay rules to assign to employees." },
+      { href: "/hr-shifts", title: "Shifts", description: "Shift timings, grace and weekly offs.", tab: "Shifts" },
+      { href: "/hr/shifts/assign/employees", title: "Assign Shift to Employees", description: "Put employees on a shift in bulk.", tab: "Shifts" },
+      { href: "/hr-shift-rotations", title: "Shift Rotation", description: "Rotate employees between shifts by date, by hand or from Excel.", tab: "Shifts" },
+      { href: "/hr-holiday-calendars", title: "Holiday Calendars", description: "Holiday lists per state or location.", tab: "Holidays" },
+      { href: "/hr/holidays/assign", title: "Assign Holiday Calendar", description: "Which employees follow which calendar.", tab: "Holidays" },
+      { href: "/hr-leave-types", title: "Leave Types", description: "Casual, sick, earned leave and their quotas.", tab: "Leave" },
+      { href: "/hr-leave-groups", title: "Leave Groups", description: "Bundles of leave entitlements.", tab: "Leave" },
+      { href: "/hr-grade-leave-groups", title: "Assign Leave Group to Grade", description: "Leave entitlement by grade.", tab: "Leave" },
+      { href: "/hr/attendance/settings", title: "Attendance Settings", description: "Half days, backdated marking, correction rules and shift rounding.", tab: "Attendance" },
+      { href: "/hr-attendance-reasons", title: "Attendance Reg. Reasons", description: "Reasons offered on correction requests.", tab: "Attendance" },
+      { href: "/hr-ot-settings", title: "OT Settings", description: "Overtime pay rules to assign to employees.", tab: "Attendance" },
     ],
   },
   {
@@ -67,10 +63,10 @@ const CATEGORIES: Category[] = [
     label: "Contract Labour",
     icon: IconFactory,
     cards: [
-      { href: "/hr-contractors", title: "Contractors", description: "Labour agencies, wage and overtime terms." },
-      { href: "/hr-contract-workers", title: "Workers", description: "Daily-wage workers and their contractors." },
-      { href: "/hr/shifts/assign/contractors", title: "Assign Shift to Contractors", description: "Shift timings that decide overtime." },
-      { href: "/hr-labour-incentive-matrices", title: "Labour Incentive Matrix", description: "Extra days' wages for days worked, e.g. 30 days → 1 day." },
+      { href: "/hr-contractors", title: "Contractors", description: "Labour agencies, wage and overtime terms.", tab: "Masters" },
+      { href: "/hr-contract-workers", title: "Workers", description: "Daily-wage workers and their contractors.", tab: "Masters" },
+      { href: "/hr/shifts/assign/contractors", title: "Assign Shift to Contractors", description: "Shift timings that decide overtime.", tab: "Rules" },
+      { href: "/hr-labour-incentive-matrices", title: "Labour Incentive Matrix", description: "Extra days' wages for days worked, e.g. 30 days → 1 day.", tab: "Rules" },
     ],
   },
 ];
@@ -79,7 +75,6 @@ const CATEGORIES: Category[] = [
 export default function HrSettingsPage() {
   const { hasPermission } = useAuth();
   const toast = useToast();
-  const [query, setQuery] = useState("");
   // The guided flows and the "which module for whom" table are off the page unless it is opened with #flows (the Help and account menus link there).
   const [showGuide, setShowGuide] = useState(false);
   useEffect(() => {
@@ -103,11 +98,6 @@ export default function HrSettingsPage() {
       })).filter((c) => c.cards.length > 0),
     [hasPermission]
   );
-  // Every group with the cards that match the search (all of them when it is empty); a group with none left is hidden.
-  const q = query.trim().toLowerCase();
-  const groups = visible
-    .map((c) => ({ ...c, cards: q ? c.cards.filter((card) => `${card.title} ${card.description}`.toLowerCase().includes(q)) : c.cards }))
-    .filter((c) => c.cards.length > 0);
 
   async function createDemo() {
     setBusy(true);
@@ -130,7 +120,6 @@ export default function HrSettingsPage() {
         description="Set up payroll, attendance, leave and contract labour. Press the ? next to any screen’s title to see how it works."
         actions={
           <>
-            <SearchBox value={query} onChange={setQuery} placeholder="Search settings…" width="16rem" />
             {hasPermission("hr-salary-structures.create") && hasPermission("hr-pt-slabs.create") && (
               <button type="button" className="button buttonSecondary" onClick={() => setConfirmDemo(true)}>
                 <IconPlus /> Create demo data
@@ -140,33 +129,14 @@ export default function HrSettingsPage() {
         }
       />
 
-      {groups.length === 0 ? (
-        <EmptyState title="No settings match" description="Try another word, or clear the search." />
-      ) : (
-        groups.map((g) => (
-          <section key={g.key} aria-label={g.label} style={{ marginBottom: "1.25rem" }}>
-            <h2 style={{ display: "flex", alignItems: "center", gap: "0.5rem", margin: "0 0 0.625rem", fontSize: "0.9375rem", fontWeight: 600, color: "var(--text-heading)" }}>
-              <g.icon /> {g.label}
-              <span className="cellMuted" style={{ fontWeight: 400 }}>{g.cards.length}</span>
-            </h2>
-            <div className="dirGrid">
-              {g.cards.map((c) => (
-                <Link key={c.href} href={c.href} className="dirCard" style={{ textDecoration: "none", alignItems: "flex-start" }}>
-                  <span className="dirPhoto" aria-hidden>
-                    <g.icon />
-                  </span>
-                  <div className="dirBody">
-                    <div className="dirName" style={{ display: "block" }}>{c.title}</div>
-                    <div className="hrMuted" style={{ marginTop: "0.125rem", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
-                      {c.description}
-                    </div>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </section>
-        ))
-      )}
+      <CatalogHub
+        scope="hr-settings"
+        groups={visible}
+        navLabel="Setting groups"
+        searchPlaceholder="Search settings…"
+        noun="setting"
+        tip={<>Pin the screens you set up most and they stay under Pinned. Press the ? next to any screen’s title to see how it works.</>}
+      />
 
       {showGuide && (
         <>

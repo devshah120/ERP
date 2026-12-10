@@ -780,3 +780,11 @@ export function IconEyeOff(props: SVGProps<SVGSVGElement>) {
     </Icon>
   );
 }
+
+export function IconPin(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M9 3h6l-1 6 4 4v2h-5v6l-1 1-1-1v-6H6v-2l4-4z" />
+    </Icon>
+  );
+}

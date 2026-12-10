@@ -21,7 +21,11 @@ export interface IBusiness extends BaseAuditFields {
   timeZone: string;
   gstin?: string;
   registrationNumber?: string;
+  /** Where the screens load the logo from (`/api/business/logo?v=…`); empty = no logo. */
   logoUrl?: string;
+  /** The logo image itself (PNG or JPEG), never selected unless asked for. */
+  logoData?: Buffer | null;
+  logoMimeType?: string;
   financialYearStartMonth: number; // 1-12
   status: BusinessStatus;
   defaultBranchId?: Types.ObjectId;
@@ -63,6 +67,8 @@ const businessSchema = new Schema<IBusiness>(
     gstin: { type: String, trim: true, uppercase: true },
     registrationNumber: { type: String, trim: true },
     logoUrl: { type: String },
+    logoData: { type: Buffer, select: false, default: null },
+    logoMimeType: { type: String, default: "" },
     financialYearStartMonth: { type: Number, required: true, min: 1, max: 12, default: 4 },
     status: { type: String, enum: BUSINESS_STATUSES, required: true, default: "PENDING_VERIFICATION" },
     defaultBranchId: { type: Schema.Types.ObjectId, ref: "Branch" },

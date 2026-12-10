@@ -39,7 +39,7 @@ function pick(doc: Record<string, unknown>) {
 export async function getBusinessProfile(ctx: AuthContext) {
   const doc = await Business.findById(ctx.businessId).lean<Record<string, unknown>>();
   if (!doc) throw AppError.notFound("Business not found");
-  return pick(doc);
+  return { ...pick(doc), logoUrl: (doc.logoUrl as string | undefined) || "" };
 }
 
 /**

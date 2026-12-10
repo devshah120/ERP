@@ -106,19 +106,26 @@ export default function PayslipView({ apiUrl, backHref, backLabel }: { apiUrl: s
 
       <article className="payslip">
         <header className="payslipHead">
-          <div>
-            <h2>{p.business.name || p.business.tradeName}</h2>
-            {p.business.address && <div className="hrMuted">{p.business.address}</div>}
+          <div className="payslipBrand">
+            {p.business.logoUrl && (
+              // eslint-disable-next-line @next/next/no-img-element -- served by our own authenticated API, not a static asset
+              <img src={p.business.logoUrl} alt="" className="payslipLogo" />
+            )}
+            <div>
+              <h2>{p.business.name || p.business.tradeName}</h2>
+              {p.business.address && <div className="hrMuted">{p.business.address}</div>}
+            </div>
           </div>
-          <div style={{ textAlign: "right" }}>
-            <div style={{ fontWeight: 700, fontSize: "1rem" }}>Payslip</div>
-            <div className="hrMuted">{p.period}</div>
+          <div className="payslipTitle">
+            <div>Salary slip</div>
+            <span>Pay period: {p.period}</span>
           </div>
         </header>
 
+        <div className="payslipSectionLabel">Employee details</div>
         <div className="payslipMeta">
           <div>
-            <span>Employee</span>
+            <span>Employee name</span>
             <strong>{p.employee.name}</strong>
           </div>
           <div>
@@ -154,11 +161,30 @@ export default function PayslipView({ apiUrl, backHref, backLabel }: { apiUrl: s
             <span>{p.employee.paymentMode === "BANK" ? `${p.employee.bankName || ""} ${masked}`.trim() : p.employee.paymentMode}</span>
           </div>
           <div>
-            <span>Days paid</span>
-            <span>
-              {p.payableDays} of {p.daysInMonth}
-              {p.lopDays ? ` (LOP ${p.lopDays})` : ""}
-            </span>
+            <span>Pay period</span>
+            <span>{p.period}</span>
+          </div>
+        </div>
+
+        <div className="payslipCards">
+          <div className="payslipCard">
+            <span>Paid days</span>
+            <strong>
+              {p.payableDays} / {p.daysInMonth}
+            </strong>
+            <small>{p.lopDays ? `Loss of pay: ${p.lopDays} day(s)` : "No loss of pay"}</small>
+          </div>
+          <div className="payslipCard">
+            <span>Total earnings</span>
+            <strong>{formatMoney(earningsTotal.toFixed(2))}</strong>
+          </div>
+          <div className="payslipCard">
+            <span>Total deductions</span>
+            <strong>{formatMoney(p.totalDeductions)}</strong>
+          </div>
+          <div className="payslipCard payslipCardNet">
+            <span>Net pay</span>
+            <strong>{formatMoney(p.netPay)}</strong>
           </div>
         </div>
 
@@ -217,26 +243,23 @@ export default function PayslipView({ apiUrl, backHref, backLabel }: { apiUrl: s
         </div>
 
         <div className="payslipNet">
-          <div>
-            <div className="hrMuted">Net pay</div>
-            <strong>{formatMoney(p.netPay)}</strong>
-          </div>
-          <div className="hrMuted" style={{ maxWidth: "28rem", textAlign: "right" }}>
-            {p.netPayInWords}
-          </div>
+          <span>Net pay in words</span>
+          <strong>{p.netPayInWords}</strong>
         </div>
 
         {p.leaveDetails && p.leaveDetails.length > 0 && (
           <>
-            <h3 style={{ textAlign: "center", fontSize: "0.9rem", margin: "1.25rem 0 0.5rem" }}>Leave Details</h3>
-            <table className="payslipTable">
+            <div className="payslipSectionLabel" style={{ marginTop: "1.25rem" }}>
+              Leave details
+            </div>
+            <table className="payslipTable payslipTableLight">
               <thead>
                 <tr>
-                  <th>Particulars</th>
-                  <th style={{ textAlign: "right" }}>Opening Balance</th>
-                  <th style={{ textAlign: "right" }}>Leave Credited</th>
-                  <th style={{ textAlign: "right" }}>Leave Availed</th>
-                  <th style={{ textAlign: "right" }}>Balance Available</th>
+                  <th>Leave type</th>
+                  <th style={{ textAlign: "right" }}>Opening</th>
+                  <th style={{ textAlign: "right" }}>Credited</th>
+                  <th style={{ textAlign: "right" }}>Availed</th>
+                  <th style={{ textAlign: "right" }}>Balance</th>
                 </tr>
               </thead>
               <tbody>
@@ -262,10 +285,11 @@ export default function PayslipView({ apiUrl, backHref, backLabel }: { apiUrl: s
             Employer contributions (not deducted from pay): {p.employerContributions.map((l) => `${l.label} ${formatMoney(l.amount)}`).join(" · ")}
           </p>
         )}
-        <p className="hrMuted" style={{ marginTop: "1.5rem", marginBottom: 0 }}>
+        <p className="hrMuted" style={{ marginTop: "1rem", marginBottom: 0 }}>
           {p.salaryRevisedOn && p.salaryRevisedOn.length > 0 && <>Salary revised on {p.salaryRevisedOn.map((x) => fmtDate(x)).join(", ")}; earnings are paid at each rate for the days it applied. </>}
-          Attendance: {p.presentDays} present · {p.paidLeaveDays} paid leave · {p.holidays} holidays · {p.weeklyOffs} weekly offs. This is a computer-generated payslip and needs no signature.
+          Attendance: {p.presentDays} present · {p.paidLeaveDays} paid leave · {p.holidays} holidays · {p.weeklyOffs} weekly offs.
         </p>
+        <footer className="payslipFoot">This is a computer-generated payslip and does not need a signature.</footer>
       </article>
     </>
   );

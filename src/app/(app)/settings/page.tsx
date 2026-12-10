@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useAuth } from "../AuthProvider";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { GST_STATES, findStateByCode } from "@/lib/gst/states";
 import PageHeader from "@/components/ui/PageHeader";
 import Modal from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
-import { IconBuilding, IconClock, IconEdit } from "@/components/icons";
+import ConfirmDialog from "@/components/table/ConfirmDialog";
+import { IconBuilding, IconClock, IconEdit, IconImage, IconUpload } from "@/components/icons";
 import Select from "@/components/ui/Select";
 import { phoneProblem, PHONE_MAX_LENGTH } from "@/lib/validation/phone";
 
@@ -108,11 +109,123 @@ export default function SettingsPage() {
             <Row label="Remaining" value={daysLeft !== null ? (daysLeft > 0 ? `${daysLeft} days` : "Year has ended") : null} />
           </dl>
         </section>
-      </div>
 
+        <LogoCard canEdit={canEdit} />
+      </div>
 
       {editing && <EditBusinessDialog onClose={() => setEditing(false)} />}
     </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Company logo                                                        */
+/* ------------------------------------------------------------------ */
+
+/** Upload, replace or remove the logo printed on payslips. */
+function LogoCard({ canEdit }: { canEdit: boolean }) {
+  const toast = useToast();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+
+  useEffect(() => {
+    apiFetch<{ logoUrl?: string }>("/api/business")
+      .then((p) => setLogoUrl(p.logoUrl ?? ""))
+      .catch(() => setLogoUrl(""));
+  }, []);
+
+  async function upload(file: File) {
+    if (!/^image\/(png|jpe?g)$/.test(file.type)) {
+      toast.error("Upload the logo as a PNG or JPG image");
+      return;
+    }
+    if (file.size > 1024 * 1024) {
+      toast.error("The logo must be 1 MB or smaller");
+      return;
+    }
+    setBusy(true);
+    try {
+      const body = new FormData();
+      body.set("file", file);
+      const res = await apiFetch<{ logoUrl: string }>("/api/business/logo", { method: "POST", body });
+      setLogoUrl(res.logoUrl);
+      toast.success("Logo saved");
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Could not upload the logo");
+    } finally {
+      setBusy(false);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  }
+
+  async function remove() {
+    setBusy(true);
+    try {
+      await apiFetch("/api/business/logo", { method: "DELETE" });
+      setLogoUrl("");
+      setConfirmRemove(false);
+      toast.success("Logo removed");
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Could not remove the logo");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card span6" aria-labelledby="s-logo">
+      <div className="cardHeader">
+        <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
+          <span className="reportCardIcon">
+            <IconImage />
+          </span>
+          <div>
+            <div className="cardTitle" id="s-logo">
+              Company logo
+            </div>
+            <div className="cardSubtitle">Printed at the top of salary slips. PNG or JPG, up to 1 MB.</div>
+          </div>
+        </div>
+      </div>
+      <div className="cardBody logoCard">
+        <div className="logoCardPreview">
+          {logoUrl === null ? (
+            <span className="skeleton" style={{ width: "6rem" }} />
+          ) : logoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- served by our own authenticated API, not a static asset
+            <img src={logoUrl} alt="Company logo" />
+          ) : (
+            <span className="cellMuted">No logo yet</span>
+          )}
+        </div>
+        {canEdit && (
+          <div className="logoCardActions">
+            <input ref={inputRef} type="file" accept="image/png,image/jpeg" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+            <button type="button" className="button buttonSecondary" onClick={() => inputRef.current?.click()} disabled={busy || logoUrl === null}>
+              {busy && <span className="spinner" />} <IconUpload /> {logoUrl ? "Replace logo" : "Upload logo"}
+            </button>
+            {logoUrl && (
+              <button type="button" className="button buttonGhost" onClick={() => setConfirmRemove(true)} disabled={busy}>
+                Remove
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      {confirmRemove && (
+        <ConfirmDialog
+          title="Remove the company logo?"
+          message="Salary slips will print without a logo until you upload one again."
+          confirmLabel="Remove"
+          tone="danger"
+          busy={busy}
+          onConfirm={remove}
+          onCancel={() => setConfirmRemove(false)}
+        />
+      )}
+    </section>
   );
 }
 

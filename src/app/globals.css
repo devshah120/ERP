@@ -13830,64 +13830,172 @@ a.hrKpi:hover {
 .payslip {
   background: var(--surface);
   border: 1px solid var(--border);
+  border-top: 6px solid var(--accent);
   border-radius: var(--radius-lg);
-  padding: 2rem;
+  padding: 1.75rem 2rem 1.25rem;
   max-width: 52rem;
   margin: 0 auto;
   color: var(--text);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
 }
 
 .payslipHead {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: 1rem;
-  border-bottom: 2px solid var(--text);
-  padding-bottom: 0.875rem;
-  margin-bottom: 1rem;
+  border-bottom: 2px solid var(--accent);
+  padding-bottom: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.payslipBrand {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-width: 0;
+}
+
+.payslipLogo {
+  max-width: 7rem;
+  max-height: 3.5rem;
+  object-fit: contain;
+  flex-shrink: 0;
 }
 
 .payslipHead h2 {
-  margin: 0;
+  margin: 0 0 0.15rem;
   font-size: 1.25rem;
+}
+
+.payslipTitle {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.payslipTitle div {
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 1.125rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.payslipTitle span {
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+
+.payslipSectionLabel {
+  color: var(--accent);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 0.5rem;
 }
 
 .payslipMeta {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.3rem 2rem;
+  gap: 0.15rem 2rem;
   font-size: 0.8125rem;
-  margin-bottom: 1rem;
+  margin-bottom: 1.25rem;
+  padding: 0.625rem 0.875rem;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
 }
 
 .payslipMeta div {
   display: flex;
   justify-content: space-between;
   gap: 1rem;
-  border-bottom: 1px dotted var(--border);
-  padding: 0.2rem 0;
+  padding: 0.25rem 0;
 }
 
 .payslipMeta span:first-child {
   color: var(--text-secondary);
 }
 
+.payslipCards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.625rem;
+  margin-bottom: 1.25rem;
+}
+
+.payslipCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.payslipCard span {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.payslipCard strong {
+  font-size: 1.125rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.payslipCard small {
+  color: var(--text-secondary);
+  font-size: 0.6875rem;
+}
+
+.payslipCardNet {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--text-inverse);
+}
+
+.payslipCardNet span {
+  color: var(--text-inverse);
+  opacity: 0.85;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
 .payslipCols {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.25rem;
+  gap: 1rem;
+  align-items: start;
 }
 
 .payslipTable {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.8125rem;
+  border: 1px solid var(--border);
 }
 
 .payslipTable th,
 .payslipTable td {
-  padding: 0.4rem 0.5rem;
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 0.45rem 0.625rem;
   text-align: left;
+}
+
+.payslipTable thead th {
+  background: var(--accent);
+  color: var(--text-inverse);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.payslipTable tbody tr:nth-child(even) td {
+  background: var(--surface-subtle);
 }
 
 .payslipTable td:last-child,
@@ -13898,23 +14006,91 @@ a.hrKpi:hover {
 
 .payslipTable tfoot td {
   font-weight: 700;
-  border-top: 1px solid var(--text);
+  background: var(--accent-soft);
+  color: var(--accent-active);
+}
+
+.payslipTableLight thead th {
+  background: var(--accent-soft);
+  color: var(--accent-active);
 }
 
 .payslipNet {
-  margin-top: 1.25rem;
-  padding: 0.875rem 1rem;
-  border: 1px solid var(--border-strong);
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  background: var(--accent-soft);
   border-radius: var(--radius);
   display: flex;
-  justify-content: space-between;
   gap: 1rem;
-  align-items: center;
+  align-items: baseline;
   flex-wrap: wrap;
 }
 
+.payslipNet span {
+  color: var(--accent-active);
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .payslipNet strong {
-  font-size: 1.25rem;
+  font-size: 0.875rem;
+}
+
+.payslipFoot {
+  margin-top: 1.25rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .payslipCards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .payslipHead {
+    flex-wrap: wrap;
+  }
+
+  .payslipTitle {
+    text-align: left;
+  }
+}
+
+/* Settings → Workspace: company logo */
+.logoCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.logoCardPreview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 10rem;
+  height: 5rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-subtle);
+  padding: 0.5rem;
+}
+
+.logoCardPreview img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.logoCardActions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
 }
 
 @media print {
@@ -13936,8 +14112,17 @@ a.hrKpi:hover {
 
   .payslip {
     border: 0;
-    padding: 0;
+    border-top: 6px solid var(--accent);
+    box-shadow: none;
+    padding: 1rem 0 0;
     max-width: none;
+  }
+
+  /* Coloured headers and cards print as designed. */
+  .payslip,
+  .payslip * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }
 

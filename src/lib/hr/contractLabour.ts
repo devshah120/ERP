@@ -386,7 +386,8 @@ export const saveLabourSheetSchema = z.object({
 });
 
 /** Saves a day's attendance for many workers at once (one row per worker per day). */
-export async function saveLabourSheet(ctx: AuthContext, input: z.infer<typeof saveLabourSheetSchema>, opts: ApprovedRun = {}) {
+/** `dryRun` runs every check (rolls, contractor, payroll lock) and writes nothing: the import preview. */
+export async function saveLabourSheet(ctx: AuthContext, input: z.infer<typeof saveLabourSheetSchema>, opts: ApprovedRun & { dryRun?: boolean } = {}) {
   const date = toDay(input.date);
   const [{ workers, contractors }, cal] = await Promise.all([workersOn(ctx, date), loadCalendar(ctx.businessId, date, date)]);
   const byId = new Map(workers.map((w) => [String(w._id), w]));
@@ -406,6 +407,7 @@ export async function saveLabourSheet(ctx: AuthContext, input: z.infer<typeof sa
   }
   const booked = await ContractAttendance.find({ businessId: ctx.businessId, date, workerId: { $in: input.rows.map((r) => new Types.ObjectId(r.workerId)) } }, { contractorId: 1 }).lean<AnyDoc[]>();
   await assertLabourDaysOpen(ctx.businessId, [...booked, ...input.rows].map((r) => ({ contractorId: r.contractorId, date })));
+  if (opts.dryRun) return { date: dayKey(date), saved: ops.length };
   if (!opts.approved && ops.length > 0) {
     const byContractor = new Map<string, number>();
     for (const r of input.rows) byContractor.set(r.contractorId, (byContractor.get(r.contractorId) ?? 0) + 1);

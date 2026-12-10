@@ -16,6 +16,7 @@ import { Kpi, MonthPicker, WEEKDAY_SHORT, minutesLabel, MONTH_NAMES } from "@/co
 import { LABOUR_STATUSES, liveTimes } from "@/components/hr/labourDay";
 import { IconCheck, IconChevronLeft, IconChevronRight, IconSave } from "@/components/icons";
 import Select from "@/components/ui/Select";
+import LabourAttendanceImportButton from "@/components/hr/LabourAttendanceImportButton";
 
 interface Day {
   date: string;
@@ -231,6 +232,7 @@ export default function LabourMonthAttendancePage() {
                 Register
               </Link>
             )}
+            <LabourAttendanceImportButton kind="monthly" year={period.year} month={period.month} contractorId={contractorId} onImported={load} />
             {canEdit && (
               <button type="button" data-save className="button buttonPrimary" onClick={save} disabled={saving || dirty.size === 0} title="Save (Ctrl + S)">
                 {saving ? <span className="spinner" /> : <IconSave />} Save {dirty.size > 0 ? `(${dirty.size})` : ""}

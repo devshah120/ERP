@@ -16,6 +16,7 @@ import { fmtDate, todayKey, minutesLabel, useMasterOptions } from "@/components/
 import { LABOUR_STATUSES, liveTimes } from "@/components/hr/labourDay";
 import { IconChevronLeft, IconChevronRight, IconCheck, IconSave } from "@/components/icons";
 import Select from "@/components/ui/Select";
+import LabourAttendanceImportButton from "@/components/hr/LabourAttendanceImportButton";
 
 interface SheetRow {
   workerId: string;
@@ -197,6 +198,7 @@ export default function LabourAttendancePage() {
             <Link href="/hr/contract-labour/overtime" className="button buttonSecondary">
               Overtime calculation
             </Link>
+            <LabourAttendanceImportButton kind="daily" date={date} contractorId={contractorId} onImported={load} />
             {canEdit && (
               <button type="button" data-save className="button buttonPrimary" onClick={save} disabled={saving || dirty.size === 0} title="Save (Ctrl + S)">
                 {saving ? <span className="spinner" /> : <IconSave />} Save {dirty.size > 0 ? `(${dirty.size})` : ""}

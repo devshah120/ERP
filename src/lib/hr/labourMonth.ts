@@ -271,8 +271,9 @@ export const saveLabourMonthSchema = z.object({
  * Saves the days changed on the month sheet. Days outside the month or when
  * the worker was not on the rolls are refused, and each day must be booked to
  * a contractor they work for (or the one it is already booked to).
+ * `dryRun` runs every check and writes nothing (the import preview).
  */
-export async function saveLabourMonth(ctx: AuthContext, input: z.infer<typeof saveLabourMonthSchema>, opts: ApprovedRun = {}) {
+export async function saveLabourMonth(ctx: AuthContext, input: z.infer<typeof saveLabourMonthSchema>, opts: ApprovedRun & { dryRun?: boolean } = {}) {
   const { start, end } = monthRange(input.year, input.month);
   const worker = await ContractWorker.findOne({ _id: input.workerId, businessId: ctx.businessId, deletedAt: null }).lean<AnyDoc>();
   if (!worker) throw AppError.notFound("Worker not found");
@@ -309,6 +310,7 @@ export async function saveLabourMonth(ctx: AuthContext, input: z.infer<typeof sa
     ...existing.map((r) => ({ contractorId: r.contractorId, date: toDay(r.date) })),
     ...input.rows.map((r, i) => ({ contractorId: r.contractorId, date: dates[i] })),
   ]);
+  if (opts.dryRun) return { saved: ops.length };
 
   const monthKey = `${input.year}-${String(input.month).padStart(2, "0")}`;
   if (!opts.approved) {

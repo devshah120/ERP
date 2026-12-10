@@ -69,7 +69,7 @@ MongoDB Database (Replica Set)
   - `GET /api/masters/[resource]` (Listing, pagination, filters, sorting, search).
   - `POST /api/masters/[resource]` (Creation with auto-generated code and audit log).
   - `GET /api/masters/[resource]/[id]` (Fetch single record).
-  - `PUT /api/masters/[resource]/[id]` (Update record).
+  - `PUT /api/masters/[resource]/[id]` (Update record). An update changes only the fields it sends: Zod 4 fills `.default()` values even inside `.partial()`, so any partial update schema must be parsed through `onlySentFields(parsed, body)` (`src/lib/validation/partial.ts`), as `updateResourceRecord`, the document PATCH and the customer PATCH do.
   - `DELETE /api/masters/[resource]/[id]` (Soft delete).
   - `POST /api/masters/[resource]/export` (Excel/CSV export).
   - `POST /api/masters/[resource]/import/template`, `preview`, `commit`.

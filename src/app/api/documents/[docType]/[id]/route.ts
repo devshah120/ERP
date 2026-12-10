@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { onlySentFields } from "@/lib/validation/partial";
 import { withApiHandler } from "@/lib/http/withApiHandler";
 import { ok } from "@/lib/http/response";
 import { AppError } from "@/lib/errors/AppError";
@@ -27,7 +28,7 @@ export const PATCH = withApiHandler(async (req: NextRequest, { params }) => {
   requirePermission(ctx, def.permissions.edit);
 
   const body = await req.json();
-  const input = def.updateSchema.parse(body);
+  const input = onlySentFields(def.updateSchema.parse(body), body);
   const doc = await updateDocument(docType, id, input, ctx);
 
   return ok(doc, `${def.label} updated successfully`);

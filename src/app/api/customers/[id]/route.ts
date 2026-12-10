@@ -4,6 +4,7 @@ import { ok } from "@/lib/http/response";
 import { getAuthContext, requirePermission } from "@/lib/auth/context";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { updateCustomerSchema } from "@/lib/validation/customerSchemas";
+import { onlySentFields } from "@/lib/validation/partial";
 import { getCustomer, updateCustomer, deleteCustomer } from "@/lib/services/customerService";
 import "@/models";
 
@@ -23,7 +24,7 @@ export const PATCH = withApiHandler(async (req: NextRequest, { params }) => {
 
   const { id } = await params;
   const body = await req.json();
-  const input = updateCustomerSchema.parse(body);
+  const input = onlySentFields(updateCustomerSchema.parse(body), body);
   const customer = await updateCustomer(ctx.businessId.toString(), id, input, ctx.userId.toString());
 
   return ok(customer, "Customer updated successfully");

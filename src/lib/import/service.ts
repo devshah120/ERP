@@ -87,6 +87,28 @@ function parseCsv(text: string): ParsedSheet {
   return { headers, rows };
 }
 
+/**
+ * What a cell shows, as text. Excel hands back more than strings and numbers: a formula (its result,
+ * which may itself be a date), rich text, a date, an error (#N/A), and a link, which is what an e-mail
+ * address or web address typed into a cell becomes, with the shown text as plain or rich text.
+ */
+export function xlsxCellText(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (value instanceof Date) {
+    // A time typed into an Excel cell (09:30) comes back as a date in 1899: keep the clock time.
+    return value.getUTCFullYear() < 1901 ? value.toISOString().slice(11, 16) : value.toISOString().slice(0, 10);
+  }
+  if (typeof value === "object") {
+    const v = value as Record<string, unknown>;
+    if ("result" in v || "formula" in v || "sharedFormula" in v) return xlsxCellText(v.result);
+    if (Array.isArray(v.richText)) return (v.richText as { text?: string }[]).map((r) => r.text ?? "").join("").trim();
+    if ("hyperlink" in v || "text" in v) return xlsxCellText(v.text ?? String(v.hyperlink ?? "").replace(/^mailto:/i, ""));
+    if ("error" in v) return String(v.error ?? "").trim();
+    return "";
+  }
+  return String(value).trim();
+}
+
 async function parseXlsx(buffer: Buffer): Promise<ParsedSheet> {
   const wb = new ExcelJS.Workbook();
   // exceljs types expect the DOM Buffer shape; a Node Buffer is a Uint8Array
@@ -112,21 +134,7 @@ async function parseXlsx(buffer: Buffer): Promise<ParsedSheet> {
 
     headers.forEach((h, idx) => {
       if (!h) return;
-      const cell = row.getCell(idx + 1);
-      let value = cell.value;
-
-      // Excel surfaces formula cells and rich text as objects.
-      if (value && typeof value === "object") {
-        if ("result" in value) value = (value as { result: unknown }).result as never;
-        else if ("richText" in value) {
-          value = (value as { richText: { text: string }[] }).richText.map((r) => r.text).join("") as never;
-        } else if (value instanceof Date) {
-          // A time typed into an Excel cell (09:30) comes back as a date in 1899: keep the clock time.
-          value = (value.getUTCFullYear() < 1901 ? value.toISOString().slice(11, 16) : value.toISOString().slice(0, 10)) as never;
-        }
-      }
-
-      const text = value === null || value === undefined ? "" : String(value).trim();
+      const text = xlsxCellText(row.getCell(idx + 1).value);
       record[h] = text;
       if (text !== "") hasValue = true;
     });

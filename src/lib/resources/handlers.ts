@@ -13,6 +13,7 @@ import type { HeldResult } from "@/lib/approvals/catalog";
 import { holdResourceWrite } from "@/lib/approvals/resourceApprovals";
 import { assertDeletable, deleteImpact, blockerText, adviceFor } from "@/lib/recover/dependencies";
 import { softDeleteWithCopy, rawRecord, copyEdit } from "@/lib/recover/store";
+import { onlySentFields } from "@/lib/validation/partial";
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -199,7 +200,7 @@ export async function createResourceRecord(def: ResourceDefinition, ctx: AuthCon
 
 export async function updateResourceRecord(def: ResourceDefinition, ctx: AuthContext, id: string, body: unknown, opts: ResourceWriteOptions = {}): Promise<WriteResult> {
   if (!Types.ObjectId.isValid(id)) throw AppError.notFound(`${def.label} not found`);
-  const input = def.updateSchema.parse(body) as Record<string, unknown>;
+  const input = onlySentFields(def.updateSchema.parse(body) as Record<string, unknown>, body);
   const side = takeSideFields(def, input);
 
   const repo = new TenantRepository(def.model);

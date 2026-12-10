@@ -42,4 +42,5 @@ export * from "./StoredFile";
 export * from "./hr";
 export * from "./contractLabour";
 export * from "./customReport";
+export * from "./letters";
 export * from "./approval";

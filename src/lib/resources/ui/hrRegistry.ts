@@ -1,5 +1,6 @@
 import type { ResourceUi, FieldConfig } from "./types";
 import { BUILT_IN_HEADS, COMPONENT_LABELS, CALC_TYPE_LABELS } from "@/lib/hr/salaryStructureMath";
+import { LETTER_TYPE_LABELS, LETTER_IMAGE_SLOTS, LETTER_IMAGE_FIELD, LETTER_IMAGE_LABELS } from "@/lib/hr/letterFields";
 
 /** Screens for the HRMS masters in src/lib/resources/hrRegistry.ts. */
 
@@ -905,6 +906,52 @@ const assets = master("hr-assets", "Asset Register", "Asset", {
   ],
 });
 
+const letterImageHints: Record<string, string> = {
+  header: "Printed across the top of every letter (letterhead)",
+  footer: "Printed across the bottom of every letter",
+  stamp: "Printed where the template has {{StampImage}}",
+  signature: "Printed where the template has {{SignatureImage}}",
+};
+
+const letterTemplates = master("hr-letter-templates", "Letter Templates", "Letter template", {
+  columns: [
+    { key: "code", label: "Code", filterParam: "code", sortField: "code" },
+    { key: "name", label: "Template", filterParam: "name", sortField: "name" },
+    { key: "letterType", label: "Letter type", type: "label", labels: LETTER_TYPE_LABELS, sortField: "letterType" },
+    { key: "updatedAt", label: "Last changed", type: "date" },
+    statusColumn,
+  ],
+  sections: [
+    {
+      label: "Letter template",
+      fields: [
+        { name: "code", label: "Letter template code", type: "text", required: true, placeholder: "APPT-01" },
+        { name: "name", label: "Letter template name", type: "text", required: true, placeholder: "Appointment letter (staff)" },
+        { name: "letterType", label: "Letter type", type: "select", required: true, defaultValue: "", options: [{ value: "", label: "-- Select --" }, ...opts(LETTER_TYPE_LABELS)] },
+        statusField,
+      ],
+    },
+    {
+      label: "Template designer",
+      description: "Type the letter as it should read. Insert employee and company details with Emp / Other Details: they are filled in for each employee when letters are generated.",
+      fields: [{ name: "body", label: "Template designer", type: "richText", required: true, fullWidth: true, richText: { fields: "letter" } }],
+    },
+    {
+      label: "Attachments",
+      description: "JPG or PNG images, up to 2 MB each, saved with the template.",
+      fields: LETTER_IMAGE_SLOTS.map(
+        (slot): FieldConfig => ({
+          name: `${slot}Image`,
+          label: LETTER_IMAGE_LABELS[slot],
+          type: "image",
+          hint: letterImageHints[slot],
+          image: { url: `/api/hr/letter-templates/:id/images/${slot}`, versionField: LETTER_IMAGE_FIELD[slot], kind: "picture" },
+        })
+      ),
+    },
+  ],
+});
+
 const appraisals = master("hr-appraisals", "Appraisals", "Appraisal", {
   titleField: "period",
   columns: [
@@ -1275,4 +1322,5 @@ export const HR_RESOURCE_UI: Record<string, ResourceUi> = {
   "hr-candidates": candidates,
   "hr-assets": assets,
   "hr-appraisals": appraisals,
+  "hr-letter-templates": letterTemplates,
 };

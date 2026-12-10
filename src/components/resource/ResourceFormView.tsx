@@ -18,6 +18,7 @@ import LinesEditor, { type LineRow, type ReferenceOption } from "./LinesEditor";
 import SearchSelect from "./SearchSelect";
 import MultiReferenceField from "./MultiReferenceField";
 import ImageField, { type PendingImage } from "./ImageField";
+import RichTextEditor from "./RichTextEditor";
 import PageHeader from "@/components/ui/PageHeader";
 import { SkeletonBlock } from "@/components/ui/States";
 import DeleteDialog from "@/components/resource/DeleteDialog";
@@ -671,6 +672,16 @@ export default function ResourceFormView({
               ))}
             </Select>
           );
+        case "richText":
+          return (
+            <RichTextEditor
+              id={`f-${field.name}`}
+              value={String(value ?? "")}
+              onChange={(html) => updateField(field.name, html)}
+              fields={field.richText?.fields}
+              invalid={Boolean(error)}
+            />
+          );
         case "multiReference":
           return (
             <MultiReferenceField
@@ -690,6 +701,7 @@ export default function ResourceFormView({
               id={`f-${field.name}`}
               currentUrl={currentUrl}
               pending={pendingImages[field.name]}
+              kind={field.image?.kind}
               fallback={nameForInitials
                 .split(/\s+/)
                 .filter(Boolean)

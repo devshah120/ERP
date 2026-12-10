@@ -327,6 +327,16 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     ],
   },
   {
+    label: "HR · Letters",
+    modules: [
+      m("hr-letter-templates", "Letter templates"),
+      // generate: issue (save) letters; view alone opens the screen and previews.
+      m("hr-letter-generation", "Letter generation", ["view", "generate"], ["hr-letter-templates.view"]),
+      // cancel: mark an issued letter cancelled (it stays on record).
+      m("hr-letters", "Issued letters", ["view", "cancel"]),
+    ],
+  },
+  {
     label: "HR · Employee self-service",
     // One module per My Workspace sub-menu.
     modules: [

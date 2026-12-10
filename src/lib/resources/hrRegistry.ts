@@ -60,6 +60,9 @@ import {
   STRUCTURE_CALC_TYPES,
   PtSlab,
 } from "@/models/hr";
+import { LetterTemplate } from "@/models/letters";
+import { LETTER_TYPES } from "@/lib/hr/letterFields";
+import { sanitizeLetterHtml, htmlText } from "@/lib/hr/letterHtml";
 import type { ResourceDefinition } from "./types";
 import { STATUS, permissionsFor, documentConverter, optionalRef, optionalDate, requiredDate } from "./helpers";
 
@@ -887,6 +890,35 @@ const appraisals = define("hr-appraisals", "Appraisal", {
 });
 
 /* ------------------------------------------------------------------ */
+/* Letters                                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Letter templates (src/lib/hr/letters.ts): the designer's HTML is cleaned
+ * here, on every save, so only formatting is ever stored. Images are uploaded
+ * on their own (/api/hr/letter-templates/:id/images/:slot).
+ */
+const letterTemplates = define("hr-letter-templates", "Letter template", {
+  model: LetterTemplate,
+  fields: {
+    code: z.string({ error: "Enter the template code" }).trim().toUpperCase().min(1, "Enter the template code").max(30),
+    name: z.string({ error: "Enter the template name" }).trim().min(2).max(120),
+    letterType: z.enum(LETTER_TYPES, { error: "Choose the letter type" }),
+    body: z
+      .string({ error: "Design the letter" })
+      .max(500_000, "The letter is too long")
+      .transform(sanitizeLetterHtml)
+      .refine((v) => htmlText(v) !== "", "Design the letter: the template is empty"),
+    status,
+  },
+  searchFields: ["code", "name"],
+  filterFields: { code: "code", name: "name", letterType: "letterType" },
+  sortableFields: ["code", "name", "letterType", "createdAt"],
+  defaultSort: "name",
+  defaultSortDir: "asc",
+});
+
+/* ------------------------------------------------------------------ */
 /* Payroll                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -1120,4 +1152,5 @@ export const HR_RESOURCES: Record<string, ResourceDefinition> = {
   "hr-candidates": candidates,
   "hr-assets": assets,
   "hr-appraisals": appraisals,
+  "hr-letter-templates": letterTemplates,
 };

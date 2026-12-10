@@ -15,7 +15,9 @@ export type FieldType =
   | "lines"
   | "image"
   /** A list of ids picked with checkboxes from the `reference` master. */
-  | "multiReference";
+  | "multiReference"
+  /** Formatted text (HTML) typed in a word-processor-like editor; see `richText`. */
+  | "richText";
 
 /** One column of a "lines" field — a small inline table of sub-rows. */
 export interface LineColumnConfig {
@@ -76,7 +78,15 @@ export interface FieldConfig {
    * saved, or DELETEd there when removed. `versionField` is the record field
    * that is set when a photo exists; it versions the image URL.
    */
-  image?: { url: string; versionField: string; fallbackFrom?: string };
+  image?: {
+    url: string;
+    versionField: string;
+    fallbackFrom?: string;
+    /** "picture": a wide preview and "image" wording (letter headers, stamps), instead of a round photo. */
+    kind?: "photo" | "picture";
+  };
+  /** For type "richText": which fields the editor's "Insert field" picker offers ("letter" = src/lib/hr/letterFields.ts). */
+  richText?: { fields?: "letter" };
   /** For text fields: fill with a generated value on a new record and offer a "New" button. */
   generate?: "password";
   fullWidth?: boolean;

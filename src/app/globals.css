@@ -730,6 +730,18 @@ textarea.input {
   gap: 0.375rem;
   min-width: 0;
 }
+.imageField[data-kind="picture"] .imageFieldPreview {
+  width: 12rem;
+  height: 5.5rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+.imageField[data-kind="picture"] .imageFieldPreview img {
+  object-fit: contain;
+}
 
 /* Organization tree (hr/employees/tree) */
 .orgFrame {
@@ -17241,5 +17253,238 @@ td .badge svg {
   .crbPrint .crbResize,
   .crbPrint .crbSortIcon {
     display: none;
+  }
+}
+
+/* Letter template designer (components/resource/RichTextEditor.tsx). The page is paper: white with dark ink in every theme, like .printSheet. */
+.rte {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface-muted);
+}
+.rte[data-invalid] {
+  border-color: var(--danger-solid);
+}
+.rteToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  padding: 0.5rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.rteGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.125rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.rteBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2rem;
+  height: 2rem;
+  padding: 0 0.375rem;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.rteBtn:hover {
+  background: var(--surface-hover);
+}
+.rteBtn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.rteSelect {
+  height: 2rem;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.rteSelect:hover {
+  background: var(--surface-hover);
+}
+.rteColour {
+  position: relative;
+}
+.rteColour input[type="color"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.rteColourGlyph {
+  font-weight: 700;
+  border-bottom: 3px solid currentColor;
+  line-height: 1;
+}
+.rteHighlight {
+  background: var(--warning-soft);
+}
+.rteCanvas {
+  padding: 1rem;
+  max-height: 75vh;
+  overflow: auto;
+}
+.rtePage {
+  background: #fff;
+  color: #111;
+  width: 210mm;
+  max-width: 100%;
+  min-height: 160mm;
+  margin: 0 auto;
+  padding: 16mm 15mm;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 11pt;
+  line-height: 1.5;
+  box-shadow: var(--shadow-lg);
+  outline: none;
+}
+.rtePage:focus-visible {
+  box-shadow: var(--shadow-lg), var(--focus-ring);
+}
+.rtePage p,
+.letterBody p {
+  margin: 0 0 0.6em;
+}
+.rtePage table td,
+.rtePage table th {
+  min-width: 2rem;
+}
+.rteFoot {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.5rem 0.75rem;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+.rteFieldList {
+  max-height: 55vh;
+  overflow: auto;
+  display: grid;
+  gap: 0.75rem;
+}
+.rteFieldGroup {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: 0.25rem;
+}
+.rteFieldItem {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+.rteFieldItem:hover,
+.rteFieldItem:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+.rteFieldItem code {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+/* Letters: preview and print (hr/letters). Each letter starts a new page; the footer sits at the foot of the letter's page. */
+.letterStack {
+  display: grid;
+  gap: 1.5rem;
+}
+.letterSheet {
+  background: #fff;
+  color: #111;
+  width: 210mm;
+  max-width: 100%;
+  min-height: 281mm;
+  margin: 0 auto;
+  padding: 10mm 15mm;
+  display: flex;
+  flex-direction: column;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 11pt;
+  line-height: 1.5;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  position: relative;
+}
+.letterSheet[data-cancelled]::after {
+  content: "CANCELLED";
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-30deg);
+  font-size: 64pt;
+  font-weight: 700;
+  color: rgba(185, 28, 28, 0.18);
+  pointer-events: none;
+}
+.letterFrame img {
+  display: block;
+  width: 100%;
+  max-height: 45mm;
+  object-fit: contain;
+}
+.letterFrame[data-at="header"] {
+  margin-bottom: 6mm;
+}
+.letterFrame[data-at="footer"] {
+  margin-top: auto;
+  padding-top: 6mm;
+}
+.letterBody {
+  flex: 1 0 auto;
+  overflow-wrap: anywhere;
+}
+.letterBody table {
+  border-collapse: collapse;
+}
+.letterBody img {
+  vertical-align: middle;
+}
+
+@media print {
+  .letterStack {
+    display: block;
+  }
+  .letterSheet {
+    width: auto;
+    min-height: calc(297mm - 16mm);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    break-after: page;
+    page-break-after: always;
+  }
+  .letterSheet:last-child {
+    break-after: auto;
+    page-break-after: auto;
   }
 }

@@ -19,6 +19,7 @@ export default function ImageField({
   onChange,
   fallback,
   disabled,
+  kind = "photo",
 }: {
   id: string;
   currentUrl: string | null;
@@ -27,6 +28,8 @@ export default function ImageField({
   /** Shown in the circle when there is no photo, e.g. the person's initials. */
   fallback: string;
   disabled?: boolean;
+  /** "picture": a wide preview that shows the whole image (letterheads, stamps), worded as an image. */
+  kind?: "photo" | "picture";
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,20 +40,21 @@ export default function ImageField({
   }, [preview]);
 
   const shown = pending === "remove" ? null : preview ?? currentUrl;
+  const noun = kind === "picture" ? "image" : "photo";
 
   function pick(file: File | undefined) {
     setError(null);
     if (!file) return;
-    if (!["image/jpeg", "image/png"].includes(file.type)) return setError("Choose a JPG or PNG photo.");
-    if (file.size > MAX_BYTES) return setError("The photo is larger than 2 MB.");
+    if (!["image/jpeg", "image/png"].includes(file.type)) return setError(`Choose a JPG or PNG ${noun}.`);
+    if (file.size > MAX_BYTES) return setError(`The ${noun} is larger than 2 MB.`);
     onChange(file);
   }
 
   return (
-    <div className="imageField">
+    <div className="imageField" data-kind={kind}>
       <div className="imageFieldPreview" aria-hidden>
         {/* eslint-disable-next-line @next/next/no-img-element -- an authenticated API image or a local object URL, not a static asset */}
-        {shown ? <img src={shown} alt="" /> : <span>{fallback || "?"}</span>}
+        {shown ? <img src={shown} alt="" /> : <span>{kind === "picture" ? "No image" : fallback || "?"}</span>}
       </div>
       <div className="imageFieldActions">
         <input
@@ -67,7 +71,7 @@ export default function ImageField({
         />
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
           <button type="button" className="button buttonSecondary buttonSm" onClick={() => inputRef.current?.click()} disabled={disabled}>
-            {shown ? "Change photo" : "Upload photo"}
+            {shown ? `Change ${noun}` : `Upload ${noun}`}
           </button>
           {pending instanceof File && (
             <button type="button" className="button buttonGhost buttonSm" onClick={() => onChange(undefined)} disabled={disabled}>
@@ -81,11 +85,11 @@ export default function ImageField({
           )}
           {pending === "remove" && (
             <button type="button" className="button buttonGhost buttonSm" onClick={() => onChange(undefined)} disabled={disabled}>
-              Keep photo
+              Keep {noun}
             </button>
           )}
         </div>
-        <span className="hrMuted">{pending === "remove" ? "The photo will be removed when you save." : "JPG or PNG, up to 2 MB. Saved with the record."}</span>
+        <span className="hrMuted">{pending === "remove" ? `The ${noun} will be removed when you save.` : "JPG or PNG, up to 2 MB. Saved with the record."}</span>
         {error && <span className="fieldError">{error}</span>}
       </div>
     </div>

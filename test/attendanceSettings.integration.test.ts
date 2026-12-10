@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import mongoose, { Types } from "mongoose";
 import { roundPunch, roundingOf, assertMarkingDatesAllowed, assertHalfDayAllowed, dayStatusFromHours } from "@/lib/hr/attendancePolicy";
@@ -353,5 +353,43 @@ describe("Attendance Settings: saved, then enforced where attendance is written"
     const out = await monthPenalties(businessId, [emp!], 2031, 2);
     expect(out.get(String(empId))).toEqual({ lopDays: 0.5, lateDays: 0.5, earlyDays: 0 });
     expect((await monthPenalties(businessId, [emp!], 2031, 1)).size).toBe(0);
+  });
+
+  it("starts each day with a fresh check-in, or lets the next punch close last night's when set", async () => {
+    const { punch, myAttendance, withinCloseWindow } = await import("@/lib/hr/attendance");
+    const { Employee, Attendance } = await import("@/models/hr");
+    const worker = await Employee.create({ businessId, employeeCode: "EMP-R-2", name: "Night Worker", dateOfJoining: new Date("2020-01-01"), userId: ctx.userId });
+    const at = (iso: string) => vi.setSystemTime(new Date(iso)); // UTC; the workspace is on IST (+05:30)
+
+    expect(withinCloseWindow("22:00", "06:00", 8)).toBe(true);
+    expect(withinCloseWindow("22:00", "06:01", 8)).toBe(false);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      // 10 June, 22:00: check in, then forget to check out.
+      at("2031-06-10T16:30:00Z");
+      expect(await punch(ctx)).toMatchObject({ action: "CHECK_IN", date: "2031-06-10" });
+
+      // 11 June, 06:00. By default the date change resets the punch: this is the 11th's check-in.
+      at("2031-06-11T00:30:00Z");
+      expect((await myAttendance(ctx, 2031, 6)).today).toMatchObject({ date: "2031-06-11", checkIn: "", openFrom: null, missedCheckOut: "2031-06-10" });
+      expect(await punch(ctx)).toMatchObject({ action: "CHECK_IN", date: "2031-06-11" });
+      await Attendance.deleteOne({ businessId, employeeId: worker._id, date: toDay("2031-06-11") });
+
+      // Switched off, the same punch closes the 10th's check-in: 22:00 to 06:00.
+      await set({ punchResetOnDayChange: false, punchCloseWithinHours: 10 });
+      expect((await myAttendance(ctx, 2031, 6)).today).toMatchObject({ date: "2031-06-11", checkIn: "22:00", checkOut: "", openFrom: "2031-06-10", missedCheckOut: null });
+      expect(await punch(ctx)).toMatchObject({ action: "CHECK_OUT", date: "2031-06-10", workedMinutes: 480 });
+      expect((await Attendance.findOne({ businessId, employeeId: worker._id, date: toDay("2031-06-10") }))!.checkOut).toBe("06:00");
+
+      // An open check-in older than the limit doesn't hold the next day up.
+      at("2031-06-12T03:30:00Z"); // 12 June, 09:00
+      expect(await punch(ctx)).toMatchObject({ action: "CHECK_IN", date: "2031-06-12" });
+      at("2031-06-13T14:30:00Z"); // 13 June, 20:00: 35 hours later
+      expect(await punch(ctx)).toMatchObject({ action: "CHECK_IN", date: "2031-06-13" });
+    } finally {
+      vi.useRealTimers();
+      await set({ punchResetOnDayChange: true });
+    }
   });
 });

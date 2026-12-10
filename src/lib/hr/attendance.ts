@@ -6,6 +6,7 @@ import { recordAudit } from "@/lib/services/auditService";
 import type { AuthContext } from "@/lib/auth/context";
 import {
   toDay,
+  addDays,
   dayKey,
   eachDay,
   monthRange,
@@ -614,19 +615,57 @@ export async function monthlyRegister(ctx: AuthContext, year: number, month: num
 /* Self-service punch                                                  */
 /* ------------------------------------------------------------------ */
 
-/** Check in (first punch of the day) or check out (second), in the business's time zone. */
+/** Yesterday's check-in that has no check-out, if any. */
+function openPunchFromYesterday(businessId: Types.ObjectId, employeeId: Types.ObjectId, today: Date) {
+  return Attendance.findOne({
+    businessId,
+    employeeId,
+    date: addDays(today, -1),
+    checkIn: { $nin: [null, ""] },
+    $or: [{ checkOut: { $exists: false } }, { checkOut: { $in: [null, ""] } }],
+  });
+}
+
+/** True when `now` today is at most `hours` after yesterday's `checkIn` (both "HH:mm"). */
+export function withinCloseWindow(checkIn: string | undefined | null, now: string, hours: number): boolean {
+  const inMin = minutesOf(checkIn);
+  const nowMin = minutesOf(now);
+  return inMin !== null && nowMin !== null && nowMin + 24 * 60 - inMin <= hours * 60;
+}
+
+/**
+ * Check in (first punch of the day) or check out (second), in the business's
+ * time zone. A new date starts with a check-in even when yesterday's check-out
+ * was missed, unless Attendance Settings turn "Start each day with a fresh In
+ * punch" off: then a punch soon enough after yesterday's open check-in closes it.
+ */
 export async function punch(ctx: AuthContext) {
   const emp = await selfEmployee(ctx);
   const tz = await businessTimeZone(ctx.businessId);
   const date = todayIn(tz);
   const now = nowTimeIn(tz);
-  await assertPayrollOpen(ctx.businessId, [date]);
-
-  const cal = await loadCalendar(ctx.businessId, date, date);
-  const shift = ruleOn(shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id), date);
   const policy = await attendancePolicy(ctx.businessId);
   const rounding = roundingOf(policy);
   const rec = await Attendance.findOne({ businessId: ctx.businessId, employeeId: emp._id, date });
+
+  if (!policy.punchResetOnDayChange && !rec?.checkIn) {
+    const open = await openPunchFromYesterday(ctx.businessId, emp._id, date);
+    if (open && withinCloseWindow(open.checkIn, now, policy.punchCloseWithinHours)) {
+      const day = toDay(open.date);
+      await assertPayrollOpen(ctx.businessId, [day]);
+      const yCal = await loadCalendar(ctx.businessId, day, day);
+      const yShift = ruleOn(shiftFor(yCal, emp.shiftId, emp.holidayCalendarId, emp._id), day);
+      const times = computeTimes(yShift, open.checkIn, now, rounding);
+      const status = open.leaveApplicationId ? open.status : dayStatusFromHours(policy, statusFromHours(yShift, times.workedMinutes));
+      open.set({ checkOut: now, ...times, status, updatedBy: ctx.userId });
+      await open.save();
+      return { action: "CHECK_OUT" as const, time: now, date: dayKey(day), workedMinutes: times.workedMinutes, status };
+    }
+  }
+
+  await assertPayrollOpen(ctx.businessId, [date]);
+  const cal = await loadCalendar(ctx.businessId, date, date);
+  const shift = ruleOn(shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id), date);
 
   if (rec?.leaveApplicationId && rec.status === "LEAVE") {
     throw AppError.badRequest("You are on approved leave today.", "ON_LEAVE");
@@ -672,13 +711,21 @@ export async function myAttendance(ctx: AuthContext, year: number, month: number
   const { codes, summary } = summarizeMonth(emp, cal, days, map, penalty);
   const todayRec = await Attendance.findOne({ businessId: ctx.businessId, employeeId: emp._id, date: today }).lean<AnyDoc>();
   const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id);
+  // Yesterday's check-in still open: the next punch closes it (night-shift carry-over), or it is a missed check-out.
+  const policy = await attendancePolicy(ctx.businessId);
+  const open = await openPunchFromYesterday(ctx.businessId, emp._id, today);
+  const carried = open && !policy.punchResetOnDayChange && !todayRec?.checkIn && withinCloseWindow(open.checkIn, nowTimeIn(tz), policy.punchCloseWithinHours) ? open : null;
   return {
     today: {
       date: dayKey(today),
-      checkIn: todayRec?.checkIn ?? "",
-      checkOut: todayRec?.checkOut ?? "",
-      status: todayRec?.status ?? null,
+      checkIn: carried?.checkIn ?? todayRec?.checkIn ?? "",
+      checkOut: carried ? "" : (todayRec?.checkOut ?? ""),
+      status: carried ? carried.status : (todayRec?.status ?? null),
       shift: (({ name, startTime, endTime }) => ({ name, startTime, endTime }))(ruleOn(shift, today)),
+      /** The day the open check-in belongs to when it is yesterday's (the next punch checks out of that day). */
+      openFrom: carried ? dayKey(toDay(carried.date)) : null,
+      /** Yesterday's check-in that was never checked out, when each day starts afresh. */
+      missedCheckOut: open && !carried ? dayKey(toDay(open.date)) : null,
     },
     days: days.map((d, i) => ({
       date: dayKey(d),

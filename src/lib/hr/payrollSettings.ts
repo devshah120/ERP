@@ -6,7 +6,7 @@ import type { HrPayrollSettings, HrPfSettings, HrEsicSettings } from "@/lib/sett
 import { SalaryStructure, SalaryHead, PtSlab } from "@/models/hr";
 import type { AuthContext } from "@/lib/auth/context";
 import type { StatutoryRules } from "./payrollMath";
-import { splitSalary, monthlyGrossFrom, structureProblems, normalizeExtraHeads, type StructureLine } from "./salaryStructureMath";
+import { splitSalary, monthlyGrossFrom, structureProblems, normalizeExtraHeads, builtInHeadRules, BUILT_IN_HEADS, type BuiltInHead, type BuiltInHeadRule, type StructureLine } from "./salaryStructureMath";
 import { SALARY_HEADS, sameHeads } from "./salaryForm";
 import type { AnyDoc } from "./common";
 
@@ -21,10 +21,11 @@ const pct = (v: number) => new Decimal(v || 0).div(100);
 
 /** PF, ESI and PT rules for computePayslip, from the workspace's settings. */
 export async function statutoryRules(businessId: Types.ObjectId): Promise<StatutoryRules> {
-  const [pf, esi, slabs] = await Promise.all([
+  const [pf, esi, slabs, heads] = await Promise.all([
     getSettings<HrPfSettings>(businessId, "hr-pf-settings"),
     getSettings<HrEsicSettings>(businessId, "hr-esic-settings"),
     PtSlab.find({ businessId, deletedAt: null, status: "ACTIVE" }).sort({ minGross: 1 }).lean<AnyDoc[]>(),
+    loadBuiltInHeads(businessId),
   ]);
   const str = (v: unknown) => (v ? String(v) : "0");
   return {
@@ -38,7 +39,19 @@ export async function statutoryRules(businessId: Types.ObjectId): Promise<Statut
     esiEmployeeRate: pct(esi.employeeRate),
     esiEmployerRate: pct(esi.employerRate),
     ptSlabs: slabs.map((s) => ({ minGross: str(s.minGross), maxGross: str(s.maxGross), amount: str(s.amount), februaryAmount: str(s.februaryAmount) })),
+    heads,
   };
+}
+
+/** The built-in heads' names and PF / ESI treatment, as edited under Salary Heads. */
+export async function loadBuiltInHeads(businessId: Types.ObjectId): Promise<Record<BuiltInHead, BuiltInHeadRule>> {
+  return builtInHeadRules(await getSettings<Record<string, unknown>>(businessId, "hr-built-in-heads"));
+}
+
+/** The built-in heads as rows of the Salary Heads list. */
+export async function builtInHeadRows(businessId: Types.ObjectId) {
+  const rules = await loadBuiltInHeads(businessId);
+  return BUILT_IN_HEADS.map((code) => ({ code, name: rules[code].label, pfApplicable: rules[code].pfApplicable, esiApplicable: rules[code].esiApplicable, status: "ACTIVE" }));
 }
 
 /** Added heads of a salary, by code: refuses codes that are not a live head of the workspace's Salary Heads. */

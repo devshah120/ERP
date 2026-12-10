@@ -11,6 +11,7 @@ export const SETTINGS_APPROVALS: Record<string, string> = {
   "hr-payroll-settings": "hr-payroll-setup",
   "hr-pf-settings": "hr-payroll-setup",
   "hr-esic-settings": "hr-payroll-setup",
+  "hr-built-in-heads": "hr-payroll-setup",
 };
 
 function text(v: unknown): string {

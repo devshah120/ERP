@@ -765,6 +765,7 @@ const ROUTE_PERMISSIONS: Record<string, string> = {
   "/hr/settings/payroll": "hr-payroll-settings.view",
   "/hr/settings/pf": "hr-pf-settings.view",
   "/hr/settings/esic": "hr-esic-settings.view",
+  "/hr/settings/salary-heads": "hr-salary-heads.view",
   "/hr-salary-structures": "hr-salary-structures.view",
   "/hr-salary-heads": "hr-salary-heads.view",
   "/hr-pt-slabs": "hr-pt-slabs.view",

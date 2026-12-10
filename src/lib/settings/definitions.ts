@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { FieldConfig } from "@/lib/resources/ui/types";
 import { PRINT_DOC_TYPES } from "@/lib/printFormats/catalog";
+import { BUILT_IN_HEADS, BUILT_IN_HEAD_KEYS, COMPONENT_LABELS, DEFAULT_BUILT_IN_HEAD_RULES } from "@/lib/hr/salaryStructureMath";
 
 /**
  * Workspace settings, one section per settings screen.
@@ -108,6 +109,11 @@ export const attendanceRegularizationSchema = z.object({
   // Overtime Calculation (src/lib/hr/overtime.ts): per day, or the month's total set against the shift's hours.
   overtimeMethod: z.enum(["DAILY", "SUMMARY"]).default("DAILY"),
 
+  // Punching (src/lib/hr/attendance.ts, punch): on, every day starts with an In punch even when yesterday's Out was
+  // missed; off, the next punch within punchCloseWithinHours of an open In from the day before is its Out (night shifts).
+  punchResetOnDayChange: flag(true),
+  punchCloseWithinHours: z.coerce.number().int().min(1).max(23).default(16),
+
   // Leave cancellation (src/lib/hr/leave.ts, cancelLeave): defaults keep today's behaviour — any approved leave can be
   // cancelled, whenever, and its days go back to blank.
   leaveCancelAllowed: flag(true),
@@ -190,6 +196,24 @@ export const hrEsicSettingsSchema = z.object({
   employeeRate: percent(0.75),
   employerRate: percent(3.25),
 });
+
+/**
+ * Built-in Salary Heads: per head (`basic`, `hra`, `conv`, `special`, `other`) its payslip name and whether it is in
+ * PF / ESI wages. Read by payroll through builtInHeadRules(); the defaults are how payroll always worked.
+ */
+export const hrBuiltInHeadsSchema = z.object(
+  Object.fromEntries(
+    BUILT_IN_HEADS.flatMap((c) => {
+      const k = BUILT_IN_HEAD_KEYS[c];
+      const d = DEFAULT_BUILT_IN_HEAD_RULES[c];
+      return [
+        [`${k}Name`, z.string().trim().min(2, "At least 2 characters").max(60).default(d.label)],
+        [`${k}Pf`, flag(d.pfApplicable)],
+        [`${k}Esi`, flag(d.esiApplicable)],
+      ];
+    })
+  )
+);
 
 export interface SettingsSection {
   key: string;
@@ -387,6 +411,11 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSection> = {
     groups: [
       { title: "Basic", description: "What attendance may be marked.", fields: ["allowHalfDay", "markBackdatedApplicable", "markPastDaysLimit", "overtimeMethod"] },
       {
+        title: "Punching",
+        description: "What happens when someone checks in and forgets to check out (web and mobile punch).",
+        fields: ["punchResetOnDayChange", "punchCloseWithinHours"],
+      },
+      {
         title: "Regularization",
         description: "Which days employees may ask to have corrected, and how many.",
         fields: [
@@ -440,6 +469,20 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSection> = {
           { value: "SUMMARY", label: "Summary (the month's total set against the shift hours)" },
         ],
         hint: "Used by Payroll → Overtime Calculation",
+      },
+      {
+        name: "punchResetOnDayChange",
+        label: "Start each day with a fresh In punch",
+        type: "checkbox",
+        fullWidth: true,
+        hint: "On: when the date changes the punch resets, so someone who forgot to check out can check in again the next day; the missed check-out is left for a correction request. Off: the first punch of the next day closes the open check-in (for night shifts that end after midnight)",
+      },
+      {
+        name: "punchCloseWithinHours",
+        label: "Close an open check-in within (hours)",
+        type: "number",
+        hint: "A punch more than this many hours after the open check-in starts a new day instead",
+        showWhen: { field: "punchResetOnDayChange", values: ["false"] },
       },
       { name: "roundBeforeIn", label: "Before shift in time (minutes)", type: "number", hint: "Punching in this early counts as the shift start" },
       { name: "roundAfterIn", label: "After shift in time (minutes)", type: "number", hint: "Punching in this late counts as the shift start" },
@@ -543,6 +586,31 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSection> = {
       { name: "wageCeiling", label: "Wage ceiling (₹)", type: "number", hint: "By law ₹25,000 from 17 September 2026, ₹15,000 before" },
       { name: "capAtCeiling", label: "Deduct PF up to ceiling only", type: "checkbox", fullWidth: true, hint: "Off: PF on the whole earned basic" },
     ],
+  },
+  "hr-built-in-heads": {
+    key: "hr-built-in-heads",
+    viewPermission: "hr-salary-heads.view",
+    editPermission: "hr-salary-heads.edit",
+    title: "Built-in Salary Heads",
+    description: "Basic, HRA, Conveyance, Special and Other allowance: the name each shows on payslips, and whether it counts towards PF and ESI wages.",
+    usedBy:
+      "Payslips generated from now on and full and final settlements. Approved payslips keep the names and amounts they were made with. The codes can't change: each head is a salary field on the employee.",
+    schema: hrBuiltInHeadsSchema,
+    back: { href: "/hr-salary-heads", label: "Salary Heads" },
+    help: "hr-salary-heads",
+    tabs: true,
+    groups: BUILT_IN_HEADS.map((c) => {
+      const k = BUILT_IN_HEAD_KEYS[c];
+      return { title: COMPONENT_LABELS[c], description: `Code ${c}.`, fields: [`${k}Name`, `${k}Pf`, `${k}Esi`] };
+    }),
+    fields: BUILT_IN_HEADS.flatMap((c): FieldConfig[] => {
+      const k = BUILT_IN_HEAD_KEYS[c];
+      return [
+        { name: `${k}Name`, label: "Name on payslips", type: "text", required: true, placeholder: COMPONENT_LABELS[c] },
+        { name: `${k}Pf`, label: "Counts towards PF wages", type: "checkbox", fullWidth: true, hint: c === "BASIC" ? "Off: no PF on basic (only on heads that are ticked)" : "e.g. dearness allowance; PF is then on basic plus this head" },
+        { name: `${k}Esi`, label: "Counts towards ESI wages", type: "checkbox", fullWidth: true, hint: "Off: left out of ESI wages and of the gross that decides whether ESI applies" },
+      ];
+    }),
   },
   "hr-esic-settings": {
     key: "hr-esic-settings",

@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import Decimal from "decimal.js";
-import { splitSalary, structureProblems, monthlyGrossFrom, structureGross, normalizeExtraHeads, extraHeadsKey, HEAD_FIELDS, type StructureLine } from "@/lib/hr/salaryStructureMath";
+import { splitSalary, structureProblems, monthlyGrossFrom, structureGross, normalizeExtraHeads, extraHeadsKey, builtInHeadRules, DEFAULT_BUILT_IN_HEAD_RULES, HEAD_FIELDS, type StructureLine } from "@/lib/hr/salaryStructureMath";
 import { previewSalary, amountFromHeads, sameHeads } from "@/lib/hr/salaryForm";
 import { computePayslip, ptFromSlabs, DEFAULT_RULES, type SalaryStructure, type StatutoryRules } from "@/lib/hr/payrollMath";
-import { hrPfSettingsSchema, hrEsicSettingsSchema, hrPayrollSettingsSchema } from "@/lib/settings/definitions";
+import { hrPfSettingsSchema, hrEsicSettingsSchema, hrPayrollSettingsSchema, hrBuiltInHeadsSchema } from "@/lib/settings/definitions";
 
 const STANDARD: StructureLine[] = [
   { component: "BASIC", calcType: "PERCENT_OF_GROSS", value: 50 },
@@ -122,6 +122,36 @@ describe("payslip with added salary heads", () => {
     // ESI: full gross without LTA is 17,200 (within 21,000); ESI wages leave the earned LTA out.
     expect(r.grossEarnings.toFixed(2)).toBe("18180.00");
     expect(r.esiWages.toFixed(2)).toBe("15480.00");
+  });
+});
+
+describe("payslip with edited built-in heads", () => {
+  const s = structure({ basic: "8000", hra: "3200", conveyance: "1600", specialAllowance: "4000" });
+  const earned = (r: ReturnType<typeof computePayslip>, code: string) => r.earnings.find((l) => l.code === code);
+
+  it("pays exactly as before when nothing was edited", () => {
+    const saved = builtInHeadRules(hrBuiltInHeadsSchema.parse({}));
+    expect(saved).toEqual(DEFAULT_BUILT_IN_HEAD_RULES);
+    const before = computePayslip({ ...base, structure: s });
+    const after = computePayslip({ ...base, structure: s, rules: { ...DEFAULT_RULES, heads: saved } });
+    expect(after.pfWages.toFixed(2)).toBe(before.pfWages.toFixed(2));
+    expect(after.esiWages.toFixed(2)).toBe(before.esiWages.toFixed(2));
+    expect(earned(after, "HRA")?.label).toBe("House rent allowance");
+  });
+
+  it("uses the new names and PF / ESI flags", () => {
+    const heads = builtInHeadRules(hrBuiltInHeadsSchema.parse({ basicName: "Basic salary", hraPf: true, convEsi: false }));
+    const r = computePayslip({ ...base, lopDays: 3, structure: s, rules: { ...DEFAULT_RULES, pfCapAtCeiling: false, heads } });
+    expect(earned(r, "BASIC")?.label).toBe("Basic salary");
+    // PF on basic + HRA earned: (7200 + 2880).
+    expect(r.pfWages.toFixed(2)).toBe("10080.00");
+    // ESI leaves conveyance out: gross 15,120 less earned conveyance 1,440.
+    expect(r.grossEarnings.toFixed(2)).toBe("15120.00");
+    expect(r.esiWages.toFixed(2)).toBe("13680.00");
+    // Basic out of PF: no PF at all when no head counts.
+    const noPf = computePayslip({ ...base, structure: s, rules: { ...DEFAULT_RULES, heads: builtInHeadRules({ basicPf: false }) } });
+    expect(noPf.pfWages.toFixed(2)).toBe("0.00");
+    expect(ded(noPf, "PF")).toBeUndefined();
   });
 });
 

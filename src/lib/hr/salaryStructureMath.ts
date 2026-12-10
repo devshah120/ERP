@@ -63,6 +63,39 @@ export const COMPONENT_LABELS: Record<BuiltInHead, string> = {
   OTHER: "Other allowance",
 };
 
+/**
+ * How payroll treats a built-in head: its name on payslips, and whether it
+ * counts in PF wages and in ESI wages. Edited under Salary Heads (the
+ * "hr-built-in-heads" settings section, fields `<key>Name`, `<key>Pf`, `<key>Esi`).
+ */
+export interface BuiltInHeadRule {
+  label: string;
+  pfApplicable: boolean;
+  esiApplicable: boolean;
+}
+
+/** The settings field prefix of each built-in head. */
+export const BUILT_IN_HEAD_KEYS: Record<BuiltInHead, string> = { BASIC: "basic", HRA: "hra", CONV: "conv", SPECIAL: "special", OTHER: "other" };
+
+/** As payroll always worked: basic alone in PF wages, every built-in head in ESI wages. */
+export const DEFAULT_BUILT_IN_HEAD_RULES = Object.fromEntries(
+  BUILT_IN_HEADS.map((c) => [c, { label: COMPONENT_LABELS[c], pfApplicable: c === "BASIC", esiApplicable: true }])
+) as Record<BuiltInHead, BuiltInHeadRule>;
+
+/** The built-in heads' rules from the saved settings section; anything missing keeps its default. */
+export function builtInHeadRules(settings?: Record<string, unknown> | null): Record<BuiltInHead, BuiltInHeadRule> {
+  return Object.fromEntries(
+    BUILT_IN_HEADS.map((c) => {
+      const k = BUILT_IN_HEAD_KEYS[c];
+      const def = DEFAULT_BUILT_IN_HEAD_RULES[c];
+      const name = typeof settings?.[`${k}Name`] === "string" ? String(settings[`${k}Name`]).trim() : "";
+      const pf = settings?.[`${k}Pf`];
+      const esi = settings?.[`${k}Esi`];
+      return [c, { label: name || def.label, pfApplicable: typeof pf === "boolean" ? pf : def.pfApplicable, esiApplicable: typeof esi === "boolean" ? esi : def.esiApplicable }];
+    })
+  ) as Record<BuiltInHead, BuiltInHeadRule>;
+}
+
 export const CALC_TYPE_LABELS: Record<StructureCalcType, string> = {
   PERCENT_OF_GROSS: "% of gross",
   PERCENT_OF_BASIC: "% of basic",

@@ -151,8 +151,14 @@ export interface ResourceUi {
   help?: string;
   /**
    * Rows the system provides rather than the master (e.g. the built-in salary heads),
-   * listed first with a "Built-in" badge and no select, edit or delete. Keyed like the
+   * listed first with a "Built-in" badge and no select or delete. Keyed like the
    * columns; hidden while searching or filtering, and only on the first page.
    */
   fixedRows?: Record<string, unknown>[];
+  /**
+   * Where the fixed rows' current values come from (a GET answering `{ items }`, reloaded
+   * with the list; `fixedRows` shows until it answers) and the screen that edits them,
+   * offered as an Edit button to holders of `editPermission`.
+   */
+  fixedRowsSource?: { url: string; editHref: string; editPermission: string };
 }

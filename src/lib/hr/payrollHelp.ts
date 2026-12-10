@@ -113,6 +113,7 @@ export const PAYROLL_HELP: Record<string, HelpTopic> = {
       "Add a line for it in a Salary Structure (% of gross, % of basic, fixed, or the balance). Employees on that structure get its amount under Additional heads when their salary is split.",
       "Payroll pays it every month like the built-in heads, less loss-of-pay days. Salary revisions on the History tab can change it, and a backdated raise is paid as arrears.",
       "A head in use can't be deleted: take it out of the structures and employees first, or mark it inactive.",
+      "The five built-in heads are listed first. Use Edit on any of them to rename it on payslips or change whether it counts towards PF and ESI wages; their codes stay fixed.",
     ],
     example: {
       title: "Basic 40% of gross, DA 10% of basic (in PF wages), on ₹30,000",

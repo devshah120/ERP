@@ -15,6 +15,8 @@ import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
 import type { LeaveBalance } from "@/components/hr/LeaveForm";
 import Select from "@/components/ui/Select";
+import LeaveBalanceImport from "@/components/hr/LeaveBalanceImport";
+import { IconUpload } from "@/components/icons";
 
 interface Table {
   year: number;
@@ -53,6 +55,8 @@ export default function LeaveBalancesPage() {
   const [carry, setCarry] = useState<CarryPreview | null>(null);
   const [carryBusy, setCarryBusy] = useState(false);
   const [carryError, setCarryError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importYear, setImportYear] = useState(year);
 
   useEffect(() => {
     const t = setTimeout(() => setApplied(query), 300);
@@ -153,9 +157,13 @@ export default function LeaveBalancesPage() {
               </button>
             )}
             {hasPermission("hr-leave-balance-upload.view") && (
-              <Link href="/hr/leaves/balances/upload" className="button buttonSecondary">
-                Upload sheet
-              </Link>
+              <button type="button" className="button buttonSecondary" onClick={() => {
+                  setImportYear(year);
+                  setImporting(true);
+                }}
+                title="Set granted and carried-forward days for many employees from an Excel sheet">
+                <IconUpload /> Import
+              </button>
             )}
             <Link href="/hr-leave-types" className="button buttonSecondary">
               Leave types
@@ -349,6 +357,33 @@ export default function LeaveBalancesPage() {
               <input id="al-notes" className="input" value={editing.notes} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} placeholder="e.g. extra days agreed at joining" />
             </div>
           </div>
+        </Modal>
+      )}
+
+      {importing && (
+        <Modal
+          title="Import leave balances"
+          subtitle="Days granted and carried forward per employee and leave type, from Excel. Nothing is saved until you upload."
+          onClose={() => setImporting(false)}
+          width="52rem"
+          saveKey={false}
+          footer={
+            <button type="button" className="button buttonSecondary" onClick={() => setImporting(false)}>
+              Close
+            </button>
+          }
+        >
+          <LeaveBalanceImport
+            plain
+            year={importYear}
+            onYearChange={setImportYear}
+            canEdit={hasPermission("hr-leave-balance-upload.edit")}
+            onSaved={() => {
+              // Show the year just imported (changing the year reloads by itself).
+              if (importYear !== year) setYear(importYear);
+              else load();
+            }}
+          />
         </Modal>
       )}
     </>

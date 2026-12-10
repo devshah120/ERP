@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { DEFAULT_BUILT_IN_HEAD_RULES, type BuiltInHead, type BuiltInHeadRule } from "./salaryStructureMath";
 
 /**
  * Payslip arithmetic, kept pure (no database) so it can be unit-tested and so
@@ -38,6 +39,8 @@ export interface StatutoryRules {
   esiEmployerRate: Decimal.Value;
   /** Professional-tax slabs on earned gross; empty = each employee's fixed monthly amount. */
   ptSlabs: { minGross: Decimal.Value; maxGross: Decimal.Value; amount: Decimal.Value; februaryAmount: Decimal.Value }[];
+  /** Names and PF / ESI treatment of the built-in heads (Salary Heads); left out, basic alone is in PF wages and every built-in head in ESI wages. */
+  heads?: Record<BuiltInHead, BuiltInHeadRule>;
 }
 
 export const DEFAULT_RULES: StatutoryRules = {
@@ -137,28 +140,22 @@ export function computePayslip(input: PayslipInput): PayslipResult {
   const ratio = payable.div(days);
   const prorate = (v: Decimal.Value) => money(new Decimal(v || 0).times(ratio));
 
-  const components: [string, string, Decimal.Value][] = [
-    ["BASIC", "Basic", s.basic],
-    ["HRA", "House rent allowance", s.hra],
-    ["CONV", "Conveyance", s.conveyance],
-    ["SPECIAL", "Special allowance", s.specialAllowance],
-    ["OTHER", "Other allowance", s.otherAllowance],
-  ];
+  const rules = r.heads ?? DEFAULT_BUILT_IN_HEAD_RULES;
+  const builtIn = (code: BuiltInHead, full: Decimal.Value) => ({ code, label: rules[code].label, full: money(full), amount: prorate(full), esiApplicable: rules[code].esiApplicable, pfApplicable: rules[code].pfApplicable });
+  const components = [builtIn("BASIC", s.basic), builtIn("HRA", s.hra), builtIn("CONV", s.conveyance), builtIn("SPECIAL", s.specialAllowance), builtIn("OTHER", s.otherAllowance)];
   const extraHeads = (s.extraHeads ?? []).map((h) => ({ ...h, full: money(h.amount), amount: prorate(h.amount) }));
-  const earnings: PayLine[] = [
-    ...components.map(([code, label, full]) => ({ code, label, amount: prorate(full) })),
-    ...extraHeads.map((h) => ({ code: h.code, label: h.label, amount: h.amount })),
-  ].filter((l) => l.amount.gt(0));
+  const heads = [...components, ...extraHeads];
+  const earnings: PayLine[] = heads.map((h) => ({ code: h.code, label: h.label, amount: h.amount })).filter((l) => l.amount.gt(0));
   const variables = (input.variables ?? []).map((v) => ({ ...v, amount: money(v.amount) })).filter((v) => v.amount.gt(0));
   for (const v of variables.filter((x) => x.kind === "EARNING")) earnings.push({ code: v.code, label: v.label, amount: v.amount });
   const gross = earnings.reduce((t, l) => t.plus(l.amount), new Decimal(0));
   // Variable earnings that ESI does not cover (e.g. an annual bonus) stay out of ESI wages.
-  // So do added heads marked as outside ESI, in both the wages and the gross that decides eligibility.
-  const noEsiHeads = extraHeads.filter((h) => h.esiApplicable === false);
+  // So do heads marked as outside ESI, in both the wages and the gross that decides eligibility.
+  const noEsiHeads = heads.filter((h) => h.esiApplicable === false);
   const esiExcluded = [...variables.filter((x) => x.kind === "EARNING" && x.esiApplicable === false), ...noEsiHeads].reduce((t, v) => t.plus(v.amount), new Decimal(0));
-  const fullGross = [...components.map(([, , v]) => new Decimal(v || 0)), ...extraHeads.filter((h) => h.esiApplicable !== false).map((h) => h.full)].reduce((t, v) => t.plus(v), new Decimal(0));
-  // PF is on basic plus any added head that counts for PF (e.g. dearness allowance).
-  const earnedBasic = (earnings.find((l) => l.code === "BASIC")?.amount ?? new Decimal(0)).plus(extraHeads.filter((h) => h.pfApplicable).reduce((t, h) => t.plus(h.amount), new Decimal(0)));
+  const fullGross = heads.filter((h) => h.esiApplicable !== false).reduce((t, h) => t.plus(h.full), new Decimal(0));
+  // PF is on the heads that count for PF: basic by default, plus e.g. dearness allowance.
+  const earnedBasic = heads.filter((h) => h.pfApplicable).reduce((t, h) => t.plus(h.amount), new Decimal(0));
 
   const deductions: PayLine[] = [];
   const employer: PayLine[] = [];

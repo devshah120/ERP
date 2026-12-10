@@ -43,7 +43,17 @@ interface Me {
 }
 
 interface MyAttendance {
-  today: { date: string; checkIn: string; checkOut: string; status: string | null; shift: { name: string; startTime: string; endTime: string } };
+  today: {
+    date: string;
+    checkIn: string;
+    checkOut: string;
+    status: string | null;
+    shift: { name: string; startTime: string; endTime: string };
+    /** Set when the open check-in is yesterday's and the next punch checks out of it (night shifts). */
+    openFrom?: string | null;
+    /** Yesterday's check-in that was never checked out. */
+    missedCheckOut?: string | null;
+  };
   days: { date: string; day: number; weekday: number; code: string; checkIn: string; checkOut: string; holiday: string | null }[];
   summary: { present: number; absent: number; halfDays: number; paidLeave: number; unpaidLeave: number; holidays: number; weeklyOffs: number; unmarked: number; lateDays: number; lopDays: number };
   pendingLeaves: number;
@@ -102,6 +112,12 @@ export default function MyWorkspace({ section }: { section: MySection }) {
     if (!me) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     loadAtt();
+    // A tab left open overnight would still show yesterday's punch: reload whenever it comes back into view.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") loadAtt();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, [me, loadAtt]);
 
   async function punch() {
@@ -167,7 +183,7 @@ export default function MyWorkspace({ section }: { section: MySection }) {
                 </div>
                 <div className="punchTimes" style={{ marginTop: "0.5rem" }}>
                   <div>
-                    <span className="hrMuted">In</span>
+                    <span className="hrMuted">In{t?.openFrom ? ` (${fmtDate(t.openFrom)})` : ""}</span>
                     <strong>{t?.checkIn || "--:--"}</strong>
                   </div>
                   <div>
@@ -183,6 +199,14 @@ export default function MyWorkspace({ section }: { section: MySection }) {
                     </div>
                   )}
                 </div>
+                {t?.missedCheckOut && (
+                  <div className="hrMuted" style={{ marginTop: "0.5rem" }}>
+                    You didn&apos;t check out on {fmtDate(t.missedCheckOut)}.{" "}
+                    <Link href="/hr/me/attendance" className="textLink">
+                      Request a correction
+                    </Link>
+                  </div>
+                )}
               </div>
               <button type="button" className="button buttonPrimary punchButton" onClick={punch} disabled={punching || !att || Boolean(t?.checkIn && t?.checkOut)}>
                 {punching && <span className="spinner" />} {punchLabel}

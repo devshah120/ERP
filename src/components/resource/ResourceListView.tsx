@@ -139,6 +139,22 @@ export default function ResourceListView({ config }: { config: ResourceUi }) {
     load();
   }, [load]);
 
+  // System rows whose values the workspace can change (e.g. renamed built-in salary heads): reloaded with the list.
+  const [liveFixedRows, setLiveFixedRows] = useState<Record<string, unknown>[] | null>(null);
+  const fixedRowsUrl = config.fixedRowsSource?.url;
+  useEffect(() => {
+    if (!fixedRowsUrl || !result) return;
+    let cancelled = false;
+    apiFetch<{ items: Record<string, unknown>[] }>(fixedRowsUrl)
+      .then((r) => {
+        if (!cancelled) setLiveFixedRows(r.items);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [fixedRowsUrl, result]);
+
   // Reference columns show the linked record's name, not its id. Each master
   // is fetched once; a failure just leaves the cell as "—".
   const [refLabels, setRefLabels] = useState<Record<string, Map<string, string>>>({});
@@ -308,8 +324,9 @@ export default function ResourceListView({ config }: { config: ResourceUi }) {
 
   const columnFilterCount = Object.values(filters).filter(Boolean).length + (statusColumn && status ? 1 : 0);
   const hasFilters = Boolean(query || status || columnFilterCount > 0);
-  // System-provided rows (e.g. built-in salary heads): read-only, first page, unfiltered list only.
-  const fixedRows = result && !error && !hasFilters && page === 1 ? (config.fixedRows ?? []) : [];
+  // System-provided rows (e.g. built-in salary heads): no select or delete, first page, unfiltered list only.
+  const fixedRows = result && !error && !hasFilters && page === 1 ? (liveFixedRows ?? config.fixedRows ?? []) : [];
+  const fixedEdit = config.fixedRowsSource && hasPermission(config.fixedRowsSource.editPermission) ? config.fixedRowsSource.editHref : null;
 
   const exportParams = () => {
     const p = new URLSearchParams();
@@ -557,7 +574,13 @@ export default function ResourceListView({ config }: { config: ResourceUi }) {
                     </td>
                   );
                 })}
-                <td className="actionCell" />
+                <td className="actionCell">
+                  {fixedEdit && (
+                    <Link href={fixedEdit} className="button buttonGhost buttonSm" title={`Edit ${String(record.name ?? "")}`}>
+                      Edit
+                    </Link>
+                  )}
+                </td>
               </tr>
             ))}
             {!loading && !error && rows.length === 0 && fixedRows.length > 0 && (

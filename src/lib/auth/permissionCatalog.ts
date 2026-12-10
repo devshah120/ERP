@@ -305,6 +305,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     label: "HR · Contract labour",
     modules: [
       m("hr-contractors", "Contractors"),
+      m("hr-contractor-salary-structure", "Assign salary structure to contractors", ["view", "edit"]),
       m("hr-contractor-tree", "Contractor tree", VIEW),
       m("hr-contract-workers", "Contract workers"),
       m("hr-contract-attendance", "Labour attendance", ["view", "edit"]),
@@ -404,7 +405,7 @@ export function isSelfServiceKey(key: string): boolean {
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 12;
+export const PERMISSIONS_VERSION = 13;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
 export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
@@ -615,6 +616,14 @@ function legacyGrantsV12(): Record<string, string[]> {
   };
 }
 
+/** Version 13: Assign Salary Structure to Contractors, opened until then by the contractor rights. */
+function legacyGrantsV13(): Record<string, string[]> {
+  return {
+    "hr-contractor-salary-structure.view": ["hr-contractors.view"],
+    "hr-contractor-salary-structure.edit": ["hr-contractors.edit"],
+  };
+}
+
 /**
  * Grants per catalog version. A role is given only the grants of versions
  * newer than its own, so a right revoked after an earlier upgrade is never
@@ -633,6 +642,7 @@ export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<s
   10: legacyGrantsV10(),
   11: legacyGrantsV11(),
   12: legacyGrantsV12(),
+  13: legacyGrantsV13(),
 };
 
 /** Every legacy grant of every version (new key → old keys). */

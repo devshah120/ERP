@@ -180,6 +180,7 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: IconTool,
         children: [
           { href: "/hr-contractors", label: "Contractors", enabled: true, createHref: "/hr-contractors/new", keywords: "contractor thekedar labour agency sub contractor licence bulk import" },
+          { href: "/hr/contract-labour/salary-structure", label: "Assign Salary Structure", enabled: true, keywords: "assign salary structure contractor wages basic da hra heads split wage sheet" },
           { href: "/hr-contract-workers", label: "Workers", enabled: true, createHref: "/hr-contract-workers/new", keywords: "contract worker labour mazdoor bulk upload import excel" },
           { href: "/hr/contract-labour/attendance", label: "Labour Attendance", enabled: true, keywords: "contract worker attendance daily muster present absent in out overtime" },
           { href: "/hr/contract-labour/attendance/monthly", label: "Monthly Attendance", enabled: true, keywords: "contract worker contractor monthly attendance whole month worker wise bulk mark" },
@@ -784,6 +785,7 @@ const ROUTE_PERMISSIONS: Record<string, string> = {
   "/hr/claims": "hr-claims.view",
   "/hr/claims/settlement": "hr-claim-settlement.view",
   "/hr-contractors": "hr-contractors.view",
+  "/hr/contract-labour/salary-structure": "hr-contractor-salary-structure.view",
   "/hr-contract-workers": "hr-contract-workers.view",
   "/hr/contract-labour/attendance": "hr-contract-attendance.view",
   "/hr/contract-labour/attendance/monthly": "hr-contract-attendance-monthly.view",

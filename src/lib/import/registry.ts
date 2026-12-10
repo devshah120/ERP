@@ -197,6 +197,13 @@ IMPORTS["hr-contractors"] = {
     { header: "Account Number", path: "bankAccountNumber", example: "50100123456789" },
     { header: "IFSC", path: "ifscCode", example: "HDFC0001234" },
     { header: "Day Wage", path: "defaultDailyWage", type: "money", example: "550" },
+    {
+      header: "Salary Structure",
+      path: "salaryStructureId",
+      hint: "Code or name of a salary structure (must already exist); splits the wages into heads. Blank = not split",
+      example: "",
+      lookup: { resource: "hr-salary-structures", matchField: ["code", "name"], label: "Salary structure" },
+    },
     { header: "Overtime Paid At", path: "overtimeRateType", hint: "MULTIPLIER (× hourly wage) or FIXED (rate per hour)", example: "MULTIPLIER" },
     { header: "Overtime Multiple", path: "overtimeMultiplier", type: "number", hint: "2 = double rate", example: "2" },
     { header: "Overtime Rate Per Hour", path: "overtimeRatePerHour", type: "money", hint: "Used when Overtime Paid At is FIXED", example: "" },

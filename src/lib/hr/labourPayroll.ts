@@ -15,6 +15,7 @@ import { incentiveNotInWages } from "./labourIncentive";
 import { labourRegister } from "./labourMonth";
 import { postLabourAccrual, postLabourPayment, reverseLabourAccrual, labourVoucherState } from "./labourPosting";
 import { payrollAccountingOn } from "./payrollPosting";
+import { currentStructureKeys, loadLabourStructures, runStructureKey, splitLabourWages, type LabourStructure, type WageHead } from "./labourHeads";
 import type { ApprovedRun } from "./attendance";
 import { monthLabel, monthQuery, nextHrNumber, objectId, type AnyDoc } from "./common";
 
@@ -91,7 +92,7 @@ interface Deduction {
   note: string;
 }
 
-function slipDoc(businessId: Types.ObjectId, runId: Types.ObjectId | null, r: OvertimeRow, ded?: Deduction) {
+function slipDoc(businessId: Types.ObjectId, runId: Types.ObjectId | null, r: OvertimeRow, ded?: Deduction, heads: WageHead[] = []) {
   const gross = d(r.wages).plus(r.overtimeAmount).plus(r.incentiveAmount);
   const deduction = ded?.amount ?? ZERO;
   return {
@@ -105,6 +106,7 @@ function slipDoc(businessId: Types.ObjectId, runId: Types.ObjectId | null, r: Ov
     payableDays: Number(r.payableDays),
     dailyWage: toDecimal128(d(r.dailyWage)),
     wages: toDecimal128(d(r.wages)),
+    heads: heads.map((h) => ({ code: h.code, name: h.name, amount: toDecimal128(h.amount) })),
     overtimeDays: r.overtimeDays,
     overtimeMinutes: r.overtimeMinutes,
     overtimeRate: toDecimal128(d(r.overtimeRate)),
@@ -150,18 +152,54 @@ const notDraft = () => AppError.conflict("This labour payroll is no longer a dra
 const changedMeanwhile = () => AppError.conflict("This labour payroll was changed by someone else. Refresh the page.", "LABOUR_PAYROLL_CHANGED");
 
 /**
+ * Each worker's wages split by the contractor's salary structure, and the
+ * workers whose wages it can't split (left unsplit, named in `problem`).
+ */
+function splitAll(structure: LabourStructure | undefined, rows: OvertimeRow[]) {
+  const heads = new Map<string, WageHead[]>();
+  const failed: string[] = [];
+  let reason = "";
+  if (structure) {
+    for (const r of rows) {
+      try {
+        heads.set(r.workerId, splitLabourWages(structure, r.wages));
+      } catch (err) {
+        failed.push(r.name);
+        reason ||= err instanceof Error ? err.message : String(err);
+      }
+    }
+  }
+  const problem = failed.length > 0 ? `${structure?.name}: the wages of ${failed.slice(0, 5).join(", ")}${failed.length > 5 ? ` and ${failed.length - 5} more` : ""} are not split. ${reason}` : "";
+  return { heads, problem };
+}
+
+/**
  * Writes a draft's slips and totals from `rows`, keeping the deductions typed
- * in. Returns the workers whose deduction went because they have no wages now.
+ * in, with the wages split by the contractor's salary structure. Returns the
+ * workers whose deduction went because they have no wages now.
  */
 async function writeDraft(ctx: AuthContext, runId: Types.ObjectId, contractor: AnyDoc, rows: OvertimeRow[], session: ClientSession): Promise<string[]> {
   const old = await LabourWageSlip.find({ businessId: ctx.businessId, runId, deduction: { $gt: 0 } }, { workerId: 1, worker: 1, deduction: 1, deductionNote: 1 })
     .session(session)
     .lean<AnyDoc[]>();
   const kept = new Map<string, Deduction>(old.map((s) => [String(s.workerId), { amount: d(s.deduction), note: s.deductionNote ?? "" }]));
-  const slips = rows.map((r) => slipDoc(ctx.businessId, runId, r, kept.get(r.workerId)));
+  const structure = contractor.salaryStructureId
+    ? (await loadLabourStructures(ctx.businessId, [contractor.salaryStructureId])).get(String(contractor.salaryStructureId))
+    : undefined;
+  const { heads, problem } = splitAll(structure, rows);
+  const slips = rows.map((r) => slipDoc(ctx.businessId, runId, r, kept.get(r.workerId), heads.get(r.workerId)));
   const res = await LabourPayrollRun.updateOne(
     { _id: runId, businessId: ctx.businessId, status: "DRAFT" },
-    { $set: { ...runTotals(slips), contractor: contractorSnapshot(contractor), updatedBy: ctx.userId } },
+    {
+      $set: {
+        ...runTotals(slips),
+        contractor: contractorSnapshot(contractor),
+        salaryStructureId: structure ? new Types.ObjectId(structure.id) : null,
+        salaryStructure: structure ? { code: structure.code, name: structure.name, updatedAt: structure.updatedAt } : null,
+        headsProblem: problem,
+        updatedBy: ctx.userId,
+      },
+    },
     { session }
   );
   if (res.matchedCount === 0) throw notDraft();
@@ -170,6 +208,9 @@ async function writeDraft(ctx: AuthContext, runId: Types.ObjectId, contractor: A
   const now = new Set(rows.map((r) => r.workerId));
   return old.filter((s) => !now.has(String(s.workerId))).map((s) => (s.worker?.name as string) ?? "a worker");
 }
+
+/** The contractor's salary structure was changed (or edited) after this draft was split. */
+const structureChanged = (run: AnyDoc, keys: Map<string, string>) => (keys.get(String(run.contractorId)) ?? "") !== runStructureKey(run);
 
 async function loadRun(ctx: AuthContext, id: string): Promise<AnyDoc> {
   if (!Types.ObjectId.isValid(id)) throw AppError.notFound("Labour payroll not found");
@@ -220,8 +261,13 @@ export async function generateLabourPayroll(ctx: AuthContext, input: z.infer<typ
   }
 
   const drafts = runs.filter((r) => r.status === "DRAFT");
-  const slips = await LabourWageSlip.find({ businessId: ctx.businessId, runId: { $in: drafts.map((r) => r._id) } }).lean<AnyDoc[]>();
-  const stale = drafts.filter((r) => staleWorkers(slips.filter((s) => String(s.runId) === String(r._id)), rowsBy.get(String(r.contractorId)) ?? []).length > 0);
+  const [slips, keys] = await Promise.all([
+    LabourWageSlip.find({ businessId: ctx.businessId, runId: { $in: drafts.map((r) => r._id) } }).lean<AnyDoc[]>(),
+    currentStructureKeys(ctx.businessId, drafts.map((r) => r.contractorId)),
+  ]);
+  const stale = drafts.filter(
+    (r) => structureChanged(r, keys) || staleWorkers(slips.filter((s) => String(s.runId) === String(r._id)), rowsBy.get(String(r.contractorId)) ?? []).length > 0
+  );
   const started = new Set(runs.map((r) => String(r.contractorId)));
   const fresh = [...rowsBy.keys()].filter((id) => !started.has(id));
   if (fresh.length === 0 && stale.length === 0) {
@@ -336,7 +382,10 @@ export async function rejectLabourRunApproval(ctx: AuthContext, id: string, note
 export async function approveLabourRun(ctx: AuthContext, id: string) {
   const run = await loadRun(ctx, id);
   if (run.status !== "DRAFT") throw notDraft();
-  const [slips, live] = await Promise.all([slipsOf(ctx, run._id), liveRows(ctx, run)]);
+  const [slips, live, keys] = await Promise.all([slipsOf(ctx, run._id), liveRows(ctx, run), currentStructureKeys(ctx.businessId, [run.contractorId])]);
+  if (structureChanged(run, keys)) {
+    throw new AppError("The contractor's salary structure changed after these wages were calculated. Recalculate before approving.", 409, "LABOUR_PAYROLL_STALE");
+  }
   const stale = staleWorkers(slips, live);
   if (stale.length > 0) {
     throw new AppError(
@@ -492,7 +541,11 @@ export async function labourPayrollMonth(ctx: AuthContext, year: number, month: 
   ]);
   const live = report.rows.filter(onSheet);
   const runs = all.filter((r) => r.status !== "CANCELLED");
-  const slips = await LabourWageSlip.find({ businessId: ctx.businessId, runId: { $in: runs.filter((r) => r.status === "DRAFT").map((r) => r._id) } }).lean<AnyDoc[]>();
+  const draftRuns = runs.filter((r) => r.status === "DRAFT");
+  const [slips, keys] = await Promise.all([
+    LabourWageSlip.find({ businessId: ctx.businessId, runId: { $in: draftRuns.map((r) => r._id) } }).lean<AnyDoc[]>(),
+    currentStructureKeys(ctx.businessId, draftRuns.map((r) => r.contractorId)),
+  ]);
   const ids = [...new Set([...live.map((r) => r.contractorId), ...runs.map((r) => String(r.contractorId))])];
 
   const rows = ids.map((id) => {
@@ -506,6 +559,8 @@ export async function labourPayrollMonth(ctx: AuthContext, year: number, month: 
       status: (run?.status ?? "NOT_GENERATED") as string,
       /** Workers whose wages changed since the draft was calculated. */
       stale: run?.status === "DRAFT" ? staleWorkers(slips.filter((s) => String(s.runId) === String(run._id)), mine).length : 0,
+      /** Draft only: split by a salary structure that has since changed. */
+      structureChanged: run?.status === "DRAFT" ? structureChanged(run, keys) : false,
       // Not generated yet: what it would come to.
       ...figures(run ?? runTotals(mine.map((r) => slipDoc(ctx.businessId, null, r)))),
     };
@@ -530,7 +585,7 @@ export async function labourPayrollMonth(ctx: AuthContext, year: number, month: 
       deductions: sum("deductions"),
       net: sum("net"),
     },
-    toGenerate: rows.filter((r) => r.status === "NOT_GENERATED" || r.stale > 0).length,
+    toGenerate: rows.filter((r) => r.status === "NOT_GENERATED" || r.stale > 0 || r.structureChanged).length,
     checks: {
       incentiveDue,
       /** Worked, or did overtime, with no rate to be paid at. */
@@ -547,13 +602,22 @@ export async function labourPayrollMonth(ctx: AuthContext, year: number, month: 
 export async function getLabourRun(ctx: AuthContext, id: string) {
   const run = await loadRun(ctx, id);
   const draft = run.status === "DRAFT";
-  const [slips, live, register, vouchers] = await Promise.all([
+  const [slips, live, register, vouchers, keys] = await Promise.all([
     slipsOf(ctx, run._id),
     draft ? liveRows(ctx, run) : Promise.resolve([]),
     draft ? labourRegister(ctx, run.year, run.month, String(run.contractorId)) : Promise.resolve(null),
     labourVoucherState(ctx, run),
+    draft ? currentStructureKeys(ctx.businessId, [run.contractorId]) : Promise.resolve(new Map<string, string>()),
   ]);
   const c = run.contractor ?? {};
+  // The head columns, in the structure's order, with their totals.
+  const headTotals = new Map<string, { code: string; name: string; total: Decimal }>();
+  for (const s of slips) {
+    for (const h of (s.heads ?? []) as AnyDoc[]) {
+      const t = headTotals.get(h.code) ?? { code: h.code as string, name: (h.name || h.code) as string, total: ZERO };
+      headTotals.set(h.code, { ...t, total: t.total.plus(d(h.amount)) });
+    }
+  }
   return {
     run: {
       id: String(run._id),
@@ -574,6 +638,10 @@ export async function getLabourRun(ctx: AuthContext, id: string) {
         ifscCode: (c.ifscCode ?? "") as string,
       },
       ...figures(run),
+      /** The salary structure the wages are split by, if any, and its heads with their totals. */
+      salaryStructure: run.salaryStructureId ? { code: (run.salaryStructure?.code ?? "") as string, name: (run.salaryStructure?.name ?? "") as string } : null,
+      heads: [...headTotals.values()].map((h) => ({ code: h.code, name: h.name, total: h.total.toFixed(2) })),
+      headsProblem: (run.headsProblem ?? "") as string,
       paidOn: run.paidAt ? dayKey(toDay(run.paidAt)) : null,
       paymentMode: (run.paymentMode ?? "") as string,
       paymentReference: (run.paymentReference ?? "") as string,
@@ -589,6 +657,8 @@ export async function getLabourRun(ctx: AuthContext, id: string) {
       payableDays: s.payableDays as number,
       dailyWage: d(s.dailyWage).toFixed(2),
       wages: d(s.wages).toFixed(2),
+      /** Head code → amount; empty when the wages are not split. */
+      heads: Object.fromEntries(((s.heads ?? []) as AnyDoc[]).map((h) => [h.code as string, d(h.amount).toFixed(2)])) as Record<string, string>,
       overtimeDays: s.overtimeDays as number,
       overtimeHours: hoursOf(s.overtimeMinutes),
       overtimeRate: d(s.overtimeRate).toFixed(2),
@@ -602,6 +672,8 @@ export async function getLabourRun(ctx: AuthContext, id: string) {
     })),
     /** Draft only: workers whose wages are out of date, and working days nobody marked (not paid). */
     stale: draft ? staleWorkers(slips, live) : [],
+    /** Draft only: the contractor's salary structure changed after the wages were split. */
+    structureChanged: draft ? structureChanged(run, keys) : false,
     unmarked: (register?.rows ?? []).filter((r) => r.summary.unmarked > 0).map((r) => ({ workerId: r.workerId, name: r.name, days: r.summary.unmarked })),
     vouchers,
   };

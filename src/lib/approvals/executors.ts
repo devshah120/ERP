@@ -8,6 +8,7 @@ import { cancelLeave, setAllocation, allocationSchema, carryForwardLeave, carryF
 import { saveLeaveBalances, leaveBalanceUploadSchema } from "@/lib/hr/leaveBalanceUpload";
 import { recordChange, deleteChange, changeSchema } from "@/lib/hr/history";
 import { assignShift, shiftAssignSchema } from "@/lib/hr/shiftAssign";
+import { assignContractorStructure, contractorStructureAssignSchema } from "@/lib/hr/contractorStructures";
 import { assignCalendar, assignSchema } from "@/lib/hr/holidayCalendars";
 import { markRunPaid, cancelRun, payRunSchema } from "@/lib/hr/payroll";
 import { saveVariables, saveSchema } from "@/lib/hr/variables";
@@ -151,6 +152,10 @@ export const ACTION_EXECUTORS: Record<string, ActionRunner> = {
   "hr-shift-assign": async (ctx, p) => {
     const r = done(await assignShift(ctx, p.target, shiftAssignSchema.parse(p.input), APPROVED));
     return `${"updated" in r ? r.updated : 0} moved to ${"shift" in r && r.shift ? r.shift : "the default shift"}`;
+  },
+  "hr-contractor-salary-structure": async (ctx, p) => {
+    const r = done(await assignContractorStructure(ctx, contractorStructureAssignSchema.parse(p), APPROVED));
+    return `${"updated" in r ? r.updated : 0} contractor(s) moved to ${"structure" in r && r.structure ? r.structure : "no salary structure"}`;
   },
   "hr-shift-change": (ctx, p) => runResource(ctx, p),
   "hr-shift-rotation": (ctx, p) => runResource(ctx, p),

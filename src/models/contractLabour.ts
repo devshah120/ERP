@@ -45,6 +45,8 @@ export const Contractor = defineMasterModel(
     departmentId: { type: Schema.Types.ObjectId, ref: "HrDepartment", default: null },
     /** Shift whose hours set a full day for overtime; workers may have their own. */
     shiftId: { type: Schema.Types.ObjectId, ref: "Shift", default: null },
+    /** Splits the workers' day wages into heads (basic, DA, HRA…) on the wage slip; null = not split. */
+    salaryStructureId: { type: Schema.Types.ObjectId, ref: "SalaryStructure", default: null },
     branchId: { type: Schema.Types.ObjectId, ref: "Branch", default: null },
     workLocation: { type: String, trim: true },
     contractStatus: { type: String, enum: CONTRACT_STATUSES, default: "ACTIVE" },
@@ -246,6 +248,11 @@ const labourPayrollRunSchema = new Schema(
       bankAccountNumber: String,
       ifscCode: String,
     },
+    /** The structure the wages were split by, as it was when calculated (null = not split). */
+    salaryStructureId: { type: Schema.Types.ObjectId, ref: "SalaryStructure", default: null },
+    salaryStructure: { code: String, name: String, updatedAt: Date },
+    /** Why the wages could not be split by the structure (e.g. its fixed heads exceed a worker's wages). */
+    headsProblem: { type: String, default: "" },
     status: { type: String, enum: PAYROLL_STATUSES, default: "DRAFT" },
     workerCount: { type: Number, default: 0 },
     payableDays: { type: Number, default: 0 },
@@ -290,6 +297,8 @@ const labourWageSlipSchema = new Schema(
     payableDays: { type: Number, default: 0 },
     dailyWage: money,
     wages: money,
+    /** The wages split by the contractor's salary structure; empty when not split. They add up to `wages`. */
+    heads: [{ _id: false, code: String, name: String, amount: money }],
     overtimeDays: { type: Number, default: 0 },
     overtimeMinutes: { type: Number, default: 0 },
     overtimeRate: money,

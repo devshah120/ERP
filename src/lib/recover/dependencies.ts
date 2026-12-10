@@ -261,6 +261,21 @@ const usedByEmployees = (field: string): DeleteRule => ({
   check: async (businessId, doc) => found([{ label: "employee(s) using it", count: await staffUsing(businessId, field, doc._id) }]),
 });
 
+/** A salary structure: employees are paid by it and contractors' wages are split by it. */
+const salaryStructure: DeleteRule = {
+  advice: "Move those employees and contractors to another structure first, or mark it inactive.",
+  check: async (businessId, doc) => {
+    const [employees, contractors] = await Promise.all([
+      staffUsing(businessId, "salaryStructureId", doc._id),
+      Contractor.countDocuments({ businessId, salaryStructureId: doc._id, deletedAt: null }),
+    ]);
+    return found([
+      { label: "employee(s) using it", count: employees },
+      { label: "contractor(s) using it", count: contractors },
+    ]);
+  },
+};
+
 /** An added salary head: structures and employees refer to it by code. Payslips keep its name, so they don't block. */
 const salaryHead: DeleteRule = {
   advice: "Take it out of those structures and employees first, or mark it inactive.",
@@ -420,7 +435,7 @@ export const DELETE_RULES: Readonly<Record<string, DeleteRule>> = {
   "hr-shifts": shift,
   "hr-holiday-calendars": holidayCalendar,
   "hr-leave-groups": leaveGroup,
-  "hr-salary-structures": usedByEmployees("salaryStructureId"),
+  "hr-salary-structures": salaryStructure,
   "hr-salary-heads": salaryHead,
   "hr-ot-settings": usedByEmployees("otSettingId"),
   "hr-assets": asset,

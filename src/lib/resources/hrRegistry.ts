@@ -678,6 +678,7 @@ const contractors = define("hr-contractors", "Contractor", {
     supervisorEmployeeId: optionalRef,
     departmentId: optionalRef,
     shiftId: optionalRef,
+    salaryStructureId: optionalRef,
     branchId: optionalRef,
     workLocation: optionalText(120),
     contractStatus: z.enum(CONTRACT_STATUSES).default("ACTIVE"),
@@ -719,7 +720,7 @@ const contractors = define("hr-contractors", "Contractor", {
   },
   toDocument: documentConverter({
     money: ["defaultDailyWage", "overtimeRatePerHour"],
-    refs: ["parentContractorId", "supervisorEmployeeId", "departmentId", "shiftId", "branchId"],
+    refs: ["parentContractorId", "supervisorEmployeeId", "departmentId", "shiftId", "salaryStructureId", "branchId"],
     dates: ["dateOfBirth", "contractStartDate", "contractEndDate", "licenceValidUpto"],
   }),
 });

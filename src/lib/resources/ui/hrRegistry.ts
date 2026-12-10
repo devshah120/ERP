@@ -648,6 +648,7 @@ const contractors = master("hr-contractors", "Contractors", "Contractor", {
     { key: "contractEndDate", label: "To", type: "date", sortField: "contractEndDate" },
     { key: "contractStatus", label: "Contract", type: "label", labels: CONTRACT_STATUS_LABELS },
     { key: "defaultDailyWage", label: "Day wage", type: "money" },
+    { key: "salaryStructureId", label: "Salary structure", type: "reference", reference: { resource: "hr-salary-structures", labelField: "name" } },
     statusColumn,
   ],
   sections: [
@@ -694,6 +695,14 @@ const contractors = master("hr-contractors", "Contractors", "Contractor", {
       description: "Defaults for this contractor's workers. A worker's own day wage or overtime rate overrides them.",
       fields: [
         { name: "defaultDailyWage", label: "Day wage", type: "money", defaultValue: "0" },
+        {
+          name: "salaryStructureId",
+          label: "Salary structure",
+          type: "reference",
+          reference: { resource: "hr-salary-structures", labelField: "name" },
+          hint: "Splits the workers' wages into basic, DA, HRA… on the wage sheet. Blank = not split",
+          sendBlank: true,
+        },
         {
           name: "overtimeRateType",
           label: "Overtime paid at",

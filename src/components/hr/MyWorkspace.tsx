@@ -215,7 +215,7 @@ export default function MyWorkspace({ section }: { section: MySection }) {
           </section>
 
           <div className="hrKpis">
-            <Kpi label="Present this month" value={att ? att.summary.present + att.summary.unmarked : "—"} />
+            <Kpi label="Present this month" value={att ? att.summary.present : "—"} />
             <Kpi label="Leave taken" value={att ? att.summary.paidLeave + att.summary.unpaidLeave : "—"} sub={att?.pendingLeaves ? `${att.pendingLeaves} request(s) pending` : undefined} />
             <Kpi label="Late arrivals" value={att ? att.summary.lateDays : "—"} />
             <Kpi label="Loss-of-pay days" value={att ? att.summary.lopDays : "—"} />

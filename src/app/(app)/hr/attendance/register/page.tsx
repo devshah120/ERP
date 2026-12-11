@@ -58,7 +58,7 @@ export default function AttendanceRegisterPage() {
     [
       { key: "employee", label: "Employee", value: (r) => `${r.name} ${r.employeeCode} ${r.department ?? ""}` },
       ...(data?.days ?? []).map(() => ({ key: "days", label: "Days", noFilter: true })),
-      { key: "present", label: "Present", type: "number", value: (r) => r.summary.present + r.summary.unmarked },
+      { key: "present", label: "Present", type: "number", value: (r) => r.summary.present },
       { key: "absent", label: "Absent", type: "number", value: (r) => r.summary.absent },
       { key: "paidLeave", label: "Paid leave", type: "number", value: (r) => r.summary.paidLeave },
       { key: "lateDays", label: "Late", type: "number", value: (r) => r.summary.lateDays },
@@ -125,7 +125,7 @@ export default function AttendanceRegisterPage() {
                     <div style={{ fontWeight: 400, fontSize: "0.625rem" }}>{WEEKDAY_SHORT[d.weekday].charAt(0)}</div>
                   </th>
                 ))}
-                <th className="regTotal" title="Present (including unmarked working days)">P</th>
+                <th className="regTotal" title="Days marked present (unmarked days are not counted here; they are still paid, see Paid)">P</th>
                 <th className="regTotal" title="Absent">A</th>
                 <th className="regTotal" title="Paid leave">L</th>
                 <th className="regTotal" title="Late arrivals">Late</th>
@@ -149,7 +149,7 @@ export default function AttendanceRegisterPage() {
                       <AttCode code={c} />
                     </td>
                   ))}
-                  <td className="regTotal">{r.summary.present + r.summary.unmarked}</td>
+                  <td className="regTotal">{r.summary.present}</td>
                   <td className="regTotal">{r.summary.absent}</td>
                   <td className="regTotal">{r.summary.paidLeave}</td>
                   <td className="regTotal">{r.summary.lateDays}</td>

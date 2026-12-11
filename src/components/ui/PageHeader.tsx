@@ -35,11 +35,14 @@ export default function PageHeader({
         display: "flex",
         alignItems: "flex-start",
         justifyContent: "space-between",
+        // Wrap rather than squeeze: when the title (at least 18rem) and the actions
+        // don't fit side by side, the actions drop to their own row.
+        flexWrap: "wrap",
         gap: 2,
         mb: 2.5,
       }}
     >
-      <Box className="pageHeaderText" sx={{ minWidth: 0, flex: 1 }}>
+      <Box className="pageHeaderText" sx={{ minWidth: 0, flex: "1 1 18rem" }}>
         {eyebrow && (
           <Typography
             variant="caption"
@@ -110,7 +113,9 @@ export default function PageHeader({
             alignItems: "center",
             gap: 1,
             flexWrap: "wrap",
-            flexShrink: 0,
+            justifyContent: "flex-end",
+            flex: "0 1 auto",
+            maxWidth: "100%",
           }}
         >
           {actions}

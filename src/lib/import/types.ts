@@ -10,7 +10,8 @@ export interface ImportFieldDef {
   example?: string;
   /**
    * "text" keeps the column as text in the Excel template (phone, Aadhaar and account numbers
-   * keep their leading zeros); "date" takes yyyy-mm-dd or dd-mm-yyyy / dd/mm/yyyy and sends yyyy-mm-dd.
+   * keep their leading zeros); "date" is shown DD-MM-YYYY in templates, takes dd-mm-yyyy / dd/mm/yyyy /
+   * yyyy-mm-dd and sends yyyy-mm-dd.
    */
   type?: "text" | "number" | "money" | "boolean" | "date";
   /**

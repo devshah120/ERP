@@ -119,7 +119,8 @@ describe("Labour attendance import (real replica set)", () => {
     const lines = t.buffer.toString("utf8").replace(/^﻿/, "").trim().split("\r\n");
     expect(lines[0]).toBe("Worker Code,Worker Name,Contractor Code,Date,Status,In,Out,Worked,Overtime,Note");
     expect(lines.every((l, i) => i === 0 || l.startsWith("W-B,"))).toBe(true); // only the contractor's workers
-    expect(lines).toContain("W-B,Bala,CON-2,2026-10-01,P,,,,,");
-    expect(lines.find((l) => l.includes(",2026-10-07,"))).toBe("W-B,Bala,CON-2,2026-10-07,,,,,,");
+    // Dates in the template read DD-MM-YYYY.
+    expect(lines).toContain("W-B,Bala,CON-2,01-10-2026,P,,,,,");
+    expect(lines.find((l) => l.includes(",07-10-2026,"))).toBe("W-B,Bala,CON-2,07-10-2026,,,,,,");
   });
 });

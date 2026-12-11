@@ -24,6 +24,7 @@ import {
 } from "./calendar";
 import { employeeLabels, selfEmployee, businessTimeZone, objectId, type AnyDoc } from "./common";
 import { holdForApproval } from "@/lib/approvals/service";
+import type { HeldResult } from "@/lib/approvals/catalog";
 import { attendancePolicy, roundingOf, roundPunch, clockGap, assertHalfDayAllowed, assertMarkingDatesAllowed, dayStatusFromHours, type ShiftRounding } from "./attendancePolicy";
 import { monthPenalties } from "./attendancePenalties";
 
@@ -563,6 +564,110 @@ export async function saveEmployeeMonth(ctx: AuthContext, input: z.infer<typeof 
     newValue: { employee: emp.employeeCode, month: `${input.year}-${String(input.month).padStart(2, "0")}`, saved: rows.length, skipped: input.rows.length - rows.length },
   });
   return { saved: rows.length, skipped: input.rows.length - rows.length };
+}
+
+/* ------------------------------------------------------------------ */
+/* Reset a month                                                       */
+/* ------------------------------------------------------------------ */
+
+export const resetMonthSchema = z
+  .object({
+    year: z.coerce.number().int().min(2000).max(2100),
+    month: z.coerce.number().int().min(1).max(12),
+    /** One employee's month, or everyone's (optionally one department's). */
+    scope: z.enum(["EMPLOYEE", "ALL"]),
+    employeeId: z.string().trim().regex(/^([a-f\d]{24})?$/i).optional().default(""),
+    departmentId: z.string().trim().regex(/^([a-f\d]{24})?$/i).optional().default(""),
+    reason: z.string().trim().min(3, "Say why the month is being reset").max(300),
+  })
+  .refine((v) => v.scope !== "EMPLOYEE" || v.employeeId !== "", { message: "Choose the employee", path: ["employeeId"] });
+
+export interface ResetMonthResult {
+  /** Days whose marking was removed. */
+  deleted: number;
+  /** Employees who had at least one such day. */
+  employees: number;
+  /** Days on approved leave, which stay (cancel the leave to change them). */
+  keptLeave: number;
+}
+
+/**
+ * Clears what was marked for a month (daily sheet, monthly sheet, import, punches, approved corrections),
+ * so it can be marked or imported again from scratch. Days written by an approved leave stay. Refused when
+ * the month's payroll is approved or paid, and subject to the backdating limit like any attendance change;
+ * a draft payroll for the month goes stale and must be regenerated. Goes through the "hr-attendance-reset"
+ * approval scheme when one is active. The removed days are kept in the audit log.
+ */
+export async function resetMonthAttendance(
+  ctx: AuthContext,
+  input: z.infer<typeof resetMonthSchema>,
+  opts: ApprovedRun & { dryRun?: boolean } = {}
+): Promise<ResetMonthResult | HeldResult> {
+  const { start, end } = monthRange(input.year, input.month);
+  const monthKey = `${input.year}-${String(input.month).padStart(2, "0")}`;
+  await assertPayrollOpen(ctx.businessId, [start]);
+
+  let emps = await employeesDuring(ctx.businessId, start, end);
+  if (input.scope === "EMPLOYEE") {
+    emps = emps.filter((e) => String(e._id) === input.employeeId);
+    if (emps.length === 0) throw AppError.badRequest("That employee was not on the rolls in this month", "EMPLOYEE_NOT_EMPLOYED");
+  } else if (input.departmentId) {
+    emps = emps.filter((e) => String(e.departmentId ?? "") === input.departmentId);
+  }
+  const ids = emps.map((e) => e._id as Types.ObjectId);
+  const inMonth = { businessId: ctx.businessId, date: { $gte: start, $lte: end }, employeeId: { $in: ids } };
+  const [rows, keptLeave] = await Promise.all([
+    Attendance.find({ ...inMonth, leaveApplicationId: null }, { employeeId: 1, date: 1, status: 1, checkIn: 1, checkOut: 1, notes: 1, source: 1 }).lean<AnyDoc[]>(),
+    Attendance.countDocuments({ ...inMonth, leaveApplicationId: { $ne: null } }),
+  ]);
+  const result: ResetMonthResult = { deleted: rows.length, employees: new Set(rows.map((r) => String(r.employeeId))).size, keptLeave };
+  if (opts.dryRun || rows.length === 0) return result;
+
+  if (!opts.approved) {
+    const policy = await attendancePolicy(ctx.businessId);
+    assertMarkingDatesAllowed(policy, rows.map((r) => toDay(r.date)), todayIn(await businessTimeZone(ctx.businessId)));
+  }
+
+  const one = input.scope === "EMPLOYEE" ? emps[0] : null;
+  const who = one ? `${one.employeeCode} ${one.name}` : input.departmentId ? `Department (${emps.length} employee(s))` : "All employees";
+  if (!opts.approved) {
+    const held = await holdForApproval(ctx, {
+      document: "hr-attendance-reset",
+      targetKey: `attendance-reset:${monthKey}:${one ? String(one._id) : input.departmentId || "all"}`,
+      recordId: one?._id,
+      number: one?.employeeCode,
+      summary: `Reset attendance of ${monthKey} for ${who}: ${result.deleted} day(s)`,
+      details: [
+        { label: "Month", value: monthKey },
+        { label: "Employees", value: who },
+        { label: "Days removed", value: String(result.deleted) },
+        { label: "Reason", value: input.reason },
+      ],
+      employeeId: one?._id,
+      payload: input,
+    });
+    if (held) return held;
+  }
+
+  // Only the rows counted above: a day marked meanwhile is left as it is.
+  const res = await Attendance.deleteMany({ businessId: ctx.businessId, _id: { $in: rows.map((r) => r._id) }, leaveApplicationId: null });
+  const codes = new Map(emps.map((e) => [String(e._id), String(e.employeeCode)]));
+  await recordAudit({
+    businessId: ctx.businessId,
+    userId: ctx.userId,
+    action: "DELETE",
+    module: "hr.attendance",
+    documentType: "Attendance",
+    documentId: one?._id,
+    reason: input.reason,
+    // What was removed, compactly, so the month can be put back by hand if the reset was a mistake.
+    oldValue: {
+      month: monthKey,
+      days: rows.map((r) => ({ employee: codes.get(String(r.employeeId)), date: dayKey(toDay(r.date)), status: r.status, checkIn: r.checkIn ?? "", checkOut: r.checkOut ?? "", notes: r.notes ?? "", source: r.source })),
+    },
+    newValue: { month: monthKey, scope: who, deleted: res.deletedCount, keptLeave },
+  });
+  return { ...result, deleted: res.deletedCount ?? result.deleted };
 }
 
 /* ------------------------------------------------------------------ */

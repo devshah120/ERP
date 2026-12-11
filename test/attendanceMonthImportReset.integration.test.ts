@@ -1,0 +1,189 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { MongoMemoryReplSet } from "mongodb-memory-server";
+import mongoose, { Types } from "mongoose";
+import type { AuthContext } from "@/lib/auth/context";
+
+process.env.JWT_ACCESS_SECRET = "test-access-secret-0123456789-0123456789-0123456789";
+process.env.JWT_REFRESH_SECRET = "test-refresh-secret-0123456789-0123456789-0123456789";
+
+let replSet: MongoMemoryReplSet;
+
+beforeAll(async () => {
+  replSet = await MongoMemoryReplSet.create({ replSet: { count: 1 }, instanceOpts: [{ launchTimeout: 60_000 }] });
+  process.env.MONGODB_URI = replSet.getUri("attendance-month-test");
+  await mongoose.connect(process.env.MONGODB_URI);
+}, 120_000);
+
+afterAll(async () => {
+  await mongoose.disconnect();
+  await replSet.stop();
+});
+
+const csvFile = (lines: string[]) => new File([`﻿${lines.join("\r\n")}\r\n`], "attendance.csv", { type: "text/csv" });
+const dmy = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
+
+describe("Monthly attendance: vertical import sheet and month reset", () => {
+  let businessId: Types.ObjectId;
+  let ctx: AuthContext;
+  let empA: Types.ObjectId;
+  let empB: Types.ObjectId;
+  // The last finished month, so a month import is allowed.
+  let year: number;
+  let month: number;
+  let daysInMonth: number;
+  const key = (d: number) => `${year}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+
+  const count = async (employeeId?: Types.ObjectId) => {
+    const { Attendance } = await import("@/models/hr");
+    const { monthRange } = await import("@/lib/hr/calendar");
+    const { start, end } = monthRange(year, month);
+    return Attendance.countDocuments({ businessId, date: { $gte: start, $lte: end }, ...(employeeId ? { employeeId } : {}) });
+  };
+
+  it("sets up a workspace with two employees", async () => {
+    const { provisionWorkspace } = await import("@/lib/services/provisioningService");
+    const { login } = await import("@/lib/services/authService");
+    const { verifyAccessToken } = await import("@/lib/auth/tokens");
+    const { Employee } = await import("@/models/hr");
+    const { todayIn } = await import("@/lib/hr/calendar");
+
+    const res = await provisionWorkspace({
+      legalName: "Vertical Sheet Ltd",
+      ownerName: "Owner",
+      email: "owner@vertical.test",
+      password: "Str0ng!Passw0rd",
+      country: "India",
+      currency: "INR",
+      timeZone: "Asia/Kolkata",
+      financialYearStartMonth: 4,
+      products: ["HRMS"],
+      plan: "STARTER",
+      maxEmployees: 10,
+      subscriptionEndsAt: new Date(Date.now() + 365 * 24 * 3600 * 1000),
+    });
+    businessId = new Types.ObjectId(res.businessId);
+    const payload = verifyAccessToken((await login({ email: "owner@vertical.test", password: "Str0ng!Passw0rd" } as never, {})).accessToken);
+    ctx = {
+      userId: new Types.ObjectId(payload.sub),
+      businessId,
+      roleId: new Types.ObjectId(payload.roleId),
+      permissions: payload.permissions,
+      branchIds: [],
+      warehouseIds: [],
+      products: payload.products,
+    } as AuthContext;
+    empA = (await Employee.create({ businessId, employeeCode: "EMP-V-1", name: "Asha Vertical", dateOfJoining: new Date("2020-01-01") }))._id;
+    empB = (await Employee.create({ businessId, employeeCode: "EMP-V-2", name: "Bharat Vertical", dateOfJoining: new Date("2020-01-01") }))._id;
+
+    const today = todayIn("Asia/Kolkata");
+    const prev = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
+    year = prev.getUTCFullYear();
+    month = prev.getUTCMonth() + 1;
+    daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  });
+
+  it("builds the monthly template vertically: one block per employee, days down the sheet, dates DD-MM-YYYY", async () => {
+    const { attendanceImportTemplate } = await import("@/lib/hr/attendanceImport");
+    const t = await attendanceImportTemplate(ctx, { kind: "monthly", year, month }, "csv");
+    const lines = t.buffer.toString("utf8").replace(/^﻿/, "").trim().split("\r\n");
+
+    expect(lines[0]).toMatch(/^Attendance — /);
+    const blockA = lines.indexOf("Employee Code,EMP-V-1,Employee Name,Asha Vertical");
+    const blockB = lines.indexOf("Employee Code,EMP-V-2,Employee Name,Bharat Vertical");
+    expect(blockA).toBeGreaterThan(0);
+    expect(blockB).toBeGreaterThan(blockA);
+    expect(lines[blockA + 1]).toBe("Date,Day,Status,In,Out,Worked,Late,Note");
+    expect(lines[blockA + 2].startsWith(`${dmy(key(1))},`)).toBe(true);
+    expect(lines[blockA + 1 + daysInMonth].startsWith(`${dmy(key(daysInMonth))},`)).toBe(true);
+    expect(lines.some((l) => /\d{4}-\d{2}-\d{2}/.test(l))).toBe(false); // no yyyy-mm-dd anywhere
+  });
+
+  it("imports the filled-in vertical sheet, every day under the right employee", async () => {
+    const { attendanceImportTemplate, readAttendanceGrid, previewAttendanceImport, commitAttendanceImport } = await import("@/lib/hr/attendanceImport");
+    const { parseImportGrid } = await import("@/lib/import/service");
+    const target = { kind: "monthly" as const, year, month };
+    const t = await attendanceImportTemplate(ctx, target, "csv");
+    const lines = t.buffer.toString("utf8").replace(/^﻿/, "").trim().split("\r\n");
+    // Bharat was absent on the 2nd, with In / Out typed on the 3rd.
+    const blockB = lines.indexOf("Employee Code,EMP-V-2,Employee Name,Bharat Vertical");
+    const second = lines[blockB + 3].split(",");
+    second[2] = "A";
+    lines[blockB + 3] = second.join(",");
+    const third = lines[blockB + 4].split(",");
+    third[2] = "";
+    third[3] = "09:30";
+    third[4] = "18:45";
+    lines[blockB + 4] = third.join(",");
+
+    const sheet = readAttendanceGrid(await parseImportGrid(csvFile(lines)));
+    expect(sheet.rows).toHaveLength(daysInMonth * 2);
+    expect(sheet.rows.every((r) => ["EMP-V-1", "EMP-V-2"].includes(r.cells["Employee Code"]))).toBe(true);
+
+    const preview = await previewAttendanceImport(ctx, target, sheet);
+    expect(preview).toMatchObject({ errorRows: 0, validRows: daysInMonth * 2, missingHeaders: [] });
+
+    const res = await commitAttendanceImport(ctx, target, sheet);
+    expect(res).toMatchObject({ employees: 2, days: daysInMonth * 2, pendingApproval: false });
+
+    const { Attendance } = await import("@/models/hr");
+    const { toDay } = await import("@/lib/hr/calendar");
+    expect((await Attendance.findOne({ businessId, employeeId: empB, date: toDay(key(2)) }).lean<{ status: string }>())!.status).toBe("ABSENT");
+    expect((await Attendance.findOne({ businessId, employeeId: empB, date: toDay(key(3)) }).lean<{ checkIn: string; checkOut: string }>())).toMatchObject({ checkIn: "09:30", checkOut: "18:45" });
+  });
+
+  it("still reads the older flat layout (one row per employee per day)", async () => {
+    const { readAttendanceGrid, previewAttendanceImport } = await import("@/lib/hr/attendanceImport");
+    const { parseImportGrid } = await import("@/lib/import/service");
+    const sheet = readAttendanceGrid(
+      await parseImportGrid(csvFile(["Employee Code,Employee Name,Date,Status,In,Out,Worked,Late,Note", `EMP-V-1,Asha,${key(4)},HD,,,,,`, `EMP-V-2,Bharat,${dmy(key(4))},P,,,,,`]))
+    );
+    expect(sheet.rows.map((r) => r.cells["Employee Code"])).toEqual(["EMP-V-1", "EMP-V-2"]);
+    const preview = await previewAttendanceImport(ctx, { kind: "monthly", year, month }, sheet);
+    expect(preview.errorRows).toBe(0);
+    expect(preview.rows.map((r) => r.values.Date)).toEqual([dmy(key(4)), dmy(key(4))]);
+  });
+
+  it("counts, then resets one employee's month, keeping approved leave", async () => {
+    const { Attendance, AuditLog } = await import("@/models").then((m) => ({ Attendance: m.Attendance, AuditLog: m.AuditLog }));
+    const { toDay } = await import("@/lib/hr/calendar");
+    const { resetMonthAttendance, resetMonthSchema } = await import("@/lib/hr/attendance");
+    // The 5th is on approved leave.
+    await Attendance.updateOne({ businessId, employeeId: empA, date: toDay(key(5)) }, { $set: { status: "LEAVE", leaveApplicationId: new Types.ObjectId() } });
+
+    const input = resetMonthSchema.parse({ year, month, scope: "EMPLOYEE", employeeId: String(empA), reason: "Wrong file imported" });
+    const counted = await resetMonthAttendance(ctx, input, { dryRun: true });
+    expect(counted).toEqual({ deleted: daysInMonth - 1, employees: 1, keptLeave: 1 });
+    expect(await count(empA)).toBe(daysInMonth); // a count writes nothing
+
+    const done = await resetMonthAttendance(ctx, input);
+    expect(done).toMatchObject({ deleted: daysInMonth - 1, employees: 1 });
+    expect(await count(empA)).toBe(1); // only the leave day
+    expect(await count(empB)).toBe(daysInMonth); // the other employee is untouched
+
+    const log = await AuditLog.findOne({ businessId, module: "hr.attendance", action: "DELETE" }).lean<{ reason: string; oldValue: { days: unknown[] } }>();
+    expect(log!.reason).toBe("Wrong file imported");
+    expect(log!.oldValue.days).toHaveLength(daysInMonth - 1);
+  });
+
+  it("needs a reason and an employee for a one-employee reset", async () => {
+    const { resetMonthSchema } = await import("@/lib/hr/attendance");
+    expect(resetMonthSchema.safeParse({ year, month, scope: "ALL", reason: "" }).success).toBe(false);
+    expect(resetMonthSchema.safeParse({ year, month, scope: "EMPLOYEE", reason: "Re-import" }).success).toBe(false);
+  });
+
+  it("refuses a month whose payroll is approved, and resets everyone's otherwise", async () => {
+    const { PayrollRun } = await import("@/models/hr");
+    const { monthRange } = await import("@/lib/hr/calendar");
+    const { resetMonthAttendance, resetMonthSchema } = await import("@/lib/hr/attendance");
+    const all = resetMonthSchema.parse({ year, month, scope: "ALL", reason: "Start the month again" });
+    const { start, end } = monthRange(year, month);
+    const run = await PayrollRun.create({ businessId, runNumber: "PR-TEST-1", year, month, periodStart: start, periodEnd: end, status: "APPROVED" });
+    await expect(resetMonthAttendance(ctx, all)).rejects.toMatchObject({ code: "PAYROLL_LOCKED" });
+    expect(await count(empB)).toBe(daysInMonth);
+
+    await PayrollRun.updateOne({ _id: run._id }, { $set: { status: "CANCELLED" } });
+    const done = await resetMonthAttendance(ctx, all);
+    expect(done).toMatchObject({ deleted: daysInMonth, employees: 1, keptLeave: 1 });
+    expect(await count()).toBe(1);
+  });
+});

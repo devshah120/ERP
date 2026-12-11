@@ -1,5 +1,6 @@
 "use client";
 
+import { beginActivity } from "@/lib/api/activity";
 import { useImperativeHandle, useRef, useState, type Ref, type MouseEvent } from "react";
 import Alert from "@mui/material/Alert";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -51,6 +52,7 @@ export default function ExportButton({
     setBusy(format);
     setError(null);
     handleClose();
+    const endActivity = beginActivity();
     try {
       const search = params();
       search.set("format", format);
@@ -82,6 +84,7 @@ export default function ExportButton({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Export failed");
     } finally {
+      endActivity();
       setBusy(null);
     }
   }

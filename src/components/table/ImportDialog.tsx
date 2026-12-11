@@ -1,5 +1,6 @@
 "use client";
 
+import { beginActivity } from "@/lib/api/activity";
 import { useRef, useState, type ReactNode } from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
@@ -104,6 +105,7 @@ export default function ImportDialog({
   async function downloadTemplate(format: "xlsx" | "csv") {
     setBusy(format === "csv" ? "template-csv" : "template");
     setError(null);
+    const endActivity = beginActivity();
     try {
       const query = new URLSearchParams(extra ?? {});
       if (format === "csv") query.set("format", "csv");
@@ -124,6 +126,7 @@ export default function ImportDialog({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Download failed");
     } finally {
+      endActivity();
       setBusy(null);
     }
   }
@@ -134,14 +137,19 @@ export default function ImportDialog({
     form.append("file", file);
     for (const [k, v] of Object.entries({ ...extra, ...more })) form.append(k, v);
 
-    const res = await fetch(`${base}/${path}`, {
-      method: "POST",
-      body: form,
-      credentials: "include",
-    });
-    const body = await res.json().catch(() => ({}));
-    if (!body?.success) throw new Error(body?.message ?? `Request failed (${res.status})`);
-    return body;
+    const endActivity = beginActivity();
+    try {
+      const res = await fetch(`${base}/${path}`, {
+        method: "POST",
+        body: form,
+        credentials: "include",
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!body?.success) throw new Error(body?.message ?? `Request failed (${res.status})`);
+      return body;
+    } finally {
+      endActivity();
+    }
   }
 
   async function runPreview(selected?: File) {
@@ -151,6 +159,7 @@ export default function ImportDialog({
     setError(null);
     setDone(null);
     setPreview(null);
+    const endActivity = beginActivity();
     try {
       const form = new FormData();
       form.append("file", target);
@@ -166,6 +175,7 @@ export default function ImportDialog({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Preview failed");
     } finally {
+      endActivity();
       setBusy(null);
     }
   }

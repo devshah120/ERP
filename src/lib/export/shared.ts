@@ -58,6 +58,7 @@ export function describeFilters(params: Record<string, string>): string | undefi
     if (!known.has(key) && value) parts.push(`${key}: ${value}`);
   }
 
-  const generated = `Generated ${new Date().toLocaleString("en-GB")}`;
+  // DD-MM-YYYY like every date in the file ("11-12-2026 14:05").
+  const generated = `Generated ${new Date().toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).replace(/\//g, "-").replace(",", "")}`;
   return parts.length > 0 ? `Filters — ${parts.join(" · ")} · ${generated}` : generated;
 }

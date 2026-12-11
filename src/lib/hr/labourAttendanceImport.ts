@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import { Types } from "mongoose";
 import { AppError } from "@/lib/errors/AppError";
 import type { AuthContext } from "@/lib/auth/context";
+import { dmy } from "@/lib/format/excelDate";
 import { parseDay, type ParsedSheet } from "@/lib/import/service";
 import type { ImportPreviewResult, ImportPreviewRow, ImportRowError } from "@/lib/import/types";
 import { isHeld } from "@/lib/approvals/catalog";
@@ -51,7 +52,7 @@ const COLUMNS: Column[] = [
   { header: "Worker Code", required: true, hint: "Code of a contract worker on the rolls that day. Leave as it is." },
   { header: "Worker Name", required: false, hint: "For your reference only — ignored on import." },
   { header: "Contractor Code", required: false, hint: "Contractor the day is booked to (code or name), one the worker works for. Blank = the day's current booking, else the worker's first contractor." },
-  { header: "Date", required: true, hint: "yyyy-mm-dd or dd-mm-yyyy. Can't be after today." },
+  { header: "Date", required: true, hint: "DD-MM-YYYY. Can't be after today." },
   { header: "Status", required: false, hint: "P present · A absent · HD half day · WO weekly off · HO holiday. Blank = worked out from In and Out against the worker's shift." },
   { header: "In", required: false, hint: "Check-in, HH:mm 24-hour (09:30). Needed unless a Status is given." },
   { header: "Out", required: false, hint: "Check-out, HH:mm 24-hour (18:30). Needed unless a Status is given. Earlier than In = night shift." },
@@ -115,7 +116,7 @@ interface Plan {
   groups: { workerId: string; code: string; days: DayEntry[] }[];
 }
 
-const labelOf = (t: LabourImportTarget) => (t.kind === "daily" ? (t.date as string) : `${t.year}-${String(t.month).padStart(2, "0")}`);
+const labelOf = (t: LabourImportTarget) => (t.kind === "daily" ? dmy(t.date as string) : `${String(t.month).padStart(2, "0")}-${t.year}`);
 
 function rangeOf(t: LabourImportTarget) {
   return t.kind === "daily" ? { start: toDay(t.date as string), end: toDay(t.date as string) } : monthRange(t.year, t.month);
@@ -123,10 +124,10 @@ function rangeOf(t: LabourImportTarget) {
 
 function assertNotFuture(t: LabourImportTarget, today: string) {
   if (t.kind === "daily" && (t.date as string) > today) {
-    throw AppError.badRequest(`${t.date} hasn't happened yet (today is ${today}), so its attendance can't be imported.`, "IMPORT_FUTURE_DAY");
+    throw AppError.badRequest(`${dmy(t.date as string)} hasn't happened yet (today is ${dmy(today)}), so its attendance can't be imported.`, "IMPORT_FUTURE_DAY");
   }
   if (t.kind === "monthly" && dayKey(monthRange(t.year, t.month).start) > today) {
-    throw AppError.badRequest(`${String(t.month).padStart(2, "0")}/${t.year} hasn't started yet (today is ${today}), so its attendance can't be imported.`, "IMPORT_FUTURE_MONTH");
+    throw AppError.badRequest(`${String(t.month).padStart(2, "0")}-${t.year} hasn't started yet (today is ${dmy(today)}), so its attendance can't be imported.`, "IMPORT_FUTURE_MONTH");
   }
 }
 
@@ -216,17 +217,17 @@ async function plan(ctx: AuthContext, t: LabourImportTarget, sheet: ParsedSheet)
     const dateCell = get("Date");
     const date = dateCell ? parseDay(dateCell) : undefined;
     if (!dateCell) fail("Date is required", "Date");
-    else if (!date) fail("Not a date — use yyyy-mm-dd or dd-mm-yyyy", "Date");
-    else if (t.kind === "daily" && date !== t.date) fail(`This import is for ${t.date} only — this row is ${date}`, "Date");
-    else if (!days.has(date)) fail(`${date} is outside the month you chose`, "Date");
-    else if (date > today) fail(`${date} is after today (${today}) — attendance can't be imported for a day that hasn't happened yet`, "Date");
-    else if (worker && !onRolls(worker, date)) fail(`${worker.workerCode} was not on the rolls on ${date}`, "Date");
-    row.values = { Worker: worker ? `${worker.workerCode} ${worker.name}` : code, Date: date ?? dateCell };
+    else if (!date) fail("Not a date — use DD-MM-YYYY, e.g. 01-12-2026", "Date");
+    else if (t.kind === "daily" && date !== t.date) fail(`This import is for ${dmy(t.date as string)} only — this row is ${dmy(date)}`, "Date");
+    else if (!days.has(date)) fail(`${dmy(date)} is outside the month you chose`, "Date");
+    else if (date > today) fail(`${dmy(date)} is after today (${dmy(today)}) — attendance can't be imported for a day that hasn't happened yet`, "Date");
+    else if (worker && !onRolls(worker, date)) fail(`${worker.workerCode} was not on the rolls on ${dmy(date)}`, "Date");
+    row.values = { Worker: worker ? `${worker.workerCode} ${worker.name}` : code, Date: date ? dmy(date) : dateCell };
     if (!worker || !date) continue;
 
     const key = String(worker._id);
     const dup = `${key}:${date}`;
-    if (seen.has(dup)) fail(`${worker.workerCode} already has a row for ${date} in this file`, "Date");
+    if (seen.has(dup)) fail(`${worker.workerCode} already has a row for ${dmy(date)} in this file`, "Date");
     seen.add(dup);
 
     // The contractor: the one named, else the day's booking, else the screen's contractor, else the worker's first.
@@ -440,7 +441,7 @@ export async function labourAttendanceImportTemplate(ctx: AuthContext, t: Labour
           w.workerCode,
           w.name,
           codeOf.get(String(rec.contractorId)) ?? "",
-          k,
+          dmy(k),
           CODE_OF[rec.status as string] ?? "",
           rec.checkIn ?? "",
           rec.checkOut ?? "",
@@ -450,7 +451,7 @@ export async function labourAttendanceImportTemplate(ctx: AuthContext, t: Labour
         ]);
       } else if (onRolls(w, k)) {
         const kind = dayKind(cal, shift, d);
-        rows.push([w.workerCode, w.name, codeOf.get(defaultContractor) ?? "", k, kind === "HOLIDAY" ? "HO" : kind === "WEEKLY_OFF" ? "WO" : "", "", "", "", "", ""]);
+        rows.push([w.workerCode, w.name, codeOf.get(defaultContractor) ?? "", dmy(k), kind === "HOLIDAY" ? "HO" : kind === "WEEKLY_OFF" ? "WO" : "", "", "", "", "", ""]);
       }
     }
   }

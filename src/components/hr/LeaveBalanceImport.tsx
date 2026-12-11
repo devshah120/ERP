@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { ApiError } from "@/lib/api/client";
+import { trackActivity } from "@/lib/api/activity";
 import Select from "@/components/ui/Select";
 import { useToast } from "@/components/ui/Toast";
 import { Card } from "@/components/hr/HrKit";
@@ -58,8 +59,10 @@ export default function LeaveBalanceImport({
       form.set("year", String(year));
       form.set("commit", String(commit));
       // FormData upload: plain fetch so the browser sets the multipart boundary.
-      const res = await fetch("/api/hr/leaves/balances/import", { method: "POST", body: form, credentials: "include" });
-      const body = await res.json();
+      const { res, body } = await trackActivity(async () => {
+        const res = await fetch("/api/hr/leaves/balances/import", { method: "POST", body: form, credentials: "include" });
+        return { res, body: await res.json() };
+      });
       if (!body.success) throw new ApiError(body.message ?? "Upload failed", body.code ?? "UPLOAD_FAILED", body.errors, res.status);
       const r: LeaveBalanceUploadResult = body.data;
       setResult(r);

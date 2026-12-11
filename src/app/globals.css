@@ -3346,6 +3346,69 @@ a.cellLink:hover {
   to { transform: translateX(300%); }
 }
 
+/* App-wide loader (components/ui/TopLoader): a bar across the top while requests or a page change run.
+   It fades in only after 150 ms, creeps towards 90%, and on finishing fills the width and fades out. */
+.topLoader {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 2000;
+  pointer-events: none;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  transform-origin: left center;
+  opacity: 0;
+  transition: opacity 320ms ease 120ms;
+}
+
+.topLoaderActive {
+  opacity: 1;
+  transition: opacity 160ms ease 150ms;
+  animation: topLoaderCreep 12s cubic-bezier(0.08, 0.8, 0.2, 1) forwards;
+}
+
+@keyframes topLoaderCreep {
+  from { transform: scaleX(0.04); }
+  20% { transform: scaleX(0.45); }
+  to { transform: scaleX(0.92); }
+}
+
+/* Route-level loading state (app/(app)/loading.tsx) while a screen's code loads. */
+.pageLoader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  min-height: 40vh;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  animation: fadeIn 200ms var(--ease) 120ms both;
+}
+
+.pageLoader .spinner {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-width: 3px;
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topLoaderActive {
+    animation: none;
+    transform: scaleX(0.6);
+  }
+}
+
+@media print {
+  .topLoader,
+  .pageLoader {
+    display: none !important;
+  }
+}
+
 /* ==================================================================
    Filters, column picker, export
    ================================================================== */

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ApiError } from "@/lib/api/client";
+import { trackActivity } from "@/lib/api/activity";
 import { useAuth } from "@/app/(app)/AuthProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
@@ -48,8 +49,10 @@ export default function ImportVariablePayPage() {
       form.set("month", String(period.month));
       form.set("commit", String(commit));
       // FormData upload: plain fetch so the browser sets the multipart boundary.
-      const res = await fetch("/api/hr/payroll/variables/import", { method: "POST", body: form, credentials: "include" });
-      const body = await res.json();
+      const { res, body } = await trackActivity(async () => {
+        const res = await fetch("/api/hr/payroll/variables/import", { method: "POST", body: form, credentials: "include" });
+        return { res, body: await res.json() };
+      });
       if (!body.success) throw new ApiError(body.message ?? "Import failed", body.code ?? "IMPORT_FAILED", body.errors, res.status);
       setResult(body.data);
       if (body.data.committed) toast.success(`Variable pay imported for ${label}`, `${body.data.amounts} amount(s) for ${body.data.employees} employee(s)`);

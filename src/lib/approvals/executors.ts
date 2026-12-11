@@ -3,7 +3,7 @@ import type { AuthContext } from "@/lib/auth/context";
 import { getResource } from "@/lib/resources/registry";
 import { createResourceRecord, updateResourceRecord, deleteResourceRecord } from "@/lib/resources/handlers";
 import { commitImport } from "@/lib/import/service";
-import { saveDailySheet, saveEmployeeMonth, saveSheetSchema, saveMonthSchema } from "@/lib/hr/attendance";
+import { saveDailySheet, saveEmployeeMonth, saveSheetSchema, saveMonthSchema, resetMonthAttendance, resetMonthSchema } from "@/lib/hr/attendance";
 import { cancelLeave, setAllocation, allocationSchema, carryForwardLeave, carryForwardSchema } from "@/lib/hr/leave";
 import { saveLeaveBalances, leaveBalanceUploadSchema } from "@/lib/hr/leaveBalanceUpload";
 import { recordChange, deleteChange, changeSchema } from "@/lib/hr/history";
@@ -129,6 +129,10 @@ export const ACTION_EXECUTORS: Record<string, ActionRunner> = {
   "hr-attendance-monthly": async (ctx, p) => {
     const r = done(await saveEmployeeMonth(ctx, saveMonthSchema.parse(p), APPROVED));
     return `${"saved" in r ? r.saved : 0} day(s) saved`;
+  },
+  "hr-attendance-reset": async (ctx, p) => {
+    const r = done(await resetMonthAttendance(ctx, resetMonthSchema.parse(p), APPROVED));
+    return `${"deleted" in r ? r.deleted : 0} day(s) of attendance cleared`;
   },
   "hr-regularization-policy": async (ctx, p) => {
     await saveSettingsSection(withPermissions(ctx, [SETTINGS_SECTIONS[String(p.section)]?.editPermission]), String(p.section), p.input, APPROVED);

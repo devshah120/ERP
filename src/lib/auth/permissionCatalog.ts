@@ -238,7 +238,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     label: "HR · Time & leave",
     modules: [
       m("hr-attendance", "Daily attendance", ["view", "edit"]),
-      m("hr-attendance-monthly", "Monthly attendance", ["view", "edit"]),
+      m("hr-attendance-monthly", "Monthly attendance", ["view", "edit", "reset"]),
       m("hr-attendance-register", "Attendance register", VIEW),
       m("hr-attendance-corrections", "Attendance corrections", ["view", "approve"]),
       m("hr-attendance-regularization", "Attendance regularization policy", SETTING),

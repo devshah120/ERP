@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { EXCEL_DATE_FORMAT, EXCEL_DATETIME_FORMAT, asDate, dmyInText, formatDmy, isWholeDay } from "@/lib/format/excelDate";
 
 export type ExportFormat = "csv" | "xlsx";
 
@@ -35,31 +36,44 @@ function cellValue(row: Record<string, unknown>, col: ExportColumn): string | nu
     return Number.isFinite(n) ? n : String(raw);
   }
   if (col.type === "date" || col.type === "datetime") {
-    const d = new Date(String(raw));
+    const d = raw instanceof Date ? raw : new Date(String(raw));
     return Number.isNaN(d.getTime()) ? String(raw) : d;
   }
-  return String(raw);
+  // A date in a column not typed as one (a yyyy-mm-dd day, a timestamp) is still written as a date,
+  // so every date in every file reads DD-MM-YYYY.
+  return asDate(raw) ?? String(raw);
+}
+
+/** A date cell shows its time only in a datetime column, or when an untyped value has one. */
+function showsTime(col: ExportColumn, d: Date): boolean {
+  return col.type === "datetime" || (col.type !== "date" && !isWholeDay(d));
+}
+
+/** The value as a CSV cell holds it: dates as DD-MM-YYYY (with the time where it has one). */
+function csvValue(row: Record<string, unknown>, col: ExportColumn): unknown {
+  const v = cellValue(row, col);
+  return v instanceof Date ? formatDmy(v, showsTime(col, v)) : v;
 }
 
 /** RFC 4180 quoting: wrap in quotes and double any embedded quote. */
 function csvCell(value: unknown): string {
   if (value === null || value === undefined) return "";
-  const s = value instanceof Date ? value.toISOString().slice(0, 10) : String(value);
+  const s = value instanceof Date ? formatDmy(value) : String(value);
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 export function toCsv(payload: ExportPayload): string {
   const lines: string[] = [];
 
-  lines.push(csvCell(payload.title));
-  if (payload.filterNote) lines.push(csvCell(payload.filterNote));
-  for (const s of payload.summary ?? []) lines.push(`${csvCell(s.label)},${csvCell(s.value)}`);
+  lines.push(csvCell(dmyInText(payload.title)));
+  if (payload.filterNote) lines.push(csvCell(dmyInText(payload.filterNote)));
+  for (const s of payload.summary ?? []) lines.push(`${csvCell(dmyInText(s.label))},${csvCell(dmyInText(s.value))}`);
   if (lines.length > 0) lines.push("");
 
   lines.push(payload.columns.map((c) => csvCell(c.label)).join(","));
 
   for (const row of payload.rows) {
-    lines.push(payload.columns.map((c) => csvCell(cellValue(row, c))).join(","));
+    lines.push(payload.columns.map((c) => csvCell(csvValue(row, c))).join(","));
   }
 
   if (payload.totals && Object.keys(payload.totals).length > 0) {
@@ -83,20 +97,20 @@ export async function toXlsx(payload: ExportPayload): Promise<Buffer> {
 
   let cursor = 1;
 
-  ws.getCell(cursor, 1).value = payload.title;
+  ws.getCell(cursor, 1).value = dmyInText(payload.title);
   ws.getCell(cursor, 1).font = { bold: true, size: 14 };
   cursor += 1;
 
   if (payload.filterNote) {
-    ws.getCell(cursor, 1).value = payload.filterNote;
+    ws.getCell(cursor, 1).value = dmyInText(payload.filterNote);
     ws.getCell(cursor, 1).font = { italic: true, size: 10, color: { argb: "FF666666" } };
     cursor += 1;
   }
 
   for (const s of payload.summary ?? []) {
-    ws.getCell(cursor, 1).value = s.label;
+    ws.getCell(cursor, 1).value = dmyInText(s.label);
     ws.getCell(cursor, 1).font = { bold: true, size: 10 };
-    ws.getCell(cursor, 2).value = s.value;
+    ws.getCell(cursor, 2).value = dmyInText(s.value);
     cursor += 1;
   }
 
@@ -116,11 +130,11 @@ export async function toXlsx(payload: ExportPayload): Promise<Buffer> {
   for (const row of payload.rows) {
     payload.columns.forEach((col, i) => {
       const cell = ws.getCell(cursor, i + 1);
-      cell.value = cellValue(row, col);
+      const value = cellValue(row, col);
+      cell.value = value;
       if (col.type === "money") cell.numFmt = "#,##0.00";
       else if (col.type === "number") cell.numFmt = "#,##0.####";
-      else if (col.type === "date") cell.numFmt = "dd/mm/yyyy";
-      else if (col.type === "datetime") cell.numFmt = "dd/mm/yyyy hh:mm";
+      else if (value instanceof Date) cell.numFmt = showsTime(col, value) ? EXCEL_DATETIME_FORMAT : EXCEL_DATE_FORMAT;
       if (NUMERIC_TYPES.has(col.type ?? "")) cell.alignment = { horizontal: "right" };
       if (row._bold) cell.font = { bold: true };
     });
@@ -146,7 +160,10 @@ export async function toXlsx(payload: ExportPayload): Promise<Buffer> {
 
   // Width from the widest of header/sample values, clamped to something sane.
   payload.columns.forEach((col, i) => {
-    const sample = payload.rows.slice(0, 200).map((r) => String(r[col.key] ?? "").length);
+    const sample = payload.rows.slice(0, 200).map((r) => {
+      const v = cellValue(r, col);
+      return v instanceof Date ? (showsTime(col, v) ? 16 : 10) : String(v ?? "").length;
+    });
     const widest = Math.max(col.label.length, ...(sample.length ? sample : [0]));
     ws.getColumn(i + 1).width = Math.min(42, Math.max(10, widest + 2));
   });

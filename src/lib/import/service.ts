@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { dmy } from "@/lib/format/excelDate";
 import mongoose, { Types } from "mongoose";
 import { AppError } from "@/lib/errors/AppError";
 import { getResource } from "@/lib/resources/registry";
@@ -143,6 +144,45 @@ async function parseXlsx(buffer: Buffer): Promise<ParsedSheet> {
   });
 
   return { headers: headers.filter(Boolean), rows };
+}
+
+/** Every non-blank row of a file as its cells in column order (no header row assumed). */
+export interface ParsedGrid {
+  rows: { rowNumber: number; cells: string[] }[];
+}
+
+/**
+ * A file as a plain grid, for layouts whose headers are not on row 1 (the vertical attendance sheet,
+ * one block per employee). Same sheet choice as parseImportFile: "Data", else the first.
+ */
+export async function parseImportGrid(file: File): Promise<ParsedGrid> {
+  const name = file.name.toLowerCase();
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const rows: ParsedGrid["rows"] = [];
+  if (name.endsWith(".csv")) {
+    const lines = buffer.toString("utf8").replace(/^\uFEFF/, "").split(/\r?\n/);
+    const first = lines.find((l) => l.trim() !== "") ?? "";
+    const delimiter = !first.includes(",") && first.includes(";") ? ";" : ",";
+    lines.forEach((line, i) => {
+      const cells = splitCsvLine(line, delimiter);
+      if (cells.some((c) => c !== "")) rows.push({ rowNumber: i + 1, cells });
+    });
+    return { rows };
+  }
+  if (!name.endsWith(".xlsx")) throw AppError.badRequest("Upload a .xlsx or .csv file", "UNSUPPORTED_FILE");
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer as unknown as ArrayBuffer);
+  const ws = wb.getWorksheet("Data") ?? wb.worksheets[0];
+  if (!ws) return { rows };
+  ws.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+    const cells: string[] = [];
+    row.eachCell({ includeEmpty: true }, (cell, col) => {
+      cells[col - 1] = xlsxCellText(cell.value);
+    });
+    const filled = Array.from(cells, (c) => c ?? "");
+    if (filled.some((c) => c !== "")) rows.push({ rowNumber, cells: filled });
+  });
+  return { rows };
 }
 
 export async function parseImportFile(file: File): Promise<ParsedSheet> {
@@ -332,7 +372,7 @@ export async function previewImport(
       if (field.type === "date") {
         const iso = parseDay(cell);
         if (!iso) {
-          errors.push({ row: raw.rowNumber, column: field.header, message: `"${cell}" is not a valid date — use yyyy-mm-dd, e.g. 2026-04-01` });
+          errors.push({ row: raw.rowNumber, column: field.header, message: `"${cell}" is not a valid date — use DD-MM-YYYY, e.g. 01-04-2026` });
           continue;
         }
         payload = setPath(payload, field.path, iso);
@@ -572,6 +612,8 @@ export async function buildImportTemplate(def: ImportDefinition, ctx?: AuthConte
     // A lookup example that exists in this workspace beats a made-up name the import would refuse.
     // (A lookup left blank in the definition stays blank in the sample.)
     example[f.header] = f.lookup && f.example && lists.has(f.header) ? (lists.get(f.header)?.[0] ?? "") : (f.example ?? "");
+    // Dates in every template read DD-MM-YYYY.
+    if (f.type === "date") example[f.header] = dmy(example[f.header]);
   }
   data.addRow(example);
 
@@ -630,7 +672,12 @@ async function workspaceLists(def: ImportDefinition, ctx: AuthContext): Promise<
 export function buildCsvTemplate(def: ImportDefinition, examples?: Map<string, string>): Buffer {
   const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   const header = def.fields.map((f) => cell(f.header)).join(",");
-  const sample = def.fields.map((f) => cell(examples?.get(f.header) ?? f.example ?? "")).join(",");
+  const sample = def.fields
+    .map((f) => {
+      const v = examples?.get(f.header) ?? f.example ?? "";
+      return cell(f.type === "date" ? dmy(v) : v);
+    })
+    .join(",");
   return Buffer.from(`﻿${header}\r\n${sample}\r\n`, "utf8");
 }
 

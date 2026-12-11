@@ -16,6 +16,7 @@ import { MonthPicker, WEEKDAY_SHORT, minutesLabel, MONTH_NAMES } from "@/compone
 import { IconCheck, IconChevronLeft, IconChevronRight, IconSave } from "@/components/icons";
 import Select from "@/components/ui/Select";
 import AttendanceImportButton from "@/components/hr/AttendanceImportButton";
+import AttendanceResetButton from "@/components/hr/AttendanceResetButton";
 
 interface Day {
   date: string;
@@ -216,6 +217,12 @@ export default function EmployeeMonthAttendancePage() {
               Daily attendance
             </Link>
             <AttendanceImportButton kind="monthly" year={period.year} month={period.month} onImported={load} />
+            <AttendanceResetButton
+              year={period.year}
+              month={period.month}
+              employee={sheet?.employee ? { id: sheet.employee.id, name: sheet.employee.name, code: sheet.employee.code } : null}
+              onDone={load}
+            />
             {canEdit && (
               <button type="button" data-save className="button buttonPrimary" onClick={save} disabled={saving || dirty.size === 0} title="Save (Ctrl + S)">
                 {saving ? <span className="spinner" /> : <IconSave />} Save {dirty.size > 0 ? `(${dirty.size})` : ""}

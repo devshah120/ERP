@@ -1,11 +1,16 @@
 "use client";
 
 import { ApiError, refreshSession } from "@/lib/api/client";
+import { trackActivity } from "@/lib/api/activity";
 import { formatMoney, formatQuantity } from "@/lib/format/number";
 import { monthText, type FieldType, type ReportConfig } from "@/lib/hr/customReports/types";
 
-/** Posts the report and saves the file the server sends back (Excel, CSV or PDF). */
-export async function downloadReport(url: string, init: RequestInit | null, fallbackName: string): Promise<void> {
+/** Posts the report and saves the file the server sends back (Excel, CSV or PDF), with the loading bar showing. */
+export function downloadReport(url: string, init: RequestInit | null, fallbackName: string): Promise<void> {
+  return trackActivity(() => download(url, init, fallbackName));
+}
+
+async function download(url: string, init: RequestInit | null, fallbackName: string): Promise<void> {
   const send = () => fetch(url, { ...(init ?? {}), credentials: "include", headers: init?.body ? { "Content-Type": "application/json" } : undefined });
   let res = await send();
   if (res.status === 401 && (await refreshSession())) res = await send();

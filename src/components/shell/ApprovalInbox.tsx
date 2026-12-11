@@ -41,7 +41,7 @@ export default function ApprovalInbox() {
 
   const load = useCallback(async () => {
     try {
-      const r = await apiFetch<{ unread: number; items: Notice[] }>("/api/notifications?limit=15");
+      const r = await apiFetch<{ unread: number; items: Notice[] }>("/api/notifications?limit=15", undefined, { background: true });
       setItems(r.items);
       setUnread(r.unread);
       setError(null);

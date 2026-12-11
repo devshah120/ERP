@@ -65,11 +65,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const load = useCallback(async () => {
     try {
-      let data = await apiFetch<Me & { stale?: boolean }>("/api/auth/me");
+      let data = await apiFetch<Me & { stale?: boolean }>("/api/auth/me", undefined, { background: true });
       // HR changed this login's role, permissions or access since the token was issued:
       // renew the token so the server enforces the new rights too, without signing out.
       if (data.stale && (await refreshSession())) {
-        data = await apiFetch<Me & { stale?: boolean }>("/api/auth/me");
+        data = await apiFetch<Me & { stale?: boolean }>("/api/auth/me", undefined, { background: true });
       }
       signedIn.current = true;
       const next: Me = { ...data, products: normalizeProducts(data.products) };

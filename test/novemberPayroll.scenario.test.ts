@@ -82,6 +82,38 @@ async function editTemplate(template: Buffer, edit: (row: Record<string, Cell>) 
   return new File([new Uint8Array(await wb.xlsx.writeBuffer())], name);
 }
 
+/**
+ * Edits the vertical monthly attendance template: one block per employee ("Employee Code | NX001 | …"),
+ * a heading line, then the days. `edit` sees each day as a row with its employee's code added.
+ */
+async function editVerticalTemplate(template: Buffer, edit: (row: Record<string, Cell>) => Record<string, Cell> | void, name: string): Promise<File> {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(template as unknown as ArrayBuffer);
+  const ws = wb.getWorksheet("Data")!;
+  let code: string | null = null;
+  let headers: string[] = [];
+  for (let r = 1; r <= ws.rowCount; r++) {
+    const cells = (ws.getRow(r).values as unknown[]).slice(1).map((v) => String(v ?? ""));
+    if (cells[0] === "Employee Code") {
+      code = cells[1];
+      continue;
+    }
+    if (cells[0] === "Date") {
+      headers = cells;
+      continue;
+    }
+    if (!code || !cells[0]) continue;
+    const row: Record<string, Cell> = { "Employee Code": code, ...Object.fromEntries(headers.map((h, i) => [h, ws.getCell(r, i + 1).value as Cell])) };
+    const changed = edit(row);
+    if (!changed) continue;
+    for (const [h, v] of Object.entries(changed)) ws.getCell(r, headers.indexOf(h) + 1).value = v as ExcelJS.CellValue;
+  }
+  return new File([new Uint8Array(await wb.xlsx.writeBuffer())], name);
+}
+
+/** The day of the month of a template's DD-MM-YYYY date. */
+const dayOf = (v: Cell) => Number(String(v).slice(0, 2));
+
 const mailto = (address: string) => ({ text: address, hyperlink: `mailto:${address}` });
 
 /* ------------------------------------------------------------------ */
@@ -460,17 +492,17 @@ describe("November 2026 payroll from Excel uploads (50 employees, 50 contractors
   });
 
   it("imports November's attendance from the monthly Excel template: 20, 22 … 30 days present", async () => {
-    const { attendanceImportTemplate, previewAttendanceImport, commitAttendanceImport } = await import("@/lib/hr/attendanceImport");
-    const { parseImportFile } = await imp();
+    const { attendanceImportTemplate, previewAttendanceImport, commitAttendanceImport, readAttendanceGrid } = await import("@/lib/hr/attendanceImport");
+    const { parseImportGrid } = await imp();
     const target = { kind: "monthly" as const, year: YEAR, month: MONTH };
     const template = await attendanceImportTemplate(ctx, target, "xlsx");
-    // The template lists each employee's days on the rolls only.
-    const file = await editTemplate(
+    // The template lists each employee's days on the rolls only, one block per employee.
+    const file = await editVerticalTemplate(
       template.buffer,
       (row): Record<string, Cell> => {
         const e = emp(String(row["Employee Code"]));
         const joinedDay = e.joined.startsWith("2026-11") ? Number(e.joined.slice(8)) : 1;
-        const n = Number(String(row.Date).slice(8)) - joinedDay + 1; // the employee's n-th day on the rolls
+        const n = dayOf(row.Date) - joinedDay + 1; // the employee's n-th day on the rolls
         if (n <= e.present) {
           // Employee 21 punches in and out instead of typing P.
           return e.i === 20 && n % 2 === 0 ? { Status: null, In: "09:25", Out: "18:40" } : { Status: "P" };
@@ -480,7 +512,7 @@ describe("November 2026 payroll from Excel uploads (50 employees, 50 contractors
       },
       "attendance-november.xlsx"
     );
-    const sheet = await parseImportFile(file);
+    const sheet = readAttendanceGrid(await parseImportGrid(file));
     const employedDays = EMPS.reduce((t, e) => t + (e.joined.startsWith("2026-11") ? DAYS - Number(e.joined.slice(8)) + 1 : DAYS), 0);
     expect(sheet.rows).toHaveLength(employedDays);
     const preview = await previewAttendanceImport(ctx, target, sheet);
@@ -642,11 +674,11 @@ describe("November 2026 payroll from Excel uploads (50 employees, 50 contractors
     expect(await ExpenseClaim.countDocuments({ businessId, status: "REIMBURSED", payrollRunId: new Types.ObjectId(runId) })).toBe(claims.size);
 
     // November is now locked against attendance and variable pay uploads.
-    const { attendanceImportTemplate, commitAttendanceImport } = await import("@/lib/hr/attendanceImport");
-    const { parseImportFile } = await imp();
+    const { attendanceImportTemplate, commitAttendanceImport, readAttendanceGrid } = await import("@/lib/hr/attendanceImport");
+    const { parseImportFile, parseImportGrid } = await imp();
     const target = { kind: "monthly" as const, year: YEAR, month: MONTH };
-    const changed = await editTemplate((await attendanceImportTemplate(ctx, target, "xlsx")).buffer, (row) => (row["Employee Code"] === "NX001" && String(row.Date).endsWith("-30") ? { Status: "P" } : undefined), "late.xlsx");
-    await expect(commitAttendanceImport(ctx, target, await parseImportFile(changed))).rejects.toMatchObject({ code: "IMPORT_HAS_ERRORS" });
+    const changed = await editVerticalTemplate((await attendanceImportTemplate(ctx, target, "xlsx")).buffer, (row) => (row["Employee Code"] === "NX001" && dayOf(row.Date) === 30 ? { Status: "P" } : undefined), "late.xlsx");
+    await expect(commitAttendanceImport(ctx, target, readAttendanceGrid(await parseImportGrid(changed)))).rejects.toMatchObject({ code: "IMPORT_HAS_ERRORS" });
     const { importVariables, variableTemplate } = await import("@/lib/hr/variables");
     const vars = await parseImportFile(await editTemplate(await variableTemplate(ctx, YEAR, MONTH), (row) => (row["Employee Code"] === "NX002" ? { BONUS: 99 } : undefined), "v.xlsx"));
     await expect(importVariables(ctx, vars, YEAR, MONTH, true)).rejects.toMatchObject({ code: "PAYROLL_LOCKED" });
@@ -739,7 +771,7 @@ describe("November 2026 payroll from Excel uploads (50 employees, 50 contractors
       template.buffer,
       (row) => {
         const w = byCode.get(String(row["Worker Code"]))!;
-        const n = Number(String(row.Date).slice(8));
+        const n = dayOf(row.Date);
         const contractor = w.contractors.length > 1 && n > 10 ? w.contractors[1] : w.contractors[0];
         if (n <= OT_DAYS) return { "Contractor Code": contractor, Status: "P", In: "09:30", Out: "20:30" };
         if (n <= w.present) return { "Contractor Code": contractor, Status: "P", In: null, Out: null };
@@ -866,7 +898,7 @@ describe("November 2026 payroll from Excel uploads (50 employees, 50 contractors
     const target = { kind: "monthly" as const, year: YEAR, month: MONTH };
     const changed = await editTemplate(
       (await labourAttendanceImportTemplate(ctx, target, "xlsx")).buffer,
-      (row) => (row["Worker Code"] === "LW001" && String(row.Date).endsWith("-30") ? { Status: "P" } : undefined),
+      (row) => (row["Worker Code"] === "LW001" && dayOf(row.Date) === 30 ? { Status: "P" } : undefined),
       "labour-late.xlsx"
     );
     await expect(commitLabourAttendanceImport(ctx, target, await parseImportFile(changed))).rejects.toMatchObject({ code: "IMPORT_HAS_ERRORS" });

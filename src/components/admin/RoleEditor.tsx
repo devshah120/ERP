@@ -44,6 +44,7 @@ const ACTION_LABELS: Record<string, string> = {
   "approve-all": "Approve anyone's (HR)",
   allocate: "Allocate",
   process: "Process",
+  reset: "Reset month",
 };
 
 /**

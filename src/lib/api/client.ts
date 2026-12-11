@@ -1,3 +1,5 @@
+import { beginActivity } from "./activity";
+
 export class ApiError extends Error {
   code: string;
   errors?: unknown[];
@@ -58,11 +60,26 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   });
 }
 
+export interface ApiFetchOptions {
+  /** Polling and other work the user didn't ask for: the top loading bar ignores it. */
+  background?: boolean;
+}
+
 /** Thin wrapper around fetch for the app's own API routes: always sends
  * cookies, always parses the standard { success, data, message } envelope,
  * and throws ApiError (with the server's message/code) on failure. An expired
- * access token is renewed transparently and the request retried once. */
-export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+ * access token is renewed transparently and the request retried once.
+ * While it runs, the top loading bar shows (unless `background`). */
+export async function apiFetch<T>(path: string, init?: RequestInit, opts?: ApiFetchOptions): Promise<T> {
+  const end = opts?.background ? undefined : beginActivity();
+  try {
+    return await request<T>(path, init);
+  } finally {
+    end?.();
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res = await send(path, init);
 
   // Credential endpoints answer 401 for a wrong password etc. — never retry

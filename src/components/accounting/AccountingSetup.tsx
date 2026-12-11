@@ -6,6 +6,7 @@ import Button from "@mui/material/Button";
 import CircularProgress from "@mui/material/CircularProgress";
 import { useToast } from "@/components/ui/Toast";
 import { apiFetch, ApiError } from "@/lib/api/client";
+import { trackActivity } from "@/lib/api/activity";
 import { IconWarning, IconRefresh } from "@/components/icons";
 
 interface SetupState {
@@ -45,8 +46,10 @@ export default function AccountingSetup({ onReady }: { onReady?: () => void }) {
     setError(null);
     setMessage(null);
     try {
-      const res = await fetch(path, { method: "POST", credentials: "include" });
-      const body = await res.json().catch(() => ({}));
+      const { res, body } = await trackActivity(async () => {
+        const res = await fetch(path, { method: "POST", credentials: "include" });
+        return { res, body: await res.json().catch(() => ({})) };
+      });
       if (!body?.success) throw new Error(body?.message ?? `Request failed (${res.status})`);
       setMessage(body.message ?? "Done");
       toast.success(body.message ?? "Done");

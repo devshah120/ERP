@@ -2,7 +2,8 @@ import ExcelJS from "exceljs";
 import { Types } from "mongoose";
 import { AppError } from "@/lib/errors/AppError";
 import type { AuthContext } from "@/lib/auth/context";
-import { parseDay, type ParsedSheet } from "@/lib/import/service";
+import { parseDay, type ParsedGrid, type ParsedSheet } from "@/lib/import/service";
+import { dmy } from "@/lib/format/excelDate";
 import type { ImportPreviewResult, ImportPreviewRow, ImportRowError } from "@/lib/import/types";
 import { Attendance } from "@/models/hr";
 import { dayKey, dayKind, eachDay, employeesDuring, loadCalendar, monthRange, ruleOn, shiftFor, toDay, todayIn } from "./calendar";
@@ -13,13 +14,18 @@ import { businessTimeZone, type AnyDoc } from "./common";
 
 /*
  * Attendance import, the same flow as the Employee import (download an Excel or CSV template, fill it,
- * upload, preview, commit). One row is one employee on one day, with the columns the attendance screens
- * show: Status, In, Out, Worked, Late and Note. Two entry points share that format:
+ * upload, preview, commit). Each line is one employee on one day, with the columns the attendance screens
+ * show: Status, In, Out, Worked, Late and Note. Two entry points:
  *
- *  - "daily":   opened from Daily attendance; the file is for the one date that screen shows
- *               (saved like the daily sheet, under the daily approval scheme).
- *  - "monthly": opened from Monthly attendance; the file is for the month chosen
- *               (saved like the monthly sheet, one employee's month at a time).
+ *  - "daily":   opened from Daily attendance; the file is for the one date that screen shows, one row per
+ *               employee (saved like the daily sheet, under the daily approval scheme).
+ *  - "monthly": opened from Monthly attendance; the file is for the month chosen and is vertical: one
+ *               block per employee ("Employee Code | E001 | Employee Name | …", a heading line, then the
+ *               days down the sheet). Saved like the monthly sheet, one employee's month at a time.
+ *
+ * Both are read by readAttendanceGrid(), which also takes the older flat layout (one row per employee per
+ * day with an Employee Code and a Date column), so files made from an earlier template still import.
+ * Dates are written DD-MM-YYYY; yyyy-mm-dd and dd/mm/yyyy are read too.
  *
  * The preview runs the same save as a dry run, so payroll locks, the half-day setting, backdating limits,
  * joining / exit dates and approved leave behave exactly as on the screens. A day that hasn't happened yet
@@ -47,7 +53,7 @@ interface Column {
 const COLUMNS: Column[] = [
   { header: "Employee Code", required: true, hint: "Code of an employee on the rolls that day. Leave as it is." },
   { header: "Employee Name", required: false, hint: "For your reference only — ignored on import." },
-  { header: "Date", required: true, hint: "yyyy-mm-dd or dd-mm-yyyy. Can't be after today." },
+  { header: "Date", required: true, hint: "DD-MM-YYYY. Can't be after today." },
   { header: "Status", required: false, hint: "P present · A absent · HD half day · OD on duty · WO weekly off · HO holiday. Blank = worked out from In and Out against the employee's shift." },
   { header: "In", required: false, hint: "Check-in, HH:mm 24-hour (09:30). Needed unless a Status is given." },
   { header: "Out", required: false, hint: "Check-out, HH:mm 24-hour (18:30). Needed unless a Status is given. Earlier than In = night shift." },
@@ -55,6 +61,68 @@ const COLUMNS: Column[] = [
   { header: "Late", required: false, calculated: true, hint: "Calculated from In, the shift start and its grace time — ignored on import." },
   { header: "Note", required: false, hint: "Up to 300 characters." },
 ];
+
+/** The columns of a day line inside an employee's block (monthly, vertical). */
+const BLOCK_COLUMNS: Column[] = [
+  { header: "Date", required: true, hint: "DD-MM-YYYY, a day of the month chosen. Can't be after today." },
+  { header: "Day", required: false, calculated: true, hint: "Weekday, for your reference only — ignored on import." },
+  ...COLUMNS.filter((c) => !["Employee Code", "Employee Name", "Date"].includes(c.header)),
+];
+
+const MONTH_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+const norm = (v: string | undefined) => (v ?? "").trim().toLowerCase();
+/** "Employee Code | E001 | …" opens an employee's block; a flat file's header row also names a Date column. */
+const opensBlock = (cells: string[]) => norm(cells[0]) === "employee code" && !cells.some((c) => norm(c) === "date");
+const isBlockHeading = (cells: string[]) => cells.some((c) => norm(c) === "date") && cells.some((c) => ["status", "in", "check in"].includes(norm(c)));
+
+/**
+ * The uploaded file as rows of named cells, whichever layout it is in:
+ *  - vertical (the monthly template): every line under an "Employee Code" line belongs to that employee,
+ *    named by the block's heading line (Date, Day, Status, In, Out, …); title lines above the first block
+ *    and the blank lines between blocks are skipped. Each day keeps its own line number for messages.
+ *  - flat (the daily template and older monthly files): the first line is the header row.
+ */
+export function readAttendanceGrid(grid: ParsedGrid): ParsedSheet {
+  if (!grid.rows.some((r) => opensBlock(r.cells))) {
+    const [head, ...rest] = grid.rows;
+    if (!head) return { headers: [], rows: [] };
+    const headers = head.cells.map((c) => (c ?? "").trim());
+    return {
+      headers: headers.filter(Boolean),
+      rows: rest.map((r) => {
+        const cells: Record<string, string> = {};
+        headers.forEach((h, i) => {
+          if (h) cells[h] = (r.cells[i] ?? "").trim();
+        });
+        return { rowNumber: r.rowNumber, cells };
+      }),
+    };
+  }
+  const rows: ParsedSheet["rows"] = [];
+  let code: string | null = null;
+  let columns = BLOCK_COLUMNS.map((c) => c.header);
+  const seen = new Set<string>(["Employee Code"]);
+  for (const r of grid.rows) {
+    if (opensBlock(r.cells)) {
+      code = (r.cells[1] ?? "").trim();
+      continue;
+    }
+    if (code === null) continue; // the title lines above the first employee
+    if (isBlockHeading(r.cells)) {
+      columns = r.cells.map((c) => (c ?? "").trim());
+      continue;
+    }
+    const cells: Record<string, string> = { "Employee Code": code };
+    columns.forEach((h, i) => {
+      if (!h) return;
+      cells[h] = (r.cells[i] ?? "").trim();
+      seen.add(h);
+    });
+    rows.push({ rowNumber: r.rowNumber, cells });
+  }
+  return { headers: [...seen], rows };
+}
 
 const STATUS_WORDS: Record<string, string> = {
   P: "PRESENT", PRESENT: "PRESENT",
@@ -148,7 +216,7 @@ interface Plan {
   groups: { employeeId: string; code: string; days: DayEntry[] }[];
 }
 
-const titleOf = (t: ImportTarget) => (t.kind === "daily" ? `attendance for ${t.date}` : `attendance for ${t.year}-${String(t.month).padStart(2, "0")}`);
+const titleOf = (t: ImportTarget) => (t.kind === "daily" ? `attendance for ${dmy(t.date as string)}` : `attendance for ${String(t.month).padStart(2, "0")}-${t.year}`);
 
 /**
  * What a file may cover: Daily is the one date the screen shows (not a day that hasn't happened); Monthly is a
@@ -156,13 +224,13 @@ const titleOf = (t: ImportTarget) => (t.kind === "daily" ? `attendance for ${t.d
  */
 function assertImportable(t: ImportTarget, today: string) {
   if (t.kind === "daily") {
-    if ((t.date as string) > today) throw AppError.badRequest(`${t.date} hasn't happened yet (today is ${today}), so its attendance can't be imported.`, "IMPORT_FUTURE_DAY");
+    if ((t.date as string) > today) throw AppError.badRequest(`${dmy(t.date as string)} hasn't happened yet (today is ${dmy(today)}), so its attendance can't be imported.`, "IMPORT_FUTURE_DAY");
     return;
   }
   const last = dayKey(monthRange(t.year, t.month).end);
   if (last > today) {
     throw AppError.badRequest(
-      `${String(t.month).padStart(2, "0")}/${t.year} is not over yet (today is ${today}), so its attendance can't be imported as a month. Use Daily attendance → Import for each day up to today, or choose a finished month.`,
+      `${String(t.month).padStart(2, "0")}-${t.year} is not over yet (today is ${dmy(today)}), so its attendance can't be imported as a month. Use Daily attendance → Import for each day up to today, or choose a finished month.`,
       "IMPORT_MONTH_RUNNING"
     );
   }
@@ -234,12 +302,12 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
     const dateCell = get("Date");
     const date = dateCell ? parseDay(dateCell) : undefined;
     if (!dateCell) fail("Date is required", "Date");
-    else if (!date) fail("Not a date — use yyyy-mm-dd or dd-mm-yyyy", "Date");
-    else if (t.kind === "daily" && date !== t.date) fail(`This import is for ${t.date} only — this row is ${date}`, "Date");
-    else if (!days.includes(date)) fail(`${date} is outside the month you chose`, "Date");
-    else if (date > today) fail(`${date} is after today (${today}) — attendance can't be imported for a day that hasn't happened yet`, "Date");
-    else if (emp && !employedOn(emp, date)) fail(`${emp.employeeCode} was not on the rolls on ${date}`, "Date");
-    row.values = { Employee: emp ? `${emp.employeeCode} ${emp.name}` : code, Date: date ?? dateCell };
+    else if (!date) fail("Not a date — use DD-MM-YYYY, e.g. 01-12-2026", "Date");
+    else if (t.kind === "daily" && date !== t.date) fail(`This import is for ${dmy(t.date as string)} only — this row is ${dmy(date)}`, "Date");
+    else if (!days.includes(date)) fail(`${dmy(date)} is outside the month you chose`, "Date");
+    else if (date > today) fail(`${dmy(date)} is after today (${dmy(today)}) — attendance can't be imported for a day that hasn't happened yet`, "Date");
+    else if (emp && !employedOn(emp, date)) fail(`${emp.employeeCode} was not on the rolls on ${dmy(date)}`, "Date");
+    row.values = { Employee: emp ? `${emp.employeeCode} ${emp.name}` : code, Date: date ? dmy(date) : dateCell };
     if (!emp || !date) continue;
 
     const statusCell = get("Status");
@@ -248,7 +316,7 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
     let status = readStatus(statusCell);
     const key = String(emp._id);
     const dup = `${key}:${date}`;
-    if (seen.has(dup)) fail(`${emp.employeeCode} already has a row for ${date} in this file`, "Date");
+    if (seen.has(dup)) fail(`${emp.employeeCode} already has a line for ${dmy(date)} in this file`, "Date");
     seen.add(dup);
 
     // Approved leave comes from a leave request: such a row is read, never written.
@@ -398,11 +466,19 @@ export async function commitAttendanceImport(ctx: AuthContext, target: ImportTar
 /* ------------------------------------------------------------------ */
 
 const csvCell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/** What the template fills a day with: what is saved, else what the calendar suggests. */
+type DayCells = { status: string; checkIn: string; checkOut: string; worked: string; late: string; notes: string };
 
 /**
  * Every employee on the rolls × every day the file covers (the one day, or the finished month), filled
  * with what is already saved or else what the calendar suggests (P on working days, WO weekly off, HO holiday),
  * so only the exceptions and the times need typing.
+ *
+ * Daily is a list, one row per employee. Monthly is vertical: one block per employee, its days running
+ * down the sheet (see readAttendanceGrid), so each person's month reads top to bottom like a card.
  */
 export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget, format: "xlsx" | "csv") {
   const { start, end } = rangeOf(t);
@@ -413,40 +489,71 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
   const records = await Attendance.find({ businessId: ctx.businessId, date: { $gte: start, $lte: end }, employeeId: { $in: employees.map((e) => new Types.ObjectId(String(e._id))) } }).lean<AnyDoc[]>();
   const saved = new Map(records.map((r) => [`${r.employeeId}:${dayKey(toDay(r.date))}`, r]));
 
-  const rows: string[][] = [];
-  for (const e of employees) {
+  const people = employees.map((e) => {
     const shift = shiftFor(cal, e.shiftId, e.holidayCalendarId, e._id);
+    const list: { date: Date; key: string; cells: DayCells }[] = [];
     for (const d of days) {
       const k = dayKey(d);
       if (!employedOn(e, k)) continue;
       const rec = saved.get(`${e._id}:${k}`);
-      if (rec) {
-        rows.push([e.employeeCode, e.name, k, CODE_OF[rec.status as string] ?? "", rec.checkIn ?? "", rec.checkOut ?? "", span(rec.workedMinutes ?? 0), span(rec.lateMinutes ?? 0), rec.notes ?? ""]);
-      } else {
-        const kind = dayKind(cal, shift, d);
-        rows.push([e.employeeCode, e.name, k, kind === "HOLIDAY" ? "HO" : kind === "WEEKLY_OFF" ? "WO" : "P", "", "", "", "", ""]);
-      }
+      const kind = rec ? null : dayKind(cal, shift, d);
+      list.push({
+        date: d,
+        key: k,
+        cells: rec
+          ? { status: CODE_OF[rec.status as string] ?? "", checkIn: rec.checkIn ?? "", checkOut: rec.checkOut ?? "", worked: span(rec.workedMinutes ?? 0), late: span(rec.lateMinutes ?? 0), notes: rec.notes ?? "" }
+          : { status: kind === "HOLIDAY" ? "HO" : kind === "WEEKLY_OFF" ? "WO" : "P", checkIn: "", checkOut: "", worked: "", late: "", notes: "" },
+      });
+    }
+    return { code: String(e.employeeCode), name: String(e.name ?? ""), days: list };
+  }).filter((p) => p.days.length > 0);
+
+  const label = t.kind === "daily" ? dmy(t.date as string) : `${String(t.month).padStart(2, "0")}-${t.year}`;
+  const filename = `attendance-${label}-import-template`;
+  const title = t.kind === "daily" ? `Attendance — ${label}` : `Attendance — ${MONTH_LONG[t.month - 1]} ${t.year} (${dmy(dayKey(start))} to ${dmy(dayKey(end))})`;
+
+  // The rows of the Data sheet, as text, and which of them are block headings (for styling).
+  const grid: { cells: string[]; kind: "title" | "note" | "employee" | "header" | "day" | "blank" }[] = [];
+  if (t.kind === "daily") {
+    grid.push({ cells: COLUMNS.map((c) => c.header), kind: "header" });
+    for (const p of people) for (const d of p.days) grid.push({ cells: [p.code, p.name, dmy(d.key), d.cells.status, d.cells.checkIn, d.cells.checkOut, d.cells.worked, d.cells.late, d.cells.notes], kind: "day" });
+  } else {
+    grid.push({ cells: [title], kind: "title" });
+    grid.push({ cells: ["One block per employee: their days run down the sheet. Change Status, type In / Out where they differ, then upload this file. See the Instructions sheet."], kind: "note" });
+    for (const p of people) {
+      grid.push({ cells: [], kind: "blank" });
+      grid.push({ cells: ["Employee Code", p.code, "Employee Name", p.name], kind: "employee" });
+      grid.push({ cells: BLOCK_COLUMNS.map((c) => c.header), kind: "header" });
+      for (const d of p.days) grid.push({ cells: [dmy(d.key), WEEKDAYS[d.date.getUTCDay()], d.cells.status, d.cells.checkIn, d.cells.checkOut, d.cells.worked, d.cells.late, d.cells.notes], kind: "day" });
     }
   }
 
-  const label = t.kind === "daily" ? (t.date as string) : `${t.year}-${String(t.month).padStart(2, "0")}`;
-  const filename = `attendance-${label}-import-template`;
   if (format === "csv") {
-    const text = [COLUMNS.map((c) => csvCell(c.header)).join(","), ...rows.map((r) => r.map(csvCell).join(","))].join("\r\n");
-    return { buffer: Buffer.from(`﻿${text}\r\n`, "utf8"), filename: `${filename}.csv`, contentType: "text/csv; charset=utf-8" };
+    const text = grid.map((r) => r.cells.map(csvCell).join(",")).join("\r\n");
+    return { buffer: Buffer.from(`\uFEFF${text}\r\n`, "utf8"), filename: `${filename}.csv`, contentType: "text/csv; charset=utf-8" };
   }
 
   const wb = new ExcelJS.Workbook();
   const info = wb.addWorksheet("Instructions");
-  info.getCell("A1").value = `Attendance — ${label} import template`;
+  info.getCell("A1").value = `${title} — import template`;
   info.getCell("A1").font = { bold: true, size: 14 };
-  const lines = [
-    "One row per employee per day. Keep the header row exactly as it is — columns are matched by header name.",
-    "Every row is filled with what is already saved, or else what the calendar suggests. Change the Status and type the In / Out times that differ.",
-    "Status blank: it is worked out from In and Out against the employee's shift. A row with nothing in Status, In and Out is left as it is.",
-    "Worked and Late are calculated by the system from In / Out and the shift; they are shown for reference and ignored on import.",
-    "Days on approved leave (L) are never overwritten. The file covers only that day (Daily) or only a finished month (Monthly); the month still running is entered day by day on Daily attendance.",
-  ];
+  const lines =
+    t.kind === "daily"
+      ? [
+          "One row per employee for this date. Keep the header row exactly as it is — columns are matched by header name.",
+          "Every row is filled with what is already saved, or else what the calendar suggests. Change the Status and type the In / Out times that differ.",
+          "Status blank: it is worked out from In and Out against the employee's shift. A row with nothing in Status, In and Out is left as it is.",
+          "Worked and Late are calculated by the system from In / Out and the shift; they are shown for reference and ignored on import.",
+          "Days on approved leave (L) are never overwritten. Dates are DD-MM-YYYY.",
+        ]
+      : [
+          "The Data sheet is vertical: one block per employee. Each block starts with an \"Employee Code\" line, then a heading line, then that employee's days running down the sheet.",
+          "Every day is filled with what is already saved, or else what the calendar suggests. Change the Status and type the In / Out times that differ.",
+          "Keep the \"Employee Code\" lines and the heading lines as they are. Delete a whole block to leave that employee out; delete a day's line to leave that day as it is.",
+          "Status blank: it is worked out from In and Out against the employee's shift. A line with nothing in Status, In and Out is left as it is.",
+          "Worked and Late are calculated by the system from In / Out and the shift; they are shown for reference and ignored on import. Days on approved leave (L) are never overwritten.",
+          "Dates are DD-MM-YYYY. Only a finished month can be imported; the month still running is entered day by day on Daily attendance.",
+        ];
   lines.forEach((text, i) => (info.getCell(`A${3 + i}`).value = text));
   info.getColumn(1).width = 28;
   info.getColumn(2).width = 12;
@@ -454,21 +561,35 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
   const hdr = 4 + lines.length;
   info.getRow(hdr).values = ["Column", "Required", "Notes"];
   info.getRow(hdr).font = { bold: true };
-  COLUMNS.forEach((c, i) => (info.getRow(hdr + 1 + i).values = [c.header, c.required ? "Yes" : "No", c.hint]));
+  (t.kind === "daily" ? COLUMNS : BLOCK_COLUMNS).forEach((c, i) => (info.getRow(hdr + 1 + i).values = [c.header, c.required ? "Yes" : "No", c.hint]));
 
   const data = wb.addWorksheet("Data");
-  data.columns = COLUMNS.map((c) => ({ header: c.header, key: c.header, width: Math.min(28, Math.max(10, c.header.length + 4)) }));
-  data.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
-  data.getRow(1).eachCell((cell, col) => {
-    const c = COLUMNS[col - 1];
-    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: c?.required ? "FFB3261E" : c?.calculated ? "FF8A94A6" : "FF3B4A6B" } };
-  });
-  data.views = [{ state: "frozen", ySplit: 1 }];
+  const columns = t.kind === "daily" ? COLUMNS : BLOCK_COLUMNS;
+  const widths = t.kind === "daily" ? columns.map((c) => Math.min(28, Math.max(10, c.header.length + 4))) : [16, 12, 16, 10, 10, 10, 10, 30];
+  widths.forEach((w, i) => (data.getColumn(i + 1).width = w));
   // Text columns, so Excel keeps a date as typed and a time as 09:30 instead of turning it into a serial number.
-  [1, 2, 3, 4, 5, 6, 7, 8, 9].forEach((c) => (data.getColumn(c).numFmt = "@"));
-  rows.forEach((r) => data.addRow(r));
-  for (let r = 2; r <= rows.length + 200; r++) {
-    data.getCell(r, 4).dataValidation = { type: "list", allowBlank: true, showErrorMessage: false, formulae: ['"P,A,HD,OD,WO,HO"'] };
+  columns.forEach((_c, i) => (data.getColumn(i + 1).numFmt = "@"));
+  const statusCol = t.kind === "daily" ? 4 : 3;
+  const fill = (argb: string) => ({ type: "pattern" as const, pattern: "solid" as const, fgColor: { argb } });
+  grid.forEach((r, i) => {
+    const row = data.getRow(i + 1);
+    row.values = r.cells;
+    if (r.kind === "title") row.font = { bold: true, size: 13 };
+    else if (r.kind === "note") row.font = { italic: true, size: 10, color: { argb: "FF667085" } };
+    else if (r.kind === "employee") {
+      row.font = { bold: true };
+      for (let c = 1; c <= columns.length; c++) row.getCell(c).fill = fill("FFE8EEF9");
+    } else if (r.kind === "header") {
+      row.font = { bold: true, color: { argb: "FFFFFFFF" } };
+      columns.forEach((c, ci) => (row.getCell(ci + 1).fill = fill(c.required ? "FFB3261E" : c.calculated ? "FF8A94A6" : "FF3B4A6B")));
+    } else if (r.kind === "day") {
+      row.getCell(statusCol).dataValidation = { type: "list", allowBlank: true, showErrorMessage: false, formulae: ['"P,A,HD,OD,WO,HO"'] };
+    }
+  });
+  if (t.kind === "daily") {
+    data.views = [{ state: "frozen", ySplit: 1 }];
+    // Room to add rows under the list with the same drop-down.
+    for (let r = grid.length + 1; r <= grid.length + 200; r++) data.getCell(r, statusCol).dataValidation = { type: "list", allowBlank: true, showErrorMessage: false, formulae: ['"P,A,HD,OD,WO,HO"'] };
   }
-  return { buffer: Buffer.from(await wb.xlsx.writeBuffer()), filename: `${filename}.xlsx`, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
+  return { buffer: Buffer.from(await wb.xlsx.writeBuffer()), filename: `${filename}.xlsx`, contentType: XLSX_TYPE };
 }

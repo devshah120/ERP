@@ -248,6 +248,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-shift-assign-employees", "Assign shift to employees", ["view", "edit"]),
       m("hr-shift-assign-contractors", "Assign shift to contractors", ["view", "edit"]),
       m("hr-shift-rotations", "Shift rotation", CRUD, ["hr-employees.view", "hr-shifts.view"]),
+      m("hr-shift-roster", "Day-wise shift roster", ["view", "edit"], ["hr-departments.view"]),
       m("hr-holidays", "Holidays"),
       m("hr-holiday-assign", "Assign holiday calendar", ["view", "edit"]),
       m("hr-holiday-calendars", "Holiday calendars"),
@@ -415,7 +416,7 @@ export function isSelfServiceKey(key: string): boolean {
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 13;
+export const PERMISSIONS_VERSION = 14;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
 export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
@@ -634,6 +635,14 @@ function legacyGrantsV13(): Record<string, string[]> {
   };
 }
 
+/** Version 14: Day-wise Shift Roster, for whoever may assign shifts to employees. */
+function legacyGrantsV14(): Record<string, string[]> {
+  return {
+    "hr-shift-roster.view": ["hr-shift-assign-employees.view"],
+    "hr-shift-roster.edit": ["hr-shift-assign-employees.edit"],
+  };
+}
+
 /**
  * Grants per catalog version. A role is given only the grants of versions
  * newer than its own, so a right revoked after an earlier upgrade is never
@@ -653,6 +662,7 @@ export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<s
   11: legacyGrantsV11(),
   12: legacyGrantsV12(),
   13: legacyGrantsV13(),
+  14: legacyGrantsV14(),
 };
 
 /** Every legacy grant of every version (new key → old keys). */

@@ -13524,6 +13524,99 @@ a.hrKpi:hover {
   background: var(--surface-subtle);
 }
 
+/* Day-wise shift roster: a shift select and a location box per employee per day */
+.rosterNav {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.rosterNav .input {
+  width: auto;
+}
+
+.rosterFill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.rosterSave {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.rosterTable .rosterCheck {
+  position: sticky;
+  left: 0;
+  width: 2.25rem;
+  min-width: 2.25rem;
+  background: var(--surface);
+  z-index: 1;
+}
+
+.rosterTable thead .rosterCheck {
+  z-index: 3;
+  background: var(--surface-subtle);
+}
+
+.rosterTable .rosterCheck ~ .regName {
+  left: 2.25rem;
+}
+
+.rosterTable tr[data-selected] td {
+  background: var(--surface-subtle);
+}
+
+.rosterCell {
+  min-width: 7.5rem;
+  vertical-align: top;
+}
+
+.rosterCell[data-wo] {
+  background: var(--tint-blue-bg);
+}
+
+.rosterCell[data-holiday] {
+  background: var(--tint-violet-bg);
+}
+
+.rosterCell[data-set] .rosterSelect {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.rosterCell[data-changed] {
+  box-shadow: inset 0 0 0 2px var(--tint-amber-fg);
+  background: var(--tint-amber-bg);
+}
+
+.rosterSelect,
+.rosterInput {
+  display: block;
+  width: 100%;
+  height: 1.75rem;
+  padding: 0 0.375rem;
+  font: inherit;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.rosterInput {
+  margin-top: 0.25rem;
+}
+
+.rosterSelect:disabled,
+.rosterInput:disabled {
+  color: var(--text-secondary);
+  background: var(--surface-subtle);
+}
+
 /* Leave calendar (HR dashboard card and report) */
 .leaveCode {
   display: inline-flex;

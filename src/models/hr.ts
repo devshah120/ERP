@@ -900,6 +900,33 @@ attendanceSchema.index({ businessId: 1, employeeId: 1, date: 1 }, { unique: true
 attendanceSchema.index({ businessId: 1, date: 1 });
 export const Attendance = defineModel("Attendance", attendanceSchema);
 
+/**
+ * Day-wise Shift Roster: what one employee works on one day, set on
+ * /hr/shifts/roster. It outranks shift rotations and the employee's own
+ * shift for that day (`ruleOn()` in src/lib/hr/calendar.ts):
+ * - `weeklyOff`: the day is a weekly off, whatever the shift says;
+ * - `shiftId`: they work that shift, even on its usual weekly off;
+ * - neither: the usual shift, only `workLocation` is recorded.
+ * A cell set back to "usual" with no location deletes the row.
+ */
+const shiftRosterDaySchema = new Schema(
+  {
+    businessId: { type: Schema.Types.ObjectId, ref: "Business", required: true, index: true },
+    employeeId: { type: Schema.Types.ObjectId, ref: "Employee", required: true },
+    /** UTC midnight of the calendar day. */
+    date: { type: Date, required: true },
+    shiftId: { type: Schema.Types.ObjectId, ref: "Shift", default: null },
+    weeklyOff: { type: Boolean, default: false },
+    workLocation: { type: String, trim: true, default: "" },
+    ...audit,
+  },
+  { timestamps: true }
+);
+shiftRosterDaySchema.index({ businessId: 1, employeeId: 1, date: 1 }, { unique: true });
+shiftRosterDaySchema.index({ businessId: 1, date: 1 });
+shiftRosterDaySchema.index({ businessId: 1, shiftId: 1 });
+export const ShiftRosterDay = defineModel("ShiftRosterDay", shiftRosterDaySchema);
+
 export const LEAVE_STATUSES = ["PENDING", "APPROVED", "REJECTED", "CANCELLED"] as const;
 export type LeaveStatus = (typeof LEAVE_STATUSES)[number];
 

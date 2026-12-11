@@ -8,6 +8,7 @@ import { cancelLeave, setAllocation, allocationSchema, carryForwardLeave, carryF
 import { saveLeaveBalances, leaveBalanceUploadSchema } from "@/lib/hr/leaveBalanceUpload";
 import { recordChange, deleteChange, changeSchema } from "@/lib/hr/history";
 import { assignShift, shiftAssignSchema } from "@/lib/hr/shiftAssign";
+import { saveShiftRoster, rosterSaveSchema } from "@/lib/hr/shiftRoster";
 import { assignContractorStructure, contractorStructureAssignSchema } from "@/lib/hr/contractorStructures";
 import { assignCalendar, assignSchema } from "@/lib/hr/holidayCalendars";
 import { markRunPaid, cancelRun, payRunSchema } from "@/lib/hr/payroll";
@@ -159,6 +160,10 @@ export const ACTION_EXECUTORS: Record<string, ActionRunner> = {
   },
   "hr-shift-change": (ctx, p) => runResource(ctx, p),
   "hr-shift-rotation": (ctx, p) => runResource(ctx, p),
+  "hr-shift-roster": async (ctx, p) => {
+    const r = done(await saveShiftRoster(ctx, rosterSaveSchema.parse(p), APPROVED));
+    return `Shift roster saved: ${"saved" in r ? r.saved : 0} day(s) set, ${"cleared" in r ? r.cleared : 0} back to the usual shift`;
+  },
   "hr-holiday-change": runHoliday,
 
   "hr-payroll-disburse": async (ctx, p) => {

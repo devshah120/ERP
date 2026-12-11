@@ -38,6 +38,7 @@ const CATEGORIES: HubGroup[] = [
       { href: "/hr-shifts", title: "Shifts", description: "Shift timings, grace and weekly offs.", tab: "Shifts" },
       { href: "/hr/shifts/assign/employees", title: "Assign Shift to Employees", description: "Put employees on a shift in bulk.", tab: "Shifts" },
       { href: "/hr-shift-rotations", title: "Shift Rotation", description: "Rotate employees between shifts by date, by hand or from Excel.", tab: "Shifts" },
+      { href: "/hr/shifts/roster", title: "Day-wise Shift Roster", description: "Pick each employee's shift, weekly off and location day by day.", tab: "Shifts" },
       { href: "/hr-holiday-calendars", title: "Holiday Calendars", description: "Holiday lists per state or location.", tab: "Holidays" },
       { href: "/hr/holidays/assign", title: "Assign Holiday Calendar", description: "Which employees follow which calendar.", tab: "Holidays" },
       { href: "/hr-leave-types", title: "Leave Types", description: "Casual, sick, earned leave and their quotas.", tab: "Leave" },

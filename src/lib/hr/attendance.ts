@@ -471,7 +471,7 @@ export async function employeeMonthSheet(ctx: AuthContext, query: z.infer<typeof
       designation: label?.designation ?? "",
       shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime },
       /** On a Shift Rotation in this month: each day carries the shift worked (`days[].shift`). */
-      rotating: Boolean(shift.rotations),
+      rotating: Boolean(shift.rotations || shift.roster),
     },
     locked: Boolean(locked),
     days: days.map((d) => {
@@ -482,7 +482,7 @@ export async function employeeMonthSheet(ctx: AuthContext, query: z.infer<typeof
         weekday: d.getUTCDay(),
         dayKind: kind,
         holiday: shift.holidays?.get(dayKey(d)) ?? null,
-        shift: shift.rotations ? shiftLabel(ruleOn(shift, d)) : null,
+        shift: shift.rotations || shift.roster ? shiftLabel(ruleOn(shift, d)) : null,
         employed: d >= joined && (!exited || d <= exited),
         suggested: kind === "HOLIDAY" ? "HOLIDAY" : kind === "WEEKLY_OFF" ? "WEEKLY_OFF" : "PRESENT",
         record: rec

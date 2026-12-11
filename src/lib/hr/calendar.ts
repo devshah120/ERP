@@ -1,5 +1,5 @@
 import type { Types } from "mongoose";
-import { Holiday, HolidayCalendar, Shift, ShiftRotation, Employee, WEEKDAYS, WORKING_STATUSES, ROTATION_SHIFT_FIELDS } from "@/models/hr";
+import { Holiday, HolidayCalendar, Shift, ShiftRotation, ShiftRosterDay, Employee, WEEKDAYS, WORKING_STATUSES, ROTATION_SHIFT_FIELDS } from "@/models/hr";
 import { AppError } from "@/lib/errors/AppError";
 import { shiftHours } from "./shiftHours";
 
@@ -87,6 +87,25 @@ export interface ShiftRule {
    * its shift replaces this rule: read a day's rule with `ruleOn()`.
    */
   rotations?: RotationSpan[];
+  /**
+   * Days set on the Day-wise Shift Roster (day key → entry). They outrank
+   * rotations and the employee's own shift: read a day's rule with `ruleOn()`.
+   */
+  roster?: Map<string, RosterEntry>;
+}
+
+/** One Day-wise Shift Roster day, with its shift resolved. */
+export interface RosterEntry {
+  /** Absent: the usual shift (rotation or own) keeps its timings. */
+  shift?: ShiftRule;
+  weeklyOff: boolean;
+}
+
+/** A roster day as loaded, before its shift is resolved. */
+export interface RosterRow {
+  shiftId: string | null;
+  weeklyOff: boolean;
+  workLocation: string;
 }
 
 /** One shift rotation of an employee, with its shifts' rules resolved. */
@@ -131,6 +150,8 @@ export interface HrCalendar {
   defaultShift: ShiftRule;
   /** Shift rotations overlapping the range, per employee id, latest start first. */
   rotations?: Map<string, RotationRow[]>;
+  /** Day-wise Shift Roster days in the range, per employee id, then day key. */
+  roster?: Map<string, Map<string, RosterRow>>;
 }
 
 /** One employee's holidays: everyone's plus their calendar's (or the default calendar's). */
@@ -144,13 +165,14 @@ export function holidaysFor(cal: HrCalendar, holidayCalendarId?: unknown): Map<s
 export async function loadCalendar(businessId: Types.ObjectId, from: Date, to: Date): Promise<HrCalendar> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   type Row = any;
-  const [holidayRows, shiftRows, calendars, rotationRows] = await Promise.all([
+  const [holidayRows, shiftRows, calendars, rotationRows, rosterRows] = await Promise.all([
     Holiday.find({ businessId, deletedAt: null, status: "ACTIVE", holidayType: { $ne: "OPTIONAL" }, date: { $gte: from, $lte: to } }).lean<Row[]>(),
     Shift.find({ businessId, deletedAt: null }).lean<Row[]>(),
     HolidayCalendar.find({ businessId, deletedAt: null, status: "ACTIVE" }, { isDefault: 1 }).lean<Row[]>(),
     ShiftRotation.find({ businessId, deletedAt: null, status: "ACTIVE", fromDate: { $lte: to }, $or: [{ toDate: null }, { toDate: { $gte: from } }] })
       .sort({ fromDate: -1, createdAt: -1 })
       .lean<Row[]>(),
+    ShiftRosterDay.find({ businessId, date: { $gte: from, $lte: to } }, { employeeId: 1, date: 1, shiftId: 1, weeklyOff: 1, workLocation: 1 }).lean<Row[]>(),
   ]);
   // Holidays of a deleted or inactive calendar apply to no one.
   const liveCalendars = new Set(calendars.map((c) => String(c._id)));
@@ -191,6 +213,12 @@ export async function loadCalendar(businessId: Types.ObjectId, from: Date, to: D
       shiftIds: ROTATION_SHIFT_FIELDS.map((f) => r[f]).filter(Boolean).map(String),
     });
   }
+  const roster = new Map<string, Map<string, RosterRow>>();
+  for (const r of rosterRows) {
+    const key = String(r.employeeId);
+    if (!roster.has(key)) roster.set(key, new Map());
+    roster.get(key)!.set(dayKey(toDay(r.date)), { shiftId: r.shiftId ? String(r.shiftId) : null, weeklyOff: Boolean(r.weeklyOff), workLocation: r.workLocation ?? "" });
+  }
   return {
     holidays,
     calendarHolidays,
@@ -198,6 +226,7 @@ export async function loadCalendar(businessId: Types.ObjectId, from: Date, to: D
     shifts,
     defaultShift: (def && shifts.get(String(def._id))) || FALLBACK_SHIFT,
     rotations,
+    roster,
   };
 }
 
@@ -218,6 +247,16 @@ export function shiftFor(cal: HrCalendar, shiftId: unknown, holidayCalendarId?: 
       .filter((r) => r.shifts.length > 0);
     if (spans.length > 0) rule.rotations = spans;
   }
+  const days = employeeId ? cal.roster?.get(String(employeeId)) : undefined;
+  if (days?.size) {
+    const roster = new Map<string, RosterEntry>();
+    for (const [day, r] of days) {
+      // A roster day whose shift was deleted falls back to the usual shift.
+      const shift = r.shiftId ? cal.shifts.get(r.shiftId) : undefined;
+      if (shift || r.weeklyOff) roster.set(day, { shift, weeklyOff: r.weeklyOff });
+    }
+    if (roster.size > 0) rule.roster = roster;
+  }
   return rule;
 }
 
@@ -229,16 +268,24 @@ export function rotationIndex(from: Date, everyDays: number, count: number, d: D
 }
 
 /**
- * The shift an employee works on one day: the rotation covering it (the one
- * starting latest), else their own shift. Keeps the employee's holidays.
+ * The shift an employee works on one day: the Day-wise Shift Roster's entry
+ * for it, else the rotation covering it (the one starting latest), else their
+ * own shift. Keeps the employee's holidays. A roster day marked weekly off
+ * adds that weekday to the rule's weekly offs; a roster shift on its usual
+ * weekly off removes it, so `dayKind()` follows the roster.
  */
 export function ruleOn(rule: ShiftRule, d: Date): ShiftRule {
-  if (!rule.rotations) return rule;
+  if (!rule.rotations && !rule.roster) return rule;
   const day = toDay(d);
-  const span = rule.rotations.find((s) => s.from <= day && (!s.to || day <= s.to));
-  if (!span) return rule;
-  const shift = span.shifts[rotationIndex(span.from, span.everyDays, span.shifts.length, day)];
-  return { ...shift, holidays: rule.holidays };
+  let base: ShiftRule = rule;
+  const span = rule.rotations?.find((s) => s.from <= day && (!s.to || day <= s.to));
+  if (span) base = { ...span.shifts[rotationIndex(span.from, span.everyDays, span.shifts.length, day)], holidays: rule.holidays };
+  const entry = rule.roster?.get(dayKey(day));
+  if (!entry) return base === rule ? rule : base;
+  const weekday = weekdayName(day);
+  const worked = entry.shift ?? base;
+  const others = worked.weeklyOffs.filter((w) => w !== weekday);
+  return { ...worked, holidays: rule.holidays, rotations: undefined, roster: undefined, weeklyOffs: entry.weeklyOff ? [...others, weekday] : entry.shift ? others : worked.weeklyOffs };
 }
 
 export type DayKind = "WORKING" | "WEEKLY_OFF" | "HOLIDAY";

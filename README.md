@@ -1,194 +1,275 @@
 # NEXORA
 
-A multi-tenant, production-grade ERP and HRMS for growing businesses: sales, stock, accounts, people and payroll in one workspace (sold as ERP, HRMS or both). Next.js (App Router) + Node + MongoDB, TypeScript throughout.
+NEXORA is a multi-tenant business platform for Indian manufacturers, wholesalers and retailers, with deep support for garments. It has two products, sold separately or together in one workspace:
 
-## Stack
+- **ERP**: sales, purchase, stock, point of sale, customer engagement, cash and bank, and double-entry accounts, with GST built in.
+- **HRMS**: employees, attendance, leave, payroll, contract labour, letters and statutory returns.
 
-- **Frontend/API**: Next.js 16 (App Router, Route Handlers), TypeScript
-- **Database**: MongoDB via Mongoose 9
-- **Auth**: Username/password + email OTP, JWT access token + rotating opaque refresh token
-- **Validation**: Zod
-- **Money**: `Decimal128` at the DB layer / `decimal.js` at the app boundary (never floats)
+It is built with Next.js 16 (App Router), React 19, TypeScript and MongoDB.
 
-## Setup
-
-1. `npm install`
-2. Copy `.env.example` to `.env.local` and fill in real values (a working dev default is already in `.env.local` for local iteration, but replace the JWT secrets before deploying anywhere).
-3. **MongoDB must be a replica set**, even a single-node one — the app uses multi-document session transactions for every write that touches more than one collection (e.g. registration, invoice posting), and a standalone `mongod` does not support those.
-   - Local: `mongod --replSet rs0 --dbpath <path>`, then once: `mongosh --eval "rs.initiate()"`
-   - Or use [MongoDB Atlas](https://www.mongodb.com/atlas) (every Atlas cluster, including the free tier, is a replica set already).
-4. `npm run dev`
-
-## Architecture
-
-Every module follows the same layering:
-
-```
-Route Handler (src/app/api/**/route.ts)  — thin: parse request, call service, format response
-        ↓
-Service (src/lib/services/**)            — business logic, transaction orchestration
-        ↓
-Repository / Model (src/models/**, src/lib/repositories/**) — data access
-```
-
-Key shared infrastructure (built once, used by every module — see `TenantRepository`, `StatusEngine`, `numberingService`, `auditService`):
-
-- **Tenant isolation**: every tenant-scoped collection carries `businessId`; `TenantRepository` makes it a compile error to query one without it.
-- **Status engine**: document lifecycles (DRAFT → CONFIRMED → ... ) are defined as data and enforced centrally, not hand-rolled per module.
-- **Document numbering**: atomic, race-free sequence allocation scoped by business/branch/financial year/document type.
-- **Audit log**: every state-changing action is recorded with before/after values.
-- **Standard API responses**: `{ success, data, message }` / `{ success, message, code, errors }` — see `src/lib/http`.
-
-Full architecture write-up (module tree, status matrices, DB/accounting/inventory design, roadmap) lives in the conversation history with the assistant that scaffolded this project — ask it to restate any section if you need it back in front of you.
-
-## Implemented so far
-
-**Foundation (Phase 1)**:
-- Multi-tenant business registration (with OTP email verification) — auto-provisions a default financial year, branch, warehouse, and Owner role
-- Login / JWT refresh (rotating) / logout, account lockout after repeated failed attempts, login history
-- RBAC skeleton (`Role`, permission-key checks via `requirePermission`)
-- Audit log, document numbering engine, generic status/workflow engine
-- Per-route rate limiting (in-memory — replace with Redis before horizontally scaling, see `src/lib/http/rateLimit.ts`)
-
-**Master data (Phase 2)** — full CRUD (list with per-column filters + sorting + paging, create, edit, soft delete), audit-logged and tenant-scoped:
-
-| Module | Route | Notes |
-|---|---|---|
-| Customers | `/customers` | Bespoke module (richest form) |
-| Vendors | `/vendors` | Credit terms, opening balance |
-| Agents | `/agents` | Commission % |
-| Transporters | `/transporters` | E-way-bill transporter ID |
-| Items | `/items` | Garment attributes + size/colour variant matrix |
-| Categories | `/categories` | Self-referencing hierarchy |
-| Brands | `/brands` | |
-| Units | `/units` | Per-unit decimal precision |
-| Warehouses | `/warehouses` | Branch-scoped |
-| Branches | `/branches` | |
-
-All except Customers are served by the **generic resource framework** (`src/lib/resources`): one registry entry defines a master's schema, filters, sorting and permissions, and it gets API + UI for free via `/api/masters/[resource]` and the `[resource]` page routes. Adding a new master is a config entry, not a new set of hand-written screens.
-
-**Sales (Phase 4)** — the full transactional chain, connected end to end:
-
-```
-Quotation ──convert──▶ Sales Order ──convert──▶ Delivery (stock OUT) ──convert──▶ Invoice
-                                                                          │
-                                                          ┌───────────────┴───────────────┐
-                                                          ▼                               ▼
-                                                   Sales Return (stock IN)          Credit Note
-```
-
-| Document | Route | Statuses |
-|---|---|---|
-| Sales Quotation | `/sales-quotations` | DRAFT → SENT → UNDER_NEGOTIATION → APPROVED → CONVERTED / REJECTED / EXPIRED / CANCELLED |
-| Sales Order | `/sales-orders` | DRAFT → PENDING_APPROVAL → CONFIRMED → PARTIALLY_DELIVERED → DELIVERED → PARTIALLY_INVOICED → INVOICED → COMPLETED |
-| Sales Delivery | `/delivery-challans` | DRAFT → CONFIRMED → DISPATCHED *(posts stock OUT)* → DELIVERED |
-| Invoice | `/sales-invoices` | DRAFT → POSTED → PARTIALLY_PAID → PAID |
-| Sales Return | `/sales-returns` | DRAFT → APPROVED → RECEIVED *(posts stock IN)* → COMPLETED |
-| Credit Note | `/credit-notes` | DRAFT → ISSUED |
-
-What makes this a chain rather than six CRUD screens:
-
-- **Conversion carries lines forward** and records a two-way link, so any document shows what it came from.
-- **Fulfilment rolls up**: dispatching a delivery increments the source order's `deliveredQty` and recomputes the order's own status; posting an invoice does the same for `invoicedQty`.
-- **Over-delivery/over-invoicing is impossible** — conversions only carry the outstanding quantity, and refuse when nothing is left.
-- **Stock actually moves**: dispatch writes to the append-only `inventoryTransactions` ledger and updates `stockBalances` in one transaction. Negative stock is blocked.
-- **Cancellation reverses rather than deletes**: cancelling a dispatched delivery writes offsetting ledger rows and rolls the order's fulfilment back.
-- **Posted documents lock** against edits; status changes only follow the workflow in `src/lib/documents/workflows.ts`.
-- **All money is computed server-side** (`src/lib/documents/totals.ts`) with GST split into CGST+SGST intra-state or IGST inter-state, in `Decimal128` — the client's figures are preview only.
-
-**Purchase (Phase 5)** — the mirror chain, on the same engine: Purchase Order → Goods Receipt *(stock IN)* → Purchase Invoice, plus Purchase Return *(stock OUT)* and Debit Note. One `party` config swaps customers for vendors, so both sides of the ledger share the same conversion, workflow, fulfilment-rollup and stock-posting logic.
-
-**Reports** — a report catalogue at `/reports` grouped by module (Sales, Purchase, GST, Inventory, Masters). Pick a report, choose from its full column catalogue, filter, and export. Column selection is applied **server-side**, so the API response, the table and the export all contain exactly the same fields.
-
-| Report | Module |
+| Document | What it covers |
 |---|---|
-| Sales Register / Sales Detail (item-wise) | Sales |
-| Purchase Register / Purchase Detail (item-wise) | Purchase |
-| GST HSN Summary (GSTR-1 shape) | GST |
-| Stock Summary / Stock Ledger | Inventory |
-| Customer / Supplier / Product reports | Masters |
+| **README.md** (this file) | What the application does and how to run it |
+| [DEVELOPMENT_GUIDE.md](DEVELOPMENT_GUIDE.md) | Architecture, rules and step-by-step playbooks for changing the code |
+| [HRMS_README.md](HRMS_README.md) | The HRMS product in detail: selling accounts, setup, payroll rules, self-service |
 
-**Export** — every listing and report exports to Excel (.xlsx) or CSV, honouring the active filters and the selected columns. Numbers and dates keep their types so Excel can sum and sort them; the applied filters are written into the file. Exports fail loudly above 5,000 rows rather than silently truncating.
+---
 
-**Import** — masters (customers, vendors, items, categories, brands, units, agents, transporters) import from .xlsx/.csv with a downloadable template, per-row/per-column validation, a preview before anything is saved, duplicate detection, and master references resolved **by name** (e.g. a Category column takes "T-Shirts", not an id). Commits run in a single transaction: if any row fails, nothing is written.
+## Contents
 
-**Print** — A4 print layouts for all 11 Sales and Purchase documents, server-rendered, with company header, party details, place of supply, the correct CGST+SGST or IGST columns, totals and amount in words.
+1. [What's in the application](#1-whats-in-the-application)
+2. [Tech stack](#2-tech-stack)
+3. [Getting started](#3-getting-started)
+4. [Environment variables](#4-environment-variables)
+5. [Scripts](#5-scripts)
+6. [Project structure](#6-project-structure)
+7. [How it is built](#7-how-it-is-built)
+8. [Testing and quality checks](#8-testing-and-quality-checks)
+9. [Deployment](#9-deployment)
+10. [Mobile app](#10-mobile-app)
 
-**Document entry form** — all eleven Sales and Purchase modules share one layout (`DocumentFormView`), so Sales Quotation and Debit Note are the same screen with different config:
+---
 
-- **Sticky title bar** — document name, live status badge, an actions menu (Print, Email, Copy to new, Mass discount), the workflow's own status buttons, conversion buttons, Save and Cancel.
-- **Three-column header grid** — party (with open / add / info buttons), date, document number (`Auto` until the server allocates one), currency, plus the fields each document type promotes: Order type and Delivery date on a Sales Order, Vendor invoice no. and Due date on a Purchase Invoice, Valid until on a Quotation.
-- **Tabs** — Item Details, Other Addition/Deduction, Partner Details, Other Details, Additional Details. Which tabs appear is derived from the config by `buildFormLayout`, and a tab with nothing in it is never rendered — a Quotation has no Partner Details because it has no warehouse or transporter.
-- **Quick-entry row** — type an item name or code, set qty/rate, press Enter. Variant-tracked items demand a size/colour before the line is accepted, matching the server rule.
-- **Line grid** — Sr.No, Code, Item, Qty, UOM, Rate, Disc(%), Disc.Amount, Amount, GST(%), Tot. Amount, all editable in place.
-- **Sticky footer** — Save, Cancel, Mass Discount, a save-and-submit checkbox labelled with that document's real next step ("Send for approval", "Post immediately", "Issue immediately"), and a running total.
+## 1. What's in the application
 
-The header/tab placement rules are a pure function and are unit-tested across all eleven modules, including a check that every document type still has exactly one forward step out of DRAFT — the property that lets one checkbox serve them all.
+### Workspaces, products and access
 
-**Listings** — every list (masters, documents, payments, reports) has the same action set: New, Search, Filters, Columns, Refresh, Import, Export, bulk selection, and per-row View / Edit / Print / Copy / Amendment / Email / Delete. Actions that do not apply are shown **disabled with the reason** rather than hidden — "Only drafts can be deleted" teaches the rule; a missing button looks like a bug.
+- **Sign-up and sign-in**: businesses sign up for ERP themselves, with an email OTP. People sign in with their email and password. Sessions use a 15-minute access token and a rotating 30-day refresh token in secure cookies, and accounts lock after repeated failed sign-ins.
+- **Admin portal** (`/superadmin`): the product owner creates workspaces, chooses ERP, HRMS or both, and sets the plan, employee limit and subscription end date. From here they can also suspend a workspace or reset its owner's password.
+- **Roles and permissions**: every menu and sub-menu has its own permission. Roles are granted menu by menu in the role editor, and every API checks permissions on the server. Users can also be limited to certain branches and warehouses.
+- **Approvals**: you can set up approval schemes with up to 3 stages for documents (sales, purchase, leave, claims, payroll and more). You can also require approval for direct changes to masters, settings and salaries, so one person makes a change and another checks it. Approvers decide from one queue, and a bell shows new notices.
+- **Audit trail and Recover**: every change is logged with its before and after values. Deleted masters and edited records can be restored from `/recover`.
 
-Delete follows the data, not the button:
+### ERP
 
-| Record | Delete does |
+| Area | What you can do |
 |---|---|
-| Master (customer, item, …) | Soft delete — hidden from lists, kept so historical documents still resolve |
-| Draft document | Hard delete, unless another document links to it |
-| Posted document | **Refused** — cancel it instead, which reverses stock and fulfilment and keeps the numbering gap-free |
-| Receipt / Payment | Cancel, returning the money to the invoices it settled |
+| **Parties** | Buyers, vendors, sales agents (commission) and logistics partners (e-way bill transporter ID) |
+| **Catalog & stock** | Products with size/colour variant matrices, categories, brands, units, store sections, size & colour sets and product bundles. View stock on hand, stock audits and the stock movement ledger, and print barcode labels |
+| **Selling** | Quotation → Sales Order → Dispatch Note (stock out) → Sales Invoice → Customer Return (stock in) / Credit Note |
+| **Buying** | Purchase Order → Goods Received (stock in) → Vendor Bill → Vendor Return (stock out) / Debit Note |
+| **Store counter (POS)** | Open and close counter sessions with cash counts, scan barcodes, apply line discounts, coupons and memberships, take split payments (cash, card, UPI), issue counter refunds and print thermal or A4 receipts |
+| **Engagement** | Promo codes, member plans, price offers, reward points and customer feedback |
+| **Cash & bank** | Money received and paid against invoices (split across invoices or kept on account), linked bank accounts, bank activity, business expenses and bank statement matching |
+| **Books** | Chart of accounts, journal entries, general ledger, trial balance and profit & loss. Invoices, payments and notes post balanced vouchers automatically |
+| **Analyze** | A report library (sales and purchase books, line items, GST by HSN, stock position, party statements, product performance) with column choice and Excel/CSV export. There is also a dashboard and plain-language deep dives into sales, buying, stock, buyers, vendors and cash & dues |
+| **Setup** | Numbering series per document and financial year, GST slabs, credit terms, extra charges, print templates (A4, A5, thermal), accounting years and defaults per module |
 
-**Receipts & Payments** — money actually moving, recorded against invoices. One entry can be split across several invoices or left partly unallocated ("on account"). Settlement runs in a single transaction: the entry, every invoice's paid/due amounts and their payment statuses all land together or not at all. Over-payment, over-allocation and duplicate allocation are refused. Cancelling reverses the settlement and reopens the invoices.
+How the document chains behave:
 
-**Dashboard** (`/dashboard`) — KPI tiles plus charts over a selectable period (Today / Week / Month / Quarter / Year / Custom). Every figure is computed from live documents, every figure carries the drill-through link that reproduces it as a filtered list, and every figure is typed as money, count, quantity or percent so *"30 invoices"* can never render as *"₹30"*.
+- Converting a document carries its lines forward and links the two documents.
+- Delivered and invoiced quantities roll up to the order, so you cannot over-deliver or over-invoice.
+- The server calculates every total, splitting GST into CGST + SGST within a state or IGST between states.
+- Posted documents are locked. To undo one you cancel it, which reverses its stock and ledger entries.
 
-**Module analysis** (`/analysis/<module>`) — Sales, Purchase, Inventory, Customers, Suppliers and Cash & Settlement. Each states its findings as sentences with the numbers behind them, for example:
+### HRMS
 
-> 15 sales order(s) were created, but only 14 have been fully converted into invoices. 1 still has quantity left to invoice.
-
-> 18 invoice(s) were raised, but payment has been received against only 3. 15 still need follow-up.
-
-Counts and values are always shown as separate measures, receivables are aged 0–30 / 31–60 / 61–90 / 90+ days as of today (not just the selected period), and each analysis states what it cannot see.
-
-**Keyboard shortcuts** — a central handler (`src/lib/shortcuts`) that screens declare *capabilities* to rather than each binding its own listener. Ctrl + / opens the reference, which renders from the same registry the handler reads, so the table can never drift from what actually works. Global actions never fire while you are typing; Ctrl + S and Ctrl + / are the deliberate exceptions. Cmd and ⌥ are substituted on macOS.
-
-| Shortcut | Action |
+| Area | What you can do |
 |---|---|
-| Ctrl + N / S / F | New · Save · Search |
-| Ctrl + E / I / P | Export · Import · Print |
-| Ctrl + R / K | Refresh listing · Column picker |
-| Ctrl + Shift + F | Advanced filters |
-| Ctrl + Enter | Add a document line |
-| Esc | Close the open dialog |
-| Alt + ← / → | Back · Forward |
-| Alt + Q/O/S, P/B, R/Y, C/V/M, D/L | Quick-create and quick-go (see Ctrl + /) |
+| **People** | Employee master with history (revisions, promotions, transfers), directory, org tree, departments, designations, grades, assets and announcements |
+| **Time & leave** | Daily and monthly attendance with Excel import, shifts, shift rotation, a day-wise shift roster, holiday calendars, regularization requests, leave groups by grade, leave balances (with an upload sheet) and a leave calendar |
+| **Payroll** | Salary structures and custom salary heads, payroll runs (draft → approved → paid) with PF, ESI, PT and TDS. Also variable pay, payroll holds, arrears, attendance incentive, gratuity, full & final settlement, salary slip PDFs and payroll journal entries |
+| **Advance & claim** | Advance requests, loans repaid through payroll, and expense claims paid with payroll, in cash or by bank, or set off against an advance |
+| **Contract labour** | Contractors and sub-contractors, workers, daily and monthly attendance, a muster roll, overtime, labour incentive and contractor payroll with wage sheets |
+| **Talent & letters** | Job openings, candidates and appraisals. Letter templates with placeholders, and numbered letters that never change once issued |
+| **Reports** | Salary register, PF ECR file, ESI, bank transfer sheet, statutory forms (10, 12, 15, 16 leave book) and more. A custom report builder lets you combine any of these fields |
+| **Self-service** | Employees punch in and out, view their attendance, apply for leave, download payslips, raise claims and request advances. Reporting managers decide leave for their team |
 
-**Administration** — Employees (`/users`), User Roles (`/user-roles`, every permission a role holds, grouped by module) and the Activity Log (`/logs`, the audit trail filtered by module, action and date) are read-only views over `/api/admin/users`, `/api/admin/roles` and `/api/admin/audit-logs` (permissions `users.view`, `roles.view`, `audit-logs.view`).
+See [HRMS_README.md](HRMS_README.md) for the full HRMS guide.
 
-**Not yet built** (listed in the sidebar as "Soon", never as links): Production (recipes, BOM, material creation/consumption), Point of Sale, CRM (coupons, memberships, discounts, loyalty, feedback), bank accounts/transactions/expenses/cash-flow/reconciliation, departments, combo products, category-wise variants, eCommerce catalog, price mapping, terms & conditions, stock-transfer requests, utilities (storage, barcode labels, Tally export), global setup (prefixes, tax rates, payment terms, additional charges, device binding, targets), module settings, financial-year management, inviting users / editing roles, and Apps & Integrations. A "Show planned modules" switch at the foot of the sidebar hides them.
+### Everyday use
 
-## UI / design system
+- **Every list** has search, per-column filters (`>100`, `10-20`, `from..to`), column choice, Excel/CSV export, import with a template and preview, bulk actions and row actions.
+- **Dates in every spreadsheet** read DD-MM-YYYY.
+- **Keyboard**: `Ctrl + K` jumps to any screen or record, `Alt + N` creates a new record, `Ctrl + S` saves, `Ctrl + F` searches and `Ctrl + /` lists every shortcut.
+- **Help**: a **?** next to a screen's title explains how that screen works. Guided tours walk through whole processes such as payroll setup and the monthly payroll.
 
-- **Tokens** live at the top of `src/app/globals.css` (surfaces, text, borders, indigo accent, semantic colours, radii, shadows, 4/8px rhythm). Components use tokens and shared classes — no hard-coded colours.
-- **Shared primitives** in `src/components/ui`: `PageHeader`, `SearchBox`, `Pagination`, `StatusBadge`, `EmptyState` / `ErrorState` / `SkeletonRows`, `AccessDenied`, `Toast` (`useToast()`), `usePopover`.
-- **Shell** (`src/app/(app)/AppShell.tsx`): collapsible sidebar (remembered per browser, flyout menus when collapsed, drawer on phones), breadcrumbs, quick-create, alerts, help and account menus. All navigation comes from one registry, `src/app/(app)/navigation.ts`, which also feeds breadcrumbs, quick-create and the command palette.
-- **Command palette** — `Ctrl + K` jumps to any screen, creates any record, or opens a customer, vendor, item or document by name/number (live search over the existing list APIs). The column picker moved to `Ctrl + Shift + K`.
-- **Header**: financial-year menu, "Jump to anywhere" (Ctrl + K), + New, a decimal-exact calculator, Help (F1), alerts and account menu.
-- **Alerts** in the top bar are the dashboard's own "needs attention" findings, not a separate feed.
-- **Dashboard** reads `/api/analytics/dashboard` plus `/api/analytics/overview` (period-on-period deltas, payment-mode mix, receivable/payable aging per party, customer recency/frequency/value segments, sales by category, best/least-selling items with an estimated margin at current cost price). Both are read-only aggregations; purchase-side figures are returned only to roles that can view purchase invoices.
-- **Sessions**: the API client renews an expired access token once (single-flight, so rotating refresh tokens aren't double-spent); if renewal fails mid-use the user lands on `/session-expired` and is returned to where they were after signing in.
-- **Inventory overview** (`/inventory`) and **Workspace settings** (`/settings`) are built on existing APIs — stock by item, warehouse and size/colour, recent movements; business, financial year and account details (read-only).
+---
 
-**Deliberately out of scope**: Job Work, Production and Quality Control were removed from the product. The architecture still accommodates them — adding a manufacturing document type is a registry entry plus a workflow — but nothing in the codebase references them today.
+## 2. Tech stack
 
-## Auth endpoints
+| Layer | Technology |
+|---|---|
+| Framework | Next.js 16 (App Router, Route Handlers, Server and Client Components), React 19, TypeScript 5 |
+| UI | MUI 9, ECharts, driver.js (tours), design tokens in `src/app/globals.css` |
+| Database | MongoDB with Mongoose 9. **A replica set is required** because writes use multi-document transactions |
+| Auth | JWT access token and rotating opaque refresh token, bcrypt, email OTP (nodemailer) |
+| Validation | Zod 4 on every endpoint, import and form |
+| Money | `Decimal128` in the database, `decimal.js` in code. Floating-point numbers are never used for money |
+| Files | ExcelJS (`.xlsx`), CSV, pdf-lib (payslips, wage sheets, barcode labels) |
+| Tests | Vitest, mongodb-memory-server |
 
-| Method | Route | Purpose |
-|---|---|---|
-| POST | `/api/auth/register` | Register a new business + owner user, sends OTP |
-| POST | `/api/auth/verify-otp` | Verify the registration OTP, activates the business |
-| POST | `/api/auth/resend-otp` | Resend the registration OTP (rate-limited) |
-| POST | `/api/auth/login` | Login with domain + username/email + password; `rememberMe: false` makes the session end with the browser |
-| POST | `/api/auth/refresh` | Rotate the refresh token, issue a new access token |
-| POST | `/api/auth/logout` | Revoke the current session |
-| POST | `/api/auth/forgot-password` | Email a 6-digit reset code (same response whether or not the account exists) |
-| POST | `/api/auth/reset-password` | Verify the code, set the new password, clear any lockout, revoke every session |
-| GET | `/api/auth/me` | Current authenticated user + permissions (reference for protected-route pattern) |
+---
+
+## 3. Getting started
+
+### Prerequisites
+
+- **Node.js 22** (the version CI and the deploy use)
+- **MongoDB running as a replica set**: either MongoDB Atlas (every Atlas cluster, including the free tier, is a replica set) or a local single-node replica set
+
+To run a local single-node replica set:
+
+```bash
+mongod --replSet rs0 --dbpath <data-folder>
+mongosh --eval "rs.initiate()"     # once, the first time
+```
+
+### Install and run
+
+```bash
+npm install
+cp .env.example .env.local         # then fill in the values (see below)
+npm run dev
+```
+
+Open <http://localhost:3000>.
+
+### First sign-in
+
+1. Go to `/register` and create a business. In development, if SMTP is not set, the OTP is printed in the server console.
+2. Verify the OTP. The workspace is created with a financial year, a branch, a warehouse and an Owner role.
+3. To try HRMS, sign in to the admin portal at `/superadmin/login` and add HRMS to the workspace. In local development with nothing configured, use `superadmin@nexora.in` / `Admin@12345`.
+
+To fill a workspace with realistic data, start the app and run `npm run seed:demo` (see [Scripts](#5-scripts)).
+
+---
+
+## 4. Environment variables
+
+Copy `.env.example` to `.env.local`. **Never commit `.env.local`.**
+
+| Variable | Purpose |
+|---|---|
+| `MONGODB_URI` | Connection string. It must point to a replica set |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | Two different random secrets. Generate each with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` |
+| `JWT_ACCESS_TTL_SECONDS`, `JWT_REFRESH_TTL_SECONDS` | Token lifetimes (default 900 and 2592000 seconds) |
+| `OTP_*` | OTP lifetime, maximum attempts and resend limits |
+| `LOGIN_MAX_FAILED_ATTEMPTS`, `LOGIN_LOCKOUT_MINUTES` | Account lockout |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Email for OTPs and password resets. If unset in development, codes are printed to the console. In production they are required |
+| `COOKIE_SECURE` | Set to `false` only when serving over plain HTTP (no domain or certificate) |
+| `SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD_HASH`, `SA_JWT_SECRET` | Admin portal sign-in. The bcrypt hash is required in production |
+
+---
+
+## 5. Scripts
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Starts the development server |
+| `npm run build` / `npm start` | Builds for production and serves the build |
+| `npm run typecheck` | Generates route types and runs `tsc --noEmit` |
+| `npm run lint` | Runs ESLint |
+| `npm test` | Runs the Vitest suite (`test/`) |
+| `npm run seed:demo` | Seeds connected demo data **through the app's own API**, so it passes the same validation, numbering, stock posting and audit logging as real input. The app must be running and the account must already exist. Use `--base <url>` and `SEED_DOMAIN` / `SEED_EMAIL` / `SEED_PASSWORD` to target another server or tenant |
+| `npm run migrate` | Runs pending one-off data migrations from `migrations/`, each once, in filename order |
+| `node --env-file=.env.local scripts/set-password.mjs <email> <password>` | Sets a user's password directly, for when SMTP is not set up yet |
+| `node scripts/copy-db.mjs` | Copies a whole database to another server (for example local → Atlas). Set `SOURCE_URI` and `TARGET_URI` first |
+| `node scripts/export-app-forms.mjs [app folder]` | Writes the form definitions the mobile app bundles (see [Mobile app](#10-mobile-app)) |
+
+---
+
+## 6. Project structure
+
+```
+src/
+  app/
+    (app)/               Signed-in screens
+      navigation.ts      Single source for the sidebar, permissions per route, breadcrumbs, Ctrl+K
+      [resource]/        Generic list / form / print screens for masters, documents and payments
+      pos/  hr/  reports/  analysis/  approvals/  settings/  …   Bespoke screens
+    api/                 Route handlers (auth, masters, documents, pos, hr, accounting, superadmin, …)
+    login/  register/  verify-otp/  forgot-password/  superadmin/   Public and admin-portal pages
+  components/            Shared UI: ui/ (PageHeader, Modal, Toast…), table/, resource/, print/, hr/, help/
+  lib/
+    auth/                Tokens, auth context, permission catalog, role upgrades
+    resources/           Generic master framework (registries, handlers, UI config)
+    documents/           Generic sales/purchase document framework (registry, workflows, totals)
+    accounting/          Chart of accounts, vouchers, automatic postings
+    services/            Stock, numbering, audit and other shared services
+    pos/  hr/  approvals/  recover/  reports/  export/  import/  …
+  models/                Mongoose schemas
+test/                    Vitest unit and integration tests
+scripts/                 Seed, migration runner and admin utilities
+.github/workflows/       CI and deploy
+```
+
+---
+
+## 7. How it is built
+
+Requests flow through the same layers:
+
+```
+Route handler (src/app/api/**/route.ts)
+   ↓ withApiHandler(): errors, DB connection
+   ↓ getAuthContext() + requirePermission()
+Service (src/lib/**): business rules, numbering, transactions
+   ↓
+Models / TenantRepository (src/models/**): Mongoose schemas
+   ↓
+MongoDB (replica set)
+```
+
+These rules hold everywhere:
+
+1. **Tenant isolation**: all tenant data carries `businessId`, and every query filters on it.
+2. **Exact money**: all money is calculated with `decimal.js` and stored as `Decimal128`. JavaScript number arithmetic is never used for money.
+3. **Transactions**: any write that touches more than one collection runs in a MongoDB session transaction.
+4. **Append-only ledgers**: stock moves through inventory transaction rows, and accounts through balanced vouchers. Posted documents are cancelled, never deleted.
+5. **Soft deletes for masters**, so old documents still resolve.
+
+Most screens come from two generic frameworks:
+
+- **Masters**: one registry entry gives a master its API, list, form, filters, import and export.
+- **Documents**: one registry entry plus a workflow gives a document its numbering, form, conversion, stock posting and print.
+
+Read [DEVELOPMENT_GUIDE.md](DEVELOPMENT_GUIDE.md) before changing code. It covers every subsystem and has playbooks for adding a master, a document type, an API or a screen. Note that this version of Next.js differs from older ones: see [AGENTS.md](AGENTS.md).
+
+---
+
+## 8. Testing and quality checks
+
+Run all four before you push. CI runs the same checks on every PR and on every push to `main`:
+
+```bash
+npm run typecheck
+npm run lint        # errors fail the build; warnings don't
+npm test
+npm run build
+```
+
+Integration tests start an in-memory MongoDB replica set with `mongodb-memory-server`, so they need no database of your own.
+
+---
+
+## 9. Deployment
+
+`.github/workflows/deploy.yml` deploys every push to `main` that passes the checks:
+
+1. Connects to the server over SSH and runs `git reset --hard origin/main`. It runs `npm ci` only when `package-lock.json` changed.
+2. Builds into `.next-build` (`NEXT_DIST_DIR`), so the live build keeps serving during the build.
+3. Runs pending migrations (`npm run migrate`).
+4. Swaps `.next-build` → `.next` and runs `pm2 reload`.
+
+If the build or a migration fails, the old build keeps serving.
+
+The workflow needs these repository secrets: `SERVER_HOST`, `SERVER_USER`, `SERVER_SSH_KEY`, `SERVER_PORT` (default 22), `APP_PATH` (the server checkout) and `PM2_APP_NAME` (default `nexora`).
+
+The server reads its own `.env.production` / `.env.local`.
+
+> The in-memory rate limiter (`src/lib/http/rateLimit.ts`) is per process. Move it to a shared store such as Redis before running more than one instance.
+
+---
+
+## 10. Mobile app
+
+The NEXORA Android app is a Flutter project kept in a separate folder (`../Nexora`). It uses this application's API, so changes to API response shapes affect it.
+
+The app's create and edit screens are generated from this codebase. After changing a master, document or settings form, run:
+
+```bash
+node scripts/export-app-forms.mjs ../Nexora
+```
+
+Then rebuild the app.

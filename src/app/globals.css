@@ -12269,12 +12269,14 @@ a.rowRemoveBtn.stAction:hover {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 1rem;
+  flex-wrap: wrap; /* toggles drop below the title rather than squeezing it */
+  gap: 0.75rem 1rem;
   margin-bottom: 1rem;
 }
 
 .plCardTitles {
   min-width: 0;
+  flex: 1 1 12rem;
 }
 
 .plCardTitles h2 {
@@ -12298,7 +12300,9 @@ a.rowRemoveBtn.stAction:hover {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 
 .plCardBody {

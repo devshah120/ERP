@@ -1,9 +1,6 @@
-/** Shown inside the app shell while the next screen loads (the sidebar and top bar stay put). */
+import { HoldBrandLoader } from "@/components/ui/BrandLoader";
+
+/** Shown inside the app shell while the next screen loads: the centred logo loader (TopLoader draws it). */
 export default function Loading() {
-  return (
-    <div className="pageLoader" role="status" aria-live="polite">
-      <span className="spinner" />
-      <span>Loading…</span>
-    </div>
-  );
+  return <HoldBrandLoader label="Loading…" />;
 }

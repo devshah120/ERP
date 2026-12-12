@@ -28,6 +28,7 @@ import ApprovalInbox from "@/components/shell/ApprovalInbox";
 import UserMenu from "@/components/shell/UserMenu";
 import { FinancialYearMenu } from "@/components/shell/HeaderWidgets";
 import { NexoraMark } from "@/components/ui/NexoraLogo";
+import { HoldBrandLoader } from "@/components/ui/BrandLoader";
 import {
   IconSearch,
   IconChevronRight,
@@ -190,9 +191,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   if (loading || !me) {
     return (
-      <div className="shellLoading" role="status">
-        <span className="spinner" style={{ color: "var(--accent)" }} />
-        {loading ? "Loading your workspace…" : "Redirecting to sign in…"}
+      <div className="shellLoading">
+        <HoldBrandLoader label={loading ? "Loading your workspace…" : "Redirecting to sign in…"} />
       </div>
     );
   }

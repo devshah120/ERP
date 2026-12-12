@@ -45,3 +45,38 @@ export function subscribeActivity(fn: Listener): () => void {
     listeners.delete(fn);
   };
 }
+
+/* ---- Screen holds: something with nothing to show yet (the workspace, a screen's code) ---- */
+
+type HoldListener = (label: string | null) => void;
+
+const holds: string[] = [];
+const holdListeners = new Set<HoldListener>();
+
+function emitHolds() {
+  const label = holds.length ? holds[holds.length - 1] : null;
+  for (const fn of holdListeners) fn(label);
+}
+
+/** Shows the centred logo loader with `label` until the returned function is called. */
+export function holdScreenLoader(label: string): () => void {
+  holds.push(label);
+  emitHolds();
+  let ended = false;
+  return () => {
+    if (ended) return;
+    ended = true;
+    const i = holds.lastIndexOf(label);
+    if (i >= 0) holds.splice(i, 1);
+    emitHolds();
+  };
+}
+
+/** Called with the label of the latest hold (null when none) whenever it changes; returns the unsubscribe. */
+export function subscribeHolds(fn: HoldListener): () => void {
+  holdListeners.add(fn);
+  fn(holds.length ? holds[holds.length - 1] : null);
+  return () => {
+    holdListeners.delete(fn);
+  };
+}

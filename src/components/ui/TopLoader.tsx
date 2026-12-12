@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { subscribeActivity } from "@/lib/api/activity";
+import { subscribeActivity, subscribeHolds } from "@/lib/api/activity";
+import { BrandLoaderBadge } from "@/components/ui/BrandLoader";
 
 /** A navigation that never lands (offline, aborted) stops showing after this long. */
 const NAVIGATION_TIMEOUT_MS = 10_000;
@@ -18,9 +19,12 @@ function linkTarget(e: MouseEvent): string | null {
 }
 
 /**
- * The thin bar across the top of the screen while the app is working: any request made through
- * apiFetch (or wrapped in trackActivity, like downloads and uploads) and any move to another page.
- * Quick requests never show it (the bar fades in only after 150 ms); background polling is not counted.
+ * The app's loaders while it is working: any request made through apiFetch (or wrapped in
+ * trackActivity, like downloads and uploads) and any move to another page show the thin bar across
+ * the top and, if still running after 400 ms, the NEXORA logo loader in the centre of the screen.
+ * A screen hold (holdScreenLoader: the workspace or a screen's code loading) shows the centred
+ * loader at once with its label. Quick requests show nothing; background polling is not counted.
+ * The centred loader never takes clicks, so the screen stays usable under it.
  */
 export default function TopLoader() {
   const pathname = usePathname();
@@ -28,7 +32,10 @@ export default function TopLoader() {
   // The page a link was clicked on: the bar shows until the path changes from it.
   const [leaving, setLeaving] = useState<string | null>(null);
 
+  const [hold, setHold] = useState<string | null>(null);
+
   useEffect(() => subscribeActivity(setRequests), []);
+  useEffect(() => subscribeHolds(setHold), []);
 
   useEffect(() => {
     let timer: number | undefined;
@@ -47,5 +54,16 @@ export default function TopLoader() {
   }, []);
 
   const busy = requests > 0 || (leaving !== null && leaving === pathname);
-  return <div className={busy ? "topLoader topLoaderActive" : "topLoader"} aria-hidden="true" />;
+  const centred = hold !== null || busy;
+  const overlay = ["brandOverlay", centred ? "brandOverlayOn" : "", hold === null && busy ? "brandOverlayLate" : ""]
+    .filter(Boolean)
+    .join(" ");
+  return (
+    <>
+      <div className={busy ? "topLoader topLoaderActive" : "topLoader"} aria-hidden="true" />
+      <div className={overlay} role="status" aria-live="polite" aria-hidden={!centred}>
+        <BrandLoaderBadge label={hold ?? "Loading…"} />
+      </div>
+    </>
+  );
 }

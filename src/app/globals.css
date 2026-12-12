@@ -3375,24 +3375,101 @@ a.cellLink:hover {
   to { transform: scaleX(0.92); }
 }
 
-/* Route-level loading state (app/(app)/loading.tsx) while a screen's code loads. */
-.pageLoader {
+/* Centred NEXORA loader (components/ui/BrandLoader, drawn by TopLoader inside the app shell):
+   the mark on a white tile inside a spinning ring. It shows at once for a screen hold, after
+   400 ms for requests and page changes, and never takes clicks. */
+.brandOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1990;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  background: rgba(248, 250, 252, 0.45);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 200ms ease, visibility 0s linear 200ms;
+}
+
+.brandOverlayOn {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 180ms ease 100ms, visibility 0s linear 100ms;
+}
+
+.brandOverlayLate {
+  transition-delay: 400ms, 400ms;
+}
+
+/* Screens outside the shell: the page behind is empty, so no veil and no delay. */
+.brandOverlayStatic {
+  background: var(--bg);
+  transition: none;
+}
+
+/* Keeps the content area its height while a screen's code loads. */
+.brandLoaderSpace {
+  min-height: 60vh;
+}
+
+.brandLoader {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 0.75rem;
-  min-height: 40vh;
-  color: var(--text-muted);
-  font-size: 0.875rem;
-  animation: fadeIn 200ms var(--ease) 120ms both;
+  gap: 0.9rem;
 }
 
-.pageLoader .spinner {
-  width: 1.75rem;
-  height: 1.75rem;
-  border-width: 3px;
-  color: var(--accent);
+.brandLoaderBadge {
+  position: relative;
+  width: 4.75rem;
+  height: 4.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.brandLoaderRing {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0 30%, var(--accent-bright) 70%, var(--accent) 100%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  animation: spin 0.9s linear infinite;
+}
+
+.brandLoaderTile {
+  width: 3.6rem;
+  height: 3.6rem;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12), 0 0 0 1px var(--border-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: brandLoaderBreathe 1.6s ease-in-out infinite;
+}
+
+.brandLoaderMark {
+  width: 2.1rem;
+  height: auto;
+}
+
+.brandLoaderLabel {
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+@keyframes brandLoaderBreathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(0.93); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3400,11 +3477,19 @@ a.cellLink:hover {
     animation: none;
     transform: scaleX(0.6);
   }
+
+  .brandLoaderTile {
+    animation: none;
+  }
+
+  .brandLoaderRing {
+    animation-duration: 2.4s;
+  }
 }
 
 @media print {
   .topLoader,
-  .pageLoader {
+  .brandOverlay {
     display: none !important;
   }
 }

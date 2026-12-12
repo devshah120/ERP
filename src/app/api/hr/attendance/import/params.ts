@@ -30,7 +30,7 @@ export function importTarget(req: NextRequest, source: Record<string, unknown>):
   return { ctx, target: { kind, year: parsed.data.year, month: parsed.data.month } };
 }
 
-/** The uploaded file (form field "file", vertical or flat layout) and the target fields, parsed. */
+/** The uploaded file (form field "file": vertical, flat or Day1…Day31 month grid) and the target fields, parsed. */
 export async function readUpload(req: NextRequest) {
   const form = await req.formData();
   const t = importTarget(req, Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === "string")));
@@ -38,5 +38,5 @@ export async function readUpload(req: NextRequest) {
   if (!(file instanceof File)) throw AppError.badRequest("Attach a file to import", "NO_FILE");
   if (file.size > MAX_UPLOAD_BYTES) throw AppError.badRequest("File is larger than 5 MB", "FILE_TOO_LARGE");
   const skipDuplicates = String(form.get("skipDuplicates") ?? "true") !== "false";
-  return { ...t, target: { ...t.target, skipDuplicates }, sheet: readAttendanceGrid(await parseImportGrid(file)) };
+  return { ...t, target: { ...t.target, skipDuplicates }, sheet: readAttendanceGrid(await parseImportGrid(file), { year: t.target.year, month: t.target.month }) };
 }

@@ -9,6 +9,7 @@ import type { AuthContext } from "@/lib/auth/context";
 import { toDay, dayKey, eachDay, monthRange, loadCalendar, employedDuringFilter } from "./calendar";
 import { summarizeMonth, type AttendanceRow } from "./attendance";
 import { monthPenalties } from "./attendancePenalties";
+import { monthRules } from "./attendancePolicy";
 import { computePayslip } from "./payrollMath";
 import { statutoryRules } from "./payrollSettings";
 import { approvalGate, cancelApproval, approvalFingerprint } from "@/lib/approvals/service";
@@ -178,7 +179,7 @@ async function calculate(ctx: AuthContext, emp: AnyDoc, input: FnfInput) {
   const earnBy = new Map<string, Line>();
   const dedBy = new Map<string, Line>();
   let unmarked = 0;
-  const [rules, heads] = await Promise.all([statutoryRules(ctx.businessId), loadSalaryHeads(ctx.businessId)]);
+  const [rules, heads, attendanceRules] = await Promise.all([statutoryRules(ctx.businessId), loadSalaryHeads(ctx.businessId), monthRules(ctx.businessId)]);
   for (let y = fromY, m = fromM; ym(y, m) <= ym(lwd.getUTCFullYear(), lwd.getUTCMonth() + 1); m === 12 ? ((y += 1), (m = 1)) : (m += 1)) {
     const { start, end } = monthRange(y, m);
     const days = eachDay(start, end);
@@ -189,7 +190,7 @@ async function calculate(ctx: AuthContext, emp: AnyDoc, input: FnfInput) {
     ]);
     const records = new Map<string, AttendanceRow>(rows.map((r) => [dayKey(toDay(r.date)), r]));
     const penalty = (await monthPenalties(ctx.businessId, [emp], y, m)).get(String(emp._id))?.lopDays ?? 0;
-    const { summary } = summarizeMonth(leaving, cal, days, records, penalty);
+    const { summary } = summarizeMonth(leaving, cal, days, records, penalty, attendanceRules);
     unmarked += summary.unmarked;
     const s = salaries.get(String(emp._id))!;
     const slip = computePayslip({ structure: { ...s, extraHeads: payslipHeads(s.extraHeads, heads) }, daysInMonth: days.length, lopDays: summary.lopDays, loans: [], reimbursements: "0", rules, month: m });

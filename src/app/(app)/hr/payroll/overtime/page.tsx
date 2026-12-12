@@ -22,17 +22,24 @@ interface Row {
   employeeCode: string;
   name: string;
   department: string;
+  otApplicableAs: "OVERTIME" | "LEAVE";
   setting: string;
+  matrix: string;
+  leaveType: string;
   multiplier: string;
   minMinutes: number;
   overtimeMinutes: number;
   overtimeHours: string;
+  otDays: number;
   byDay: number[];
   monthlyGross: string;
   hourlyRate: string;
+  dayRate: string;
+  paidBy: "DAYS" | "HOURS";
   amount: string;
-  status: "PAYABLE" | "NO_OVERTIME" | "NO_SETTING";
+  status: "PAYABLE" | "NO_OVERTIME" | "NO_SETTING" | "AS_LEAVE" | "NO_LEAVE_TYPE";
   posted: string | null;
+  credited: number | null;
 }
 
 interface Result {
@@ -43,7 +50,7 @@ interface Result {
   days: number[];
   payroll: { runNumber: string; status: string } | null;
   rows: Row[];
-  totals: { employees: number; payable: number; minutes: number; amount: string; posted: string };
+  totals: { employees: number; payable: number; minutes: number; amount: string; posted: string; leaveEmployees: number; leaveDays: number; credited: number };
 }
 
 const hours = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
@@ -65,6 +72,7 @@ export default function OvertimeCalculationPage() {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
+  const [crediting, setCrediting] = useState(false);
   const canPost = hasPermission("hr-overtime.process");
 
   const params = useMemo(() => ({ year: period.year, month: period.month, departmentId: departmentId || undefined }), [period, departmentId]);
@@ -92,7 +100,7 @@ export default function OvertimeCalculationPage() {
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (result?.rows ?? []).filter((r) => (!onlyPayable || r.status === "PAYABLE") && (!q || r.name.toLowerCase().includes(q) || r.employeeCode.toLowerCase().includes(q) || r.department.toLowerCase().includes(q)));
+    return (result?.rows ?? []).filter((r) => (!onlyPayable || r.status === "PAYABLE" || r.status === "AS_LEAVE") && (!q || r.name.toLowerCase().includes(q) || r.employeeCode.toLowerCase().includes(q) || r.department.toLowerCase().includes(q)));
   }, [result, query, onlyPayable]);
 
   async function post() {
@@ -113,15 +121,35 @@ export default function OvertimeCalculationPage() {
     }
   }
 
+  async function creditLeave() {
+    setBusy(true);
+    setPostError(null);
+    try {
+      const res = await apiFetch<{ credited: number; removed: number; days: number; label: string }>("/api/hr/payroll/overtime/leave", { method: "POST", body: JSON.stringify(params) });
+      toast.success(
+        `${res.days} OT day(s) credited as leave for ${res.credited} employee${res.credited === 1 ? "" : "s"}`,
+        res.removed > 0 ? `${res.removed} earlier credit(s) for ${res.label} taken back.` : `They show on Leave balances for ${params.year}.`
+      );
+      setCrediting(false);
+      load();
+    } catch (err) {
+      setPostError(err instanceof ApiError ? err.message : "Something went wrong");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const tv = useTableView<Row>(
     "hr-payroll-overtime",
     [
       { key: "employee", label: "Employee", value: (r) => `${r.name} ${r.employeeCode} ${r.department ?? ""}` },
-      { key: "setting", label: "OT setting" },
+      { key: "as", label: "OT as", value: (r) => (r.otApplicableAs === "LEAVE" ? "Leave" : "Overtime") },
+      { key: "setting", label: "OT setting", value: (r) => `${r.setting} ${r.matrix}` },
       { key: "multiplier", label: "Rate (×)", type: "number" },
       { key: "overtimeMinutes", label: "OT hours", type: "number" },
-      { key: "hourlyRate", label: "Hourly rate", type: "money" },
-      { key: "amount", label: "Overtime pay", type: "money" },
+      { key: "otDays", label: "OT days", type: "number" },
+      { key: "hourlyRate", label: "Rate used", type: "money", value: (r) => (r.paidBy === "DAYS" ? r.dayRate : r.hourlyRate) },
+      { key: "amount", label: "Overtime pay / leave", type: "money" },
     ],
     rows
   );
@@ -137,7 +165,7 @@ export default function OvertimeCalculationPage() {
         title="Overtime calculation"
         description={
           result
-            ? `${result.label} · ${result.method === "SUMMARY" ? "Summary method: the month's worked time against the shift hours" : "Daily method: each day's time past the shift hours"}. Pay = hours × hourly rate (monthly gross ÷ days ÷ shift hours) × the OT setting's rate.`
+            ? `${result.label} · ${result.method === "SUMMARY" ? "Summary method: the month's worked time against the shift hours" : "Daily method: each day's time past the shift hours"}. Pay = hours × hourly rate (monthly gross ÷ days ÷ shift hours) × the OT setting's rate; with an OT day matrix, OT days × day rate × rate. OT applicable as Leave is credited as leave instead.`
             : "Overtime for employees marked OT applicable, from their attendance and OT setting."
         }
         actions={
@@ -154,6 +182,11 @@ export default function OvertimeCalculationPage() {
                   <IconDownload /> CSV
                 </a>
               </>
+            )}
+            {canPost && result && (result.totals.leaveEmployees > 0 || result.totals.credited > 0) && (
+              <button type="button" className="button buttonSecondary" onClick={() => (setPostError(null), setCrediting(true))}>
+                <IconPlus /> Credit OT as leave
+              </button>
             )}
             {canPost && result && (
               <button type="button" className="button buttonPrimary" onClick={() => (setPostError(null), setConfirming(true))} disabled={Boolean(locked) || (result.totals.payable === 0 && result.totals.posted === "0.00")}>
@@ -193,6 +226,9 @@ export default function OvertimeCalculationPage() {
             <Kpi label="OT-applicable employees" value={result.totals.employees} sub="Ticked on the employee record" />
             <Kpi label="With overtime" value={result.totals.payable} sub={`${hours(result.totals.minutes)} hours in all`} />
             <Kpi label="Total overtime pay" value={formatMoney(result.totals.amount)} />
+            {(result.totals.leaveEmployees > 0 || result.totals.credited > 0) && (
+              <Kpi label="OT days taken as leave" value={result.totals.leaveDays} sub={`${result.totals.leaveEmployees} employee(s) · ${result.totals.credited} day(s) credited`} />
+            )}
             <Kpi
               label={`In ${result.label} payroll`}
               value={formatMoney(result.totals.posted)}
@@ -226,26 +262,28 @@ export default function OvertimeCalculationPage() {
           <thead>
             <tr>
               <th>Employee</th>
-              <th>OT setting</th>
-              <th className="numCell" title="Pay for an overtime hour as a multiple of the hourly rate">Rate (×)</th>
+              <th title="OT applicable as, on the employee record: paid with salary, or credited as leave">OT as</th>
+              <th>OT setting / matrix</th>
+              <th className="numCell" title="Pay for an overtime hour (or OT day) as a multiple of the normal rate">Rate (×)</th>
               <th className="numCell" title="Hours and minutes of overtime in the month">OT hours</th>
-              <th className="numCell" title="Monthly gross ÷ days in the month ÷ shift hours">Hourly rate</th>
-              <th className="numCell">Overtime pay</th>
+              <th className="numCell" title="Each day's overtime through the employee's OT day matrix, added up">OT days</th>
+              <th className="numCell" title="Hourly rate (monthly gross ÷ days in the month ÷ shift hours), or with an OT day matrix the day rate (monthly gross ÷ days in the month)">Rate used</th>
+              <th className="numCell">Overtime pay / leave</th>
             </tr>
             <FilterRow view={tv} />
           </thead>
           <tbody>
-            {!result && !error && <SkeletonRows columns={6} rows={5} />}
+            {!result && !error && <SkeletonRows columns={8} rows={5} />}
             {error !== null && (
               <tr>
-                <td colSpan={6}>
+                <td colSpan={8}>
                   <ErrorState message={error instanceof ApiError ? error.message : "Could not work out the overtime."} onRetry={load} />
                 </td>
               </tr>
             )}
             {result && rows.length === 0 && (
               <tr>
-                <td colSpan={6}>
+                <td colSpan={8}>
                   <EmptyState title={result.rows.length === 0 ? "Nobody is marked OT applicable" : "Nobody matches"} />
                 </td>
               </tr>
@@ -262,21 +300,52 @@ export default function OvertimeCalculationPage() {
                     {r.department ? ` · ${r.department}` : ""}
                   </div>
                 </td>
-                <td>{r.setting || <span className="cellMuted">None assigned</span>}</td>
-                <td className="numCell">{r.multiplier || "—"}</td>
+                <td>{r.otApplicableAs === "LEAVE" ? "Leave" : "Overtime"}</td>
+                <td>
+                  {r.setting || <span className="cellMuted">None assigned</span>}
+                  {r.matrix && <div className="hrMuted">{r.matrix}</div>}
+                </td>
+                <td className="numCell">{r.otApplicableAs === "LEAVE" ? "—" : r.multiplier || "—"}</td>
                 <td className="numCell" title={r.byDay.some((m) => m > 0) ? r.byDay.map((m, i) => (m > 0 ? `${i + 1}: ${hours(m)}` : null)).filter(Boolean).join("   ") : undefined}>
                   {r.overtimeMinutes > 0 ? <strong>{r.overtimeHours}</strong> : "—"}
                 </td>
-                <td className="numCell">{formatMoney(r.hourlyRate)}</td>
+                <td className="numCell">{r.otDays > 0 ? <strong>{r.otDays}</strong> : "—"}</td>
                 <td className="numCell">
-                  {r.status === "PAYABLE" ? <strong>{formatMoney(r.amount)}</strong> : <span className="cellMuted">{r.status === "NO_SETTING" ? "No OT setting" : "—"}</span>}
+                  {r.otApplicableAs === "LEAVE" ? "—" : formatMoney(r.paidBy === "DAYS" ? r.dayRate : r.hourlyRate)}
+                  {r.otApplicableAs !== "LEAVE" && <div className="hrMuted">{r.paidBy === "DAYS" ? "per day" : "per hour"}</div>}
+                </td>
+                <td className="numCell">
+                  {r.status === "PAYABLE" ? (
+                    <strong>{formatMoney(r.amount)}</strong>
+                  ) : r.status === "AS_LEAVE" ? (
+                    <strong>
+                      {r.otDays} day(s) {r.leaveType}
+                    </strong>
+                  ) : (
+                    <span className="cellMuted">{r.status === "NO_SETTING" ? "No OT setting" : r.status === "NO_LEAVE_TYPE" ? "No OT day matrix / leave type" : "—"}</span>
+                  )}
                   {r.posted && <div className="hrMuted">In payroll: {formatMoney(r.posted)}</div>}
+                  {r.credited !== null && <div className="hrMuted">Credited: {r.credited} day(s)</div>}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+
+      {crediting && result && (
+        <ConfirmDialog
+          title={`Credit ${result.label} OT days as leave?`}
+          message={`${result.totals.leaveDays} OT day(s) for ${result.totals.leaveEmployees} employee(s) whose OT is applicable as Leave, to the leave type on their OT day matrix. Crediting ${result.label} again replaces what was credited before.`}
+          confirmLabel="Credit as leave"
+          cancelLabel="Back"
+          tone="primary"
+          busy={busy}
+          error={postError}
+          onConfirm={creditLeave}
+          onCancel={() => setCrediting(false)}
+        />
+      )}
 
       {confirming && result && (
         <ConfirmDialog

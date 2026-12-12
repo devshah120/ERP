@@ -7,6 +7,7 @@ import { monthlyRegister } from "@/lib/hr/attendance";
 import { monthQuery } from "@/lib/hr/common";
 import { monthLabel } from "@/lib/hr/payroll";
 import { buildExportResponse } from "@/lib/export/exporter";
+import { hoursText } from "@/lib/hr/overtime";
 
 /** Month grid of day codes per employee; ?format=xlsx|csv downloads it. */
 export const GET = withApiHandler(async (req: NextRequest) => {
@@ -22,7 +23,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     return buildExportResponse(
       {
         title: `Attendance Register ${monthLabel(month, year)}`,
-        filterNote: "P present, A absent, HD half day, L paid leave, LOP unpaid leave, H holiday, WO weekly off, OD on duty, - unmarked (counted present)",
+        filterNote: "P present, A absent, HD half day, L paid leave, LOP unpaid leave, H holiday, WO weekly off, OD on duty, - unmarked (counted present). OT days: paid with salary (pay) or credited as leave (leave), per the employee's OT applicable as.",
         columns: [
           { key: "employeeCode", label: "Emp. code" },
           { key: "name", label: "Name" },
@@ -30,6 +31,9 @@ export const GET = withApiHandler(async (req: NextRequest) => {
           ...dayCols,
           { key: "lopDays", label: "LOP", type: "number" },
           { key: "payableDays", label: "Payable", type: "number" },
+          { key: "otHours", label: "OT hrs (h:mm)" },
+          { key: "otPayDays", label: "OT days (pay)", type: "number" },
+          { key: "otLeaveDays", label: "OT days (leave)", type: "number" },
         ],
         rows: reg.rows.map((r) => ({
           employeeCode: r.employeeCode,
@@ -38,6 +42,9 @@ export const GET = withApiHandler(async (req: NextRequest) => {
           ...Object.fromEntries(r.codes.map((c, i) => [`d${i + 1}`, c])),
           lopDays: r.summary.lopDays,
           payableDays: r.payableDays,
+          otHours: r.overtime ? hoursText(r.overtime.minutes) : "",
+          otPayDays: r.overtime?.as === "OVERTIME" ? r.overtime.otDays : "",
+          otLeaveDays: r.overtime?.as === "LEAVE" ? r.overtime.otDays : "",
         })),
       },
       format

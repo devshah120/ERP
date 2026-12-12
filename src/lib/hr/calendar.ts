@@ -296,6 +296,38 @@ export function dayKind(cal: HrCalendar, shift: ShiftRule, d: Date): DayKind {
   return "WORKING";
 }
 
+/** Monday of the week a day falls in, as a day key: weeks run Monday to Sunday. */
+function weekOf(d: Date): string {
+  return dayKey(addDays(d, -((d.getUTCDay() + 6) % 7)));
+}
+
+/**
+ * Weekly offs moved by the attendance itself. A day recorded as a weekly off (WO / W in a sheet) that
+ * the employee's calendar has as a working day takes the place of a calendar weekly off in the same
+ * week (Monday to Sunday), which then counts as a working day. Returns the day keys of those calendar
+ * weekly offs. Where a week has more calendar weekly offs than moved ones, a day with something
+ * recorded on it (worked or absent) is taken first, then the earliest.
+ */
+export function movedWeeklyOffs(cal: HrCalendar, shift: ShiftRule, days: Date[], records: Map<string, { status: string }>): Set<string> {
+  const weeks = new Map<string, { moved: number; offs: { key: string; marked: boolean }[] }>();
+  for (const d of days) {
+    const key = dayKey(d);
+    const rec = records.get(key);
+    const kind = dayKind(cal, shift, d);
+    const w = weeks.get(weekOf(d)) ?? { moved: 0, offs: [] };
+    weeks.set(weekOf(d), w);
+    if (rec?.status === "WEEKLY_OFF" && kind === "WORKING") w.moved += 1;
+    else if (kind === "WEEKLY_OFF" && rec?.status !== "WEEKLY_OFF") w.offs.push({ key, marked: Boolean(rec) });
+  }
+  const out = new Set<string>();
+  for (const w of weeks.values()) {
+    if (w.moved === 0) continue;
+    const order = [...w.offs.filter((o) => o.marked), ...w.offs.filter((o) => !o.marked)];
+    for (const o of order.slice(0, w.moved)) out.add(o.key);
+  }
+  return out;
+}
+
 /** Working days between two dates for a shift — what a leave application consumes. */
 export function workingDays(cal: HrCalendar, shift: ShiftRule, from: Date, to: Date): Date[] {
   return eachDay(from, to).filter((d) => dayKind(cal, shift, d) === "WORKING");

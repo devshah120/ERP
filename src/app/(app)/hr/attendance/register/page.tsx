@@ -22,9 +22,18 @@ interface Register {
     name: string;
     department: string;
     codes: string[];
-    summary: { present: number; absent: number; halfDays: number; paidLeave: number; unpaidLeave: number; holidays: number; weeklyOffs: number; unmarked: number; lateDays: number; lopDays: number; penaltyDays?: number };
+    summary: { present: number; absent: number; halfDays: number; paidLeave: number; unpaidLeave: number; holidays: number; weeklyOffs: number; unmarked: number; lateDays: number; lopDays: number; penaltyDays?: number; unpaidWeeklyOffs?: number };
     payableDays: number;
+    /** OT-applicable employees only. */
+    overtime: { as: "OVERTIME" | "LEAVE"; minutes: number; otDays: number; matrix: boolean } | null;
   }[];
+}
+
+/** "OT 12:30 h → 1.5 day(s) by the OT day matrix" for an OT column's tooltip. */
+function otTitle(ot: Register["rows"][number]["overtime"]): string | undefined {
+  if (!ot) return undefined;
+  const h = `${Math.floor(ot.minutes / 60)}:${String(ot.minutes % 60).padStart(2, "0")}`;
+  return `Overtime ${h} h → ${ot.otDays} day(s) ${ot.matrix ? "by the OT day matrix" : "(no OT day matrix: hours ÷ shift hours, to the half day)"}`;
 }
 
 export default function AttendanceRegisterPage() {
@@ -64,6 +73,8 @@ export default function AttendanceRegisterPage() {
       { key: "lateDays", label: "Late", type: "number", value: (r) => r.summary.lateDays },
       { key: "lopDays", label: "Loss of pay", type: "number", value: (r) => r.summary.lopDays },
       { key: "payableDays", label: "Paid days", type: "number", value: (r) => r.payableDays },
+      { key: "otPayDays", label: "OT days (pay)", type: "number", value: (r) => (r.overtime?.as === "OVERTIME" ? r.overtime.otDays : "") },
+      { key: "otLeaveDays", label: "OT days (leave)", type: "number", value: (r) => (r.overtime?.as === "LEAVE" ? r.overtime.otDays : "") },
     ],
     data?.rows
   );
@@ -131,6 +142,14 @@ export default function AttendanceRegisterPage() {
                 <th className="regTotal" title="Late arrivals">Late</th>
                 <th className="regTotal" title="Loss-of-pay days">LOP</th>
                 <th className="regTotal" title="Days paid">Paid</th>
+                <th className="regTotal" title="OT days paid with salary (employees whose OT is applicable as Overtime), from their OT day matrix">
+                  OT
+                  <div style={{ fontWeight: 400, fontSize: "0.625rem" }}>pay</div>
+                </th>
+                <th className="regTotal" title="OT days credited as leave (employees whose OT is applicable as Leave), from their OT day matrix">
+                  OT
+                  <div style={{ fontWeight: 400, fontSize: "0.625rem" }}>leave</div>
+                </th>
               </tr>
               <FilterRow view={tv} />
             </thead>
@@ -156,12 +175,25 @@ export default function AttendanceRegisterPage() {
                   <td
                     className="regTotal"
                     style={r.summary.lopDays ? { color: "var(--danger)" } : undefined}
-                    title={r.summary.penaltyDays ? `Includes ${r.summary.penaltyDays} day(s) for late coming / early leaving (Attendance Settings)` : undefined}
+                    title={
+                      [
+                        r.summary.penaltyDays ? `Includes ${r.summary.penaltyDays} day(s) for late coming / early leaving (Attendance Settings)` : "",
+                        r.summary.unpaidWeeklyOffs ? `Includes ${r.summary.unpaidWeeklyOffs} weekly off(s) not paid: absent the whole month (Attendance Settings)` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(". ") || undefined
+                    }
                   >
                     {r.summary.lopDays}
                     {r.summary.penaltyDays ? <sup> +{r.summary.penaltyDays}</sup> : null}
                   </td>
                   <td className="regTotal">{r.payableDays}</td>
+                  <td className="regTotal" title={otTitle(r.overtime)}>
+                    {r.overtime?.as === "OVERTIME" && r.overtime.minutes > 0 ? r.overtime.otDays : ""}
+                  </td>
+                  <td className="regTotal" title={otTitle(r.overtime)}>
+                    {r.overtime?.as === "LEAVE" && r.overtime.minutes > 0 ? r.overtime.otDays : ""}
+                  </td>
                 </tr>
               ))}
             </tbody>

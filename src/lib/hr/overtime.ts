@@ -4,9 +4,9 @@ import { z } from "zod";
 import { AppError } from "@/lib/errors/AppError";
 import { recordAudit } from "@/lib/services/auditService";
 import { toDecimal128 } from "@/lib/documents/decimal128";
-import { Attendance, OvertimeSetting, PayComponent, PayrollRun, PayrollVariable } from "@/models/hr";
+import { Attendance, LeaveType, OtDayMatrix, OtLeaveCredit, OvertimeSetting, PayComponent, PayrollRun, PayrollVariable } from "@/models/hr";
 import type { AuthContext } from "@/lib/auth/context";
-import { toDay, dayKey, eachDay, monthRange, loadCalendar, employeesDuring, dayKind, shiftFor } from "./calendar";
+import { toDay, dayKey, eachDay, monthRange, loadCalendar, employeesDuring, dayKind, shiftFor, movedWeeklyOffs, type HrCalendar } from "./calendar";
 import { attendancePolicy } from "./attendancePolicy";
 import { salaryForMonth } from "./history";
 import { employeeLabels, type AnyDoc } from "./common";
@@ -31,6 +31,17 @@ import { structureGross } from "./salaryStructureMath";
  *    on such a day is overtime.
  *  - Pay = overtime hours × hourly rate × the setting's rate multiplier, with
  *    hourly rate = monthly gross ÷ days in the month ÷ the shift's hours.
+ *  - OT Day Matrix (on the employee): each day's overtime hours become OT days
+ *    by the highest slab reached (e.g. 4 h → ½ day). With a matrix, overtime
+ *    pays OT days × day rate (monthly gross ÷ days in the month) × multiplier
+ *    instead of hours; the matrix always reads each day on its own, whichever
+ *    method is chosen. Without one, OT days are the month's hours ÷ the shift's
+ *    hours, to the half day below (shown on the attendance register only).
+ *  - OT applicable as Leave: the employee's OT days are not paid; Credit as
+ *    leave (postOtLeave) adds them to the matrix's leave type (OtLeaveCredit),
+ *    and any overtime pay posted for them earlier is taken off.
+ *  - A weekly off moved by the attendance (a W on another day of the week, see
+ *    movedWeeklyOffs) makes the usual weekly off an ordinary working day here.
  */
 
 export const OT_COMPONENT = DEFAULT_PAY_COMPONENTS.find((c) => c.code === "OT")!;
@@ -82,6 +93,36 @@ export function overtimeMinutes(method: OvertimeMethod, rule: OtRule, fullDayMin
   return { perDay, total: reaches(month) ? month : 0 };
 }
 
+/** One slab of an OT Day Matrix: at least `minHours` of overtime in a day earns `otDays`. */
+export interface OtSlab {
+  minHours: number;
+  otDays: number;
+}
+
+/** A day's OT days by the matrix: the highest slab its overtime reaches, none below the lowest. */
+export function otDaysFor(minutes: number, slabs: OtSlab[]): number {
+  if (minutes <= 0) return 0;
+  let reached: OtSlab | null = null;
+  for (const slab of slabs) {
+    if (minutes >= Math.round(slab.minHours * 60) && (!reached || slab.minHours > reached.minHours)) reached = slab;
+  }
+  return reached ? reached.otDays : 0;
+}
+
+/**
+ * The month's OT days: each day's overtime through the matrix, added up; without a matrix, the month's
+ * overtime ÷ the shift's hours, rounded down to the half day. Two decimals at most.
+ */
+export function monthOtDays(perDay: number[], totalMinutes: number, fullDayMinutes: number, slabs: OtSlab[] | null): number {
+  const days = slabs ? perDay.reduce((t, m) => t + otDaysFor(m, slabs), 0) : Math.floor((totalMinutes / Math.max(1, fullDayMinutes)) * 2) / 2;
+  return Math.round(days * 100) / 100;
+}
+
+/** Overtime pay by days: OT days × day rate × multiplier, to the paisa. */
+export function overtimeDayPay(otDays: number, dayRate: Decimal, multiplier: Decimal): Decimal {
+  return new Decimal(otDays).times(dayRate).times(multiplier).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+}
+
 /** Overtime pay: hours × hourly rate × multiplier, to the paisa. */
 export function overtimePay(minutes: number, hourlyRate: Decimal, multiplier: Decimal): Decimal {
   return new Decimal(minutes).dividedBy(60).times(hourlyRate).times(multiplier).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
@@ -100,7 +141,8 @@ export const overtimeQuery = z.object({
   departmentId: z.string().trim().regex(/^([a-f\d]{24})?$/i).optional(),
 });
 
-export type OvertimeStatus = "PAYABLE" | "NO_OVERTIME" | "NO_SETTING";
+export type OvertimeStatus = "PAYABLE" | "NO_OVERTIME" | "NO_SETTING" | "AS_LEAVE" | "NO_LEAVE_TYPE";
+export type OtApplicableAs = "OVERTIME" | "LEAVE";
 
 async function otComponent(businessId: Types.ObjectId, create: boolean): Promise<AnyDoc | null> {
   const found = await PayComponent.findOne({ businessId, code: OT_COMPONENT.code, deletedAt: null }).lean<AnyDoc>();
@@ -109,7 +151,91 @@ async function otComponent(businessId: Types.ObjectId, create: boolean): Promise
   return made.toObject();
 }
 
-/** Each OT-applicable employee's overtime for the month, what it pays, and whether it is already in that month's variable pay. */
+/** One OT-applicable employee's overtime for a month, before it is priced. */
+export interface EmployeeOvertime {
+  as: OtApplicableAs;
+  setting: AnyDoc | undefined;
+  matrix: AnyDoc | undefined;
+  /** null: no active OT setting, so no overtime is worked out. */
+  rule: OtRule | null;
+  fullDayMinutes: number;
+  /** Daily-rule overtime minutes for each day of the month, in order. */
+  perDay: number[];
+  /** The month's overtime under the chosen method. */
+  minutes: number;
+  otDays: number;
+}
+
+/**
+ * Overtime minutes and OT days of OT-applicable employees for one month, keyed by employee id: the one
+ * reading the Overtime Calculation screen and the attendance register share. `loaded` passes the calendar
+ * and attendance (employee id → day key → record) when the caller already has them.
+ */
+export async function monthOvertime(
+  businessId: Types.ObjectId,
+  emps: AnyDoc[],
+  year: number,
+  month: number,
+  loaded?: { cal: HrCalendar; records: Map<string, Map<string, AnyDoc>> }
+): Promise<Map<string, EmployeeOvertime>> {
+  const out = new Map<string, EmployeeOvertime>();
+  const staff = emps.filter((e) => e.otApplicable);
+  if (staff.length === 0) return out;
+  const { start, end } = monthRange(year, month);
+  const dates = eachDay(start, end);
+  const ids = staff.map((e) => e._id);
+  const [policy, cal, rows, settings, matrices] = await Promise.all([
+    attendancePolicy(businessId),
+    loaded ? loaded.cal : loadCalendar(businessId, start, end),
+    loaded
+      ? null
+      : Attendance.find({ businessId, employeeId: { $in: ids }, date: { $gte: start, $lte: end } }, { employeeId: 1, date: 1, status: 1, workedMinutes: 1 }).lean<AnyDoc[]>(),
+    OvertimeSetting.find({ businessId, _id: { $in: staff.map((e) => e.otSettingId).filter(Boolean) }, deletedAt: null, status: "ACTIVE" }).lean<AnyDoc[]>(),
+    OtDayMatrix.find({ businessId, _id: { $in: staff.map((e) => e.otMatrixId).filter(Boolean) }, deletedAt: null, status: "ACTIVE" }).lean<AnyDoc[]>(),
+  ]);
+  const method = policy.overtimeMethod as OvertimeMethod;
+  let records = loaded?.records;
+  if (!records) {
+    records = new Map();
+    for (const r of rows ?? []) {
+      const k = String(r.employeeId);
+      if (!records.has(k)) records.set(k, new Map());
+      records.get(k)!.set(dayKey(toDay(r.date)), r);
+    }
+  }
+  const settingBy = new Map(settings.map((x) => [String(x._id), x]));
+  const matrixBy = new Map(matrices.map((x) => [String(x._id), x]));
+
+  for (const e of staff) {
+    const id = String(e._id);
+    const setting = e.otSettingId ? settingBy.get(String(e.otSettingId)) : undefined;
+    const matrix = e.otMatrixId ? matrixBy.get(String(e.otMatrixId)) : undefined;
+    const shift = shiftFor(cal, e.shiftId, e.holidayCalendarId, e._id);
+    const fullDayMinutes = Math.max(1, Math.round(shift.fullDayHours * 60));
+    const own = records.get(id) ?? new Map<string, AnyDoc>();
+    const moved = movedWeeklyOffs(cal, shift, dates, own as Map<string, { status: string }>);
+    const otDays: OtDay[] = dates.map((date) => ({
+      kind: (moved.has(dayKey(date)) ? "WORKING" : dayKind(cal, shift, date)) as OtDayKind,
+      workedMinutes: Number(own.get(dayKey(date))?.workedMinutes ?? 0),
+    }));
+    const rule: OtRule | null = setting ? { minMinutes: Number(setting.minMinutes ?? 0), weeklyOffAsOt: Boolean(setting.weeklyOffAsOt), holidayAsOt: Boolean(setting.holidayAsOt) } : null;
+    const result = rule ? overtimeMinutes(method, rule, fullDayMinutes, otDays) : { perDay: dates.map(() => 0), total: 0 };
+    const slabs = matrix ? ((matrix.slabs ?? []) as AnyDoc[]).map((x) => ({ minHours: Number(x.minHours), otDays: Number(x.otDays) })) : null;
+    out.set(id, {
+      as: e.otApplicableAs === "LEAVE" ? "LEAVE" : "OVERTIME",
+      setting,
+      matrix,
+      rule,
+      fullDayMinutes,
+      perDay: result.perDay,
+      minutes: result.total,
+      otDays: rule ? monthOtDays(result.perDay, result.total, fullDayMinutes, slabs) : 0,
+    });
+  }
+  return out;
+}
+
+/** Each OT-applicable employee's overtime for the month, what it pays (or the leave it earns), and whether it is already in that month's variable pay / leave. */
 export async function overtimeCalculation(ctx: AuthContext, q: z.infer<typeof overtimeQuery>) {
   const { start, end, days: dayCount } = monthRange(q.year, q.month);
   const dates = eachDay(start, end);
@@ -120,46 +246,48 @@ export async function overtimeCalculation(ctx: AuthContext, q: z.infer<typeof ov
   if (q.departmentId) emps = emps.filter((e) => String(e.departmentId ?? "") === q.departmentId);
   const ids = emps.map((e) => e._id);
 
-  const [cal, rows, labels, salaries, settings, component, run] = await Promise.all([
-    loadCalendar(ctx.businessId, start, end),
-    Attendance.find({ businessId: ctx.businessId, employeeId: { $in: ids }, date: { $gte: start, $lte: end }, workedMinutes: { $gt: 0 } }, { employeeId: 1, date: 1, workedMinutes: 1 }).lean<AnyDoc[]>(),
+  const [overtime, labels, salaries, component, run, credits] = await Promise.all([
+    monthOvertime(ctx.businessId, emps, q.year, q.month),
     employeeLabels(ctx.businessId, ids),
     salaryForMonth(ctx.businessId, emps, start, end),
-    OvertimeSetting.find({ businessId: ctx.businessId, _id: { $in: emps.map((e) => e.otSettingId).filter(Boolean) }, deletedAt: null, status: "ACTIVE" }).lean<AnyDoc[]>(),
     otComponent(ctx.businessId, false),
     PayrollRun.findOne({ businessId: ctx.businessId, year: q.year, month: q.month, status: { $ne: "CANCELLED" } }, { status: 1, runNumber: 1 }).lean<AnyDoc>(),
+    OtLeaveCredit.find({ businessId: ctx.businessId, year: q.year, month: q.month, employeeId: { $in: ids } }, { employeeId: 1, days: 1 }).lean<AnyDoc[]>(),
   ]);
   const posted = component
     ? await PayrollVariable.find({ businessId: ctx.businessId, year: q.year, month: q.month, componentId: component._id }, { employeeId: 1, amount: 1 }).lean<AnyDoc[]>()
     : [];
   const postedBy = new Map(posted.map((v) => [String(v.employeeId), d(v.amount).toFixed(2)]));
-  const settingBy = new Map(settings.map((s) => [String(s._id), s]));
-  const workedBy = new Map<string, Map<string, number>>();
-  for (const r of rows) {
-    const k = String(r.employeeId);
-    if (!workedBy.has(k)) workedBy.set(k, new Map());
-    workedBy.get(k)!.set(dayKey(toDay(r.date)), Number(r.workedMinutes ?? 0));
-  }
+  const creditedBy = new Map(credits.map((c) => [String(c.employeeId), Number(c.days ?? 0)]));
+  const leaveTypeIds = [...new Set([...overtime.values()].map((o) => o.matrix?.leaveTypeId).filter(Boolean).map(String))];
+  const leaveTypes = leaveTypeIds.length
+    ? await LeaveType.find({ businessId: ctx.businessId, _id: { $in: leaveTypeIds }, deletedAt: null }, { name: 1, code: 1 }).lean<AnyDoc[]>()
+    : [];
+  const leaveTypeBy = new Map(leaveTypes.map((t) => [String(t._id), t]));
 
   let total = ZERO;
   const out = emps.map((e) => {
     const id = String(e._id);
     const label = labels.get(id);
-    const setting = e.otSettingId ? settingBy.get(String(e.otSettingId)) : undefined;
-    const shift = shiftFor(cal, e.shiftId, e.holidayCalendarId, e._id);
-    const fullDayMinutes = Math.max(1, Math.round(shift.fullDayHours * 60));
-    const worked = workedBy.get(id) ?? new Map<string, number>();
-    const otDays: OtDay[] = dates.map((date) => ({ kind: dayKind(cal, shift, date) as OtDayKind, workedMinutes: worked.get(dayKey(date)) ?? 0 }));
-
-    const rule: OtRule | null = setting ? { minMinutes: Number(setting.minMinutes ?? 0), weeklyOffAsOt: Boolean(setting.weeklyOffAsOt), holidayAsOt: Boolean(setting.holidayAsOt) } : null;
-    const result = rule ? overtimeMinutes(method, rule, fullDayMinutes, otDays) : { perDay: dates.map(() => 0), total: 0 };
+    const ot = overtime.get(id)!;
+    const { setting, matrix, rule } = ot;
 
     const s = salaries.get(id);
     const monthly = s ? structureGross(s) : ZERO;
-    const hourly = monthly.dividedBy(dayCount).dividedBy(shift.fullDayHours > 0 ? shift.fullDayHours : 1);
+    const fullDayHours = ot.fullDayMinutes / 60;
+    const dayRate = monthly.dividedBy(dayCount);
+    const hourly = dayRate.dividedBy(fullDayHours > 0 ? fullDayHours : 1);
     const multiplier = setting ? d(setting.rateMultiplier) : ZERO;
-    const amount = rule ? overtimePay(result.total, hourly, multiplier) : ZERO;
-    const status: OvertimeStatus = !rule ? "NO_SETTING" : result.total > 0 && amount.gt(0) ? "PAYABLE" : "NO_OVERTIME";
+    const leaveType = matrix?.leaveTypeId ? leaveTypeBy.get(String(matrix.leaveTypeId)) : undefined;
+    let amount = ZERO;
+    let status: OvertimeStatus;
+    if (!rule) status = "NO_SETTING";
+    else if (ot.as === "LEAVE") status = !matrix || !leaveType ? "NO_LEAVE_TYPE" : ot.otDays > 0 ? "AS_LEAVE" : "NO_OVERTIME";
+    else {
+      // With a matrix overtime is paid by OT days, otherwise by hours.
+      amount = matrix ? overtimeDayPay(ot.otDays, dayRate, multiplier) : overtimePay(ot.minutes, hourly, multiplier);
+      status = ot.minutes > 0 && amount.gt(0) ? "PAYABLE" : "NO_OVERTIME";
+    }
     if (status === "PAYABLE") total = total.plus(amount);
 
     return {
@@ -167,20 +295,31 @@ export async function overtimeCalculation(ctx: AuthContext, q: z.infer<typeof ov
       employeeCode: e.employeeCode as string,
       name: e.name as string,
       department: label?.department ?? "",
+      otApplicableAs: ot.as,
       setting: setting ? (setting.name as string) : "",
+      matrix: matrix ? (matrix.name as string) : "",
+      leaveType: leaveType ? (leaveType.name as string) : "",
+      leaveTypeId: leaveType ? String(leaveType._id) : "",
       multiplier: setting ? d(setting.rateMultiplier).toFixed(2) : "",
       minMinutes: rule?.minMinutes ?? 0,
-      overtimeMinutes: result.total,
-      overtimeHours: hoursText(result.total),
+      overtimeMinutes: ot.minutes,
+      overtimeHours: hoursText(ot.minutes),
+      otDays: ot.otDays,
       /** Daily-rule overtime minutes for each day of the month, in order. */
-      byDay: result.perDay,
+      byDay: ot.perDay,
       monthlyGross: monthly.toFixed(2),
       hourlyRate: hourly.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2),
+      dayRate: dayRate.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2),
+      /** How the pay is worked out: by OT days (a matrix is assigned) or by hours. */
+      paidBy: matrix ? ("DAYS" as const) : ("HOURS" as const),
       amount: status === "PAYABLE" ? amount.toFixed(2) : "0.00",
       status,
       posted: postedBy.get(id) ?? null,
+      /** OT days already credited as leave for this month, if any. */
+      credited: creditedBy.has(id) ? creditedBy.get(id)! : null,
     };
   });
+  const asLeave = out.filter((r) => r.status === "AS_LEAVE");
 
   return {
     year: q.year,
@@ -196,6 +335,10 @@ export async function overtimeCalculation(ctx: AuthContext, q: z.infer<typeof ov
       minutes: out.reduce((t, r) => t + r.overtimeMinutes, 0),
       amount: total.toFixed(2),
       posted: posted.reduce((t, v) => t.plus(d(v.amount)), ZERO).toFixed(2),
+      /** OT taken as leave: employees, OT days earned, and OT days already credited. */
+      leaveEmployees: asLeave.length,
+      leaveDays: Math.round(asLeave.reduce((t, r) => t + r.otDays, 0) * 100) / 100,
+      credited: Math.round(credits.reduce((t, c) => t + Number(c.days ?? 0), 0) * 100) / 100,
     },
   };
 }
@@ -243,4 +386,53 @@ export async function postOvertime(ctx: AuthContext, q: z.infer<typeof overtimeQ
     reason: "Overtime added to payroll",
   });
   return { added, removed, amount: result.totals.amount, label: result.label, draftPayroll: result.payroll?.status === "DRAFT" ? result.payroll.runNumber : null };
+}
+
+/**
+ * Credits the month's OT days as leave for employees whose OT is applicable as Leave: one OtLeaveCredit
+ * per employee and month, to their OT day matrix's leave type, replacing what was credited before. An
+ * employee shown here with no OT days now (or whose OT is now paid as overtime) has the month's credit
+ * taken back. Employees no longer OT applicable are left alone. The days join that leave type's balance
+ * for the calendar year (balancesFor).
+ */
+export async function postOtLeave(ctx: AuthContext, q: z.infer<typeof overtimeQuery>) {
+  const result = await overtimeCalculation(ctx, q);
+
+  const ops: AnyDoc[] = [];
+  let credited = 0;
+  let removed = 0;
+  let days = 0;
+  for (const r of result.rows) {
+    const filter = { businessId: ctx.businessId, employeeId: new Types.ObjectId(r.employeeId), year: q.year, month: q.month };
+    const leaveTypeId = r.leaveTypeId;
+    if (r.status === "AS_LEAVE" && leaveTypeId) {
+      ops.push({
+        updateOne: {
+          filter,
+          update: {
+            $set: { leaveTypeId: new Types.ObjectId(leaveTypeId), days: r.otDays, overtimeMinutes: r.overtimeMinutes, updatedBy: ctx.userId },
+            $setOnInsert: { createdBy: ctx.userId },
+          },
+          upsert: true,
+        },
+      });
+      credited += 1;
+      days += r.otDays;
+    } else if (r.credited !== null && r.status !== "NO_LEAVE_TYPE") {
+      ops.push({ deleteOne: { filter } });
+      removed += 1;
+    }
+  }
+  if (ops.length > 0) await OtLeaveCredit.bulkWrite(ops);
+  days = Math.round(days * 100) / 100;
+  await recordAudit({
+    businessId: ctx.businessId,
+    userId: ctx.userId,
+    action: "UPDATE",
+    module: "hr.leave",
+    documentType: "OtLeaveCredit",
+    newValue: { overtime: result.label, employees: credited, removed, days },
+    reason: "OT days credited as leave",
+  });
+  return { credited, removed, days, label: result.label };
 }

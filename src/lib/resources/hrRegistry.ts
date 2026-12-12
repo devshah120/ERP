@@ -32,6 +32,8 @@ import {
   Announcement,
   Employee,
   OvertimeSetting,
+  OtDayMatrix,
+  OT_APPLICABLE_AS,
   JobOpening,
   Candidate,
   HrAsset,
@@ -460,6 +462,56 @@ const otSettings: ResourceDefinition = {
   permissions: permissionsFor("hr-ot-settings"),
 };
 
+/** A slab of an OT day matrix: at least `minHours` of overtime in a day earns `otDays`. */
+const otDaySlab = z.object({
+  minHours: z.coerce.number().min(0, "Can't be negative").max(24, "A day has 24 hours"),
+  otDays: z.coerce.number().min(0, "Can't be negative").max(3, "At most 3 days for one day's overtime"),
+});
+
+/** OT Day Matrix (overtime hours in a day → OT days), with its own permissions. */
+const otMatrices: ResourceDefinition = {
+  ...define("hr-ot-matrices", "OT day matrix", {
+    model: OtDayMatrix,
+    autoCode: { field: "code", prefix: "OTM", entityType: "HR_OT_MATRIX" },
+    fields: {
+      code: optionalCode,
+      name: z.string().trim().min(2).max(100),
+      // Checked on the array itself so edits are held to it too (refine runs on create only).
+      slabs: z
+        .array(otDaySlab)
+        .min(1, "Add at least one slab")
+        .max(20)
+        .superRefine((rows, ctx) => {
+          const seen = new Set<number>();
+          rows.forEach((r, i) => {
+            if (seen.has(r.minHours)) ctx.addIssue({ code: "custom", path: [i, "minHours"], message: "Two slabs start at the same hours" });
+            seen.add(r.minHours);
+          });
+        }),
+      leaveTypeId: optionalRef,
+      description: optionalText(500),
+      status,
+    },
+    searchFields: ["code", "name"],
+    filterFields: { code: "code", name: "name" },
+    sortableFields: ["code", "name", "createdAt"],
+    defaultSort: "name",
+    defaultSortDir: "asc",
+    validateCreate: async (ctx, _side, input) => assertOtMatrixLeaveType(ctx, input),
+    validateUpdate: async (ctx, _side, _before, input) => assertOtMatrixLeaveType(ctx, input),
+    toDocument: documentConverter({ refs: ["leaveTypeId"] }),
+  }),
+  permissions: permissionsFor("hr-ot-matrices"),
+};
+
+/** The leave type OT days are credited to is one of this workspace's live leave types. */
+async function assertOtMatrixLeaveType(ctx: { businessId: Types.ObjectId }, input: Record<string, unknown>): Promise<void> {
+  const id = typeof input.leaveTypeId === "string" ? input.leaveTypeId : "";
+  if (!id) return;
+  const ok = await LeaveType.exists({ businessId: ctx.businessId, _id: id, deletedAt: null });
+  if (!ok) throw AppError.badRequest("Choose one of your leave types", "OT_LEAVE_TYPE_INVALID");
+}
+
 const announcements = define("hr-announcements", "Announcement", {
   model: Announcement,
   fields: {
@@ -516,12 +568,21 @@ async function assertEmployeePunchAndOt(ctx: { businessId: Types.ObjectId }, inp
     const ok = await OvertimeSetting.exists({ businessId: ctx.businessId, _id: otSettingId, deletedAt: null, status: "ACTIVE" });
     if (!ok) throw AppError.badRequest("Choose an active OT setting", "OT_SETTING_INVALID");
   }
+  const otMatrixId = typeof input.otMatrixId === "string" ? input.otMatrixId : "";
+  if (input.otApplicable && otMatrixId) {
+    const ok = await OtDayMatrix.exists({ businessId: ctx.businessId, _id: otMatrixId, deletedAt: null, status: "ACTIVE" });
+    if (!ok) throw AppError.badRequest("Choose an active OT day matrix", "OT_MATRIX_INVALID");
+  }
+  // OT taken as leave is counted in days, so it needs a matrix to count them by.
+  if (input.otApplicable && input.otApplicableAs === "LEAVE" && !otMatrixId) {
+    throw AppError.badRequest("OT applicable as Leave needs an OT day matrix", "OT_MATRIX_REQUIRED");
+  }
 }
 
 const employeeDocument = documentConverter({
   money: ["basic", "hra", "conveyance", "specialAllowance", "otherAllowance", "professionalTax", "monthlyTds", "salaryAmount"],
   lines: { extraHeads: { money: ["amount"] }, previousExperience: { dates: ["fromDate", "toDate"] }, qualifications: {} },
-  refs: ["departmentId", "designationId", "gradeId", "reportingManagerId", "shiftId", "holidayCalendarId", "branchId", "salaryStructureId", "otSettingId"],
+  refs: ["departmentId", "designationId", "gradeId", "reportingManagerId", "shiftId", "holidayCalendarId", "branchId", "salaryStructureId", "otSettingId", "otMatrixId"],
   dates: ["dateOfBirth", "dateOfJoining", "probationEndDate", "confirmationDate", "dateOfExit"],
 });
 
@@ -572,6 +633,9 @@ const employees = define("hr-employees", "Employee", {
     punchCardNo: optionalText(30),
     otApplicable: z.coerce.boolean().default(false),
     otSettingId: optionalRef,
+    // No default: an edit that leaves it out keeps the stored choice (the model's default applies on create).
+    otApplicableAs: z.enum(OT_APPLICABLE_AS).optional(),
+    otMatrixId: optionalRef,
     permanentWfh: z.coerce.boolean().default(false),
 
     panNumber: z.string().trim().toUpperCase().regex(/^([A-Z]{5}\d{4}[A-Z])?$/, "PAN looks like ABCDE1234F").optional(),
@@ -649,7 +713,10 @@ const employees = define("hr-employees", "Employee", {
   toDocument: (input) => {
     const out = employeeDocument(input);
     // Not on overtime: no rule stays attached, even one picked earlier.
-    if (out.otApplicable === false) out.otSettingId = null;
+    if (out.otApplicable === false) {
+      out.otSettingId = null;
+      out.otMatrixId = null;
+    }
     return out;
   },
 });
@@ -1143,6 +1210,7 @@ export const HR_RESOURCES: Record<string, ResourceDefinition> = {
   "hr-grade-leave-groups": gradeLeaveGroups,
   "hr-attendance-reasons": attendanceReasons,
   "hr-ot-settings": otSettings,
+  "hr-ot-matrices": otMatrices,
   "hr-announcements": announcements,
   "hr-employees": employees,
   "hr-contractors": contractors,

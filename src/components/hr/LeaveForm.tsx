@@ -17,6 +17,8 @@ export interface LeaveBalance {
   /** The quota pro-rated for a mid-year joiner. */
   prorated?: boolean;
   carriedForward: number;
+  /** OT days credited as leave in the year. */
+  otCredit?: number;
   used: number;
   pending: number;
   available: number;

@@ -1,7 +1,7 @@
 import mongoose, { Types } from "mongoose";
 import { z } from "zod";
 import { AppError } from "@/lib/errors/AppError";
-import { Attendance, LeaveApplication, LeaveAllocation, LeaveType, LeaveGroup, HrGrade, GradeLeaveGroup, Employee } from "@/models/hr";
+import { Attendance, LeaveApplication, LeaveAllocation, LeaveType, LeaveGroup, HrGrade, GradeLeaveGroup, Employee, OtLeaveCredit } from "@/models/hr";
 import { migrateLegacyGradeGroups } from "./leaveGroups";
 import { recordAudit } from "@/lib/services/auditService";
 import { hasPermission, type AuthContext } from "@/lib/auth/context";
@@ -52,6 +52,8 @@ export interface LeaveBalance {
   /** True when `allocated` is the quota pro-rated for a mid-year joiner (no grant set by hand). */
   prorated: boolean;
   carriedForward: number;
+  /** OT days credited to this leave type in the year (OT applicable as Leave, Overtime Calculation → Credit as leave). */
+  otCredit: number;
   used: number;
   pending: number;
   available: number;
@@ -120,6 +122,11 @@ export async function balancesFor(businessId: Types.ObjectId, employeeIds: Types
     ]),
     Employee.find({ businessId, _id: { $in: employeeIds } }, { dateOfJoining: 1, gradeId: 1 }).lean<AnyDoc[]>(),
   ]);
+  const credits = await OtLeaveCredit.aggregate([
+    { $match: { businessId, year, employeeId: { $in: employeeIds }, days: { $gt: 0 } } },
+    { $group: { _id: { e: "$employeeId", t: "$leaveTypeId" }, days: { $sum: "$days" } } },
+  ]);
+  const creditOf = new Map<string, number>(credits.map((c: AnyDoc) => [`${c._id.e}:${c._id.t}`, Math.round(Number(c.days) * 100) / 100]));
   const fromGroup = await groupQuotas(businessId, emps);
   const joinedOn = new Map(emps.map((e) => [String(e._id), e.dateOfJoining as Date]));
   const alloc = new Map(allocations.map((a) => [`${a.employeeId}:${a.leaveTypeId}`, a]));
@@ -141,6 +148,7 @@ export async function balancesFor(businessId: Types.ObjectId, employeeIds: Types
         const carriedForward = a ? a.carriedForward ?? 0 : 0;
         const used = usage.get(`${eid}:${t._id}:APPROVED`) ?? 0;
         const pending = usage.get(`${eid}:${t._id}:PENDING`) ?? 0;
+        const otCredit = creditOf.get(`${eid}:${t._id}`) ?? 0;
         return {
           leaveTypeId: String(t._id),
           code: t.code,
@@ -151,9 +159,10 @@ export async function balancesFor(businessId: Types.ObjectId, employeeIds: Types
           allocated,
           prorated: !byHand && fromQuota !== quota,
           carriedForward,
+          otCredit,
           used,
           pending,
-          available: allocated + carriedForward - used,
+          available: allocated + carriedForward + otCredit - used,
         };
       })
     );

@@ -229,9 +229,10 @@ export default function LeaveBalancesPage() {
                   const label = (
                     <>
                       <strong style={b.available < 0 ? { color: "var(--danger)" } : undefined}>{b.available}</strong>
-                      <span className="hrMuted"> / {b.allocated + b.carriedForward}</span>
+                      <span className="hrMuted"> / {b.allocated + b.carriedForward + (b.otCredit ?? 0)}</span>
                       {b.prorated && <div className="hrMuted">pro-rated</div>}
                       {b.carriedForward > 0 && <div className="hrMuted">+{b.carriedForward} carried</div>}
+                      {(b.otCredit ?? 0) > 0 && <div className="hrMuted" title="OT days credited as leave (Overtime calculation)">+{b.otCredit} from OT</div>}
                       {b.pending > 0 && <div className="hrMuted">{b.pending} pending</div>}
                     </>
                   );

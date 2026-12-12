@@ -108,6 +108,12 @@ export const attendanceRegularizationSchema = z.object({
   markPastDaysLimit: days(0),
   // Overtime Calculation (src/lib/hr/overtime.ts): per day, or the month's total set against the shift's hours.
   overtimeMethod: z.enum(["DAILY", "SUMMARY"]).default("DAILY"),
+  // Attendance import (src/lib/hr/attendanceImport.ts): a day with no Status and no In / Out is marked Absent
+  // instead of being left as it is.
+  importBlankAsAbsent: flag(false),
+  // summarizeMonth (src/lib/hr/attendance.ts): someone absent on every working day of a month is not paid that
+  // month's weekly offs (they become loss-of-pay days).
+  weeklyOffUnpaidIfAbsentMonth: flag(false),
 
   // Punching (src/lib/hr/attendance.ts, punch): on, every day starts with an In punch even when yesterday's Out was
   // missed; off, the next punch within punchCloseWithinHours of an open In from the day before is its Out (night shifts).
@@ -392,7 +398,7 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSection> = {
     title: "Attendance Settings",
     description: "One place for the attendance rules: what HR may mark, which days employees may ask to correct, and how punch times are rounded.",
     usedBy:
-      "Basic: HR's daily and monthly attendance sheets, correction requests and the web punch. Regularization: checked when an employee raises a correction request and again when a manager or HR approves it (limits count days back or ahead from the day it is raised). Shift rounding: when check-in and check-out times are read, before late minutes, hours worked and overtime are worked out. Late coming and Early leaving: turned into loss-of-pay days in the attendance register, payroll and full and final settlement, from the \"Rules apply from\" date. 0 in a limit means no limit.",
+      "Basic: HR's daily and monthly attendance sheets, correction requests and the web punch. Import & month rules: the attendance import, and the attendance register, payroll and F&F. Regularization: checked when an employee raises a correction request and again when a manager or HR approves it (limits count days back or ahead from the day it is raised). Shift rounding: when check-in and check-out times are read, before late minutes, hours worked and overtime are worked out. Late coming and Early leaving: turned into loss-of-pay days in the attendance register, payroll and full and final settlement, from the \"Rules apply from\" date. 0 in a limit means no limit.",
     schema: attendanceRegularizationSchema,
     back: { href: "/hr/attendance", label: "Daily attendance" },
     tabs: true,
@@ -410,6 +416,11 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSection> = {
     },
     groups: [
       { title: "Basic", description: "What attendance may be marked.", fields: ["allowHalfDay", "markBackdatedApplicable", "markPastDaysLimit", "overtimeMethod"] },
+      {
+        title: "Import & month rules",
+        description: "How an uploaded attendance sheet reads blank days, and when weekly offs are not paid.",
+        fields: ["importBlankAsAbsent", "weeklyOffUnpaidIfAbsentMonth"],
+      },
       {
         title: "Punching",
         description: "What happens when someone checks in and forgets to check out (web and mobile punch).",
@@ -469,6 +480,20 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSection> = {
           { value: "SUMMARY", label: "Summary (the month's total set against the shift hours)" },
         ],
         hint: "Used by Payroll → Overtime Calculation",
+      },
+      {
+        name: "importBlankAsAbsent",
+        label: "Blank status in an uploaded sheet counts as Absent",
+        type: "checkbox",
+        fullWidth: true,
+        hint: "On: in the Daily and Monthly attendance import, a day with no Status and no In / Out is marked A (absent), weekly offs and holidays included, so put W / HO on those. Off: such a day is left as it is. Days on approved leave are never changed",
+      },
+      {
+        name: "weeklyOffUnpaidIfAbsentMonth",
+        label: "No weekly off pay when absent the whole month",
+        type: "checkbox",
+        fullWidth: true,
+        hint: "On: an employee absent (or on unpaid leave) on every working day of a month is not paid that month's weekly offs; they become loss-of-pay days in the register, payroll and F&F. A day present, on duty, on paid leave or left unmarked keeps them paid",
       },
       {
         name: "punchResetOnDayChange",

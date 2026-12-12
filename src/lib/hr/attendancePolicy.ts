@@ -3,6 +3,7 @@ import { AppError } from "@/lib/errors/AppError";
 import { getSettings } from "@/lib/settings/service";
 import type { AttendanceRegularizationSettings } from "@/lib/settings/definitions";
 import { addDays, dayKey } from "./calendar";
+import type { MonthRules } from "./attendance";
 
 /*
  * Attendance Settings, the rules outside regularization. The screen stores
@@ -21,6 +22,12 @@ export type AttendancePolicy = AttendanceRegularizationSettings;
 
 export function attendancePolicy(businessId: Types.ObjectId): Promise<AttendancePolicy> {
   return getSettings<AttendancePolicy>(businessId, "attendance-regularization");
+}
+
+/** The settings summarizeMonth follows; every caller that counts a month passes them, so register, payroll and F&F agree. */
+export async function monthRules(businessId: Types.ObjectId): Promise<MonthRules> {
+  const p = await attendancePolicy(businessId);
+  return { weeklyOffUnpaidIfAbsent: Boolean(p.weeklyOffUnpaidIfAbsentMonth) };
 }
 
 /* ------------------------------------------------------------------ */

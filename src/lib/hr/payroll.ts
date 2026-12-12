@@ -15,6 +15,7 @@ import { payrollEmployees } from "./holds";
 import { monthVariables, variableKey } from "./variables";
 import { summarizeMonth, type AttendanceRow, type MonthSummary, type ApprovedRun } from "./attendance";
 import { monthPenalties } from "./attendancePenalties";
+import { monthRules } from "./attendancePolicy";
 import { computePayslip } from "./payrollMath";
 import { loadSalaryHeads, payslipHeads } from "./salaryHeads";
 import { structureGross } from "./salaryStructureMath";
@@ -68,14 +69,15 @@ async function liveSummaries(businessId: Types.ObjectId, year: number, month: nu
   const { start, end } = monthRange(year, month);
   const days = eachDay(start, end);
   const emps = await payrollEmployees(businessId, year, month);
-  const [cal, attendanceBy, penalties] = await Promise.all([
+  const [cal, attendanceBy, penalties, rules] = await Promise.all([
     loadCalendar(businessId, start, end),
     monthAttendance(businessId, emps.map((e) => e._id), start, end),
     monthPenalties(businessId, emps, year, month),
+    monthRules(businessId),
   ]);
   const out = new Map<string, { emp: AnyDoc; summary: MonthSummary }>();
   for (const e of emps) {
-    out.set(String(e._id), { emp: e, summary: summarizeMonth(e, cal, days, attendanceBy.get(String(e._id)) ?? new Map(), penalties.get(String(e._id))?.lopDays ?? 0).summary });
+    out.set(String(e._id), { emp: e, summary: summarizeMonth(e, cal, days, attendanceBy.get(String(e._id)) ?? new Map(), penalties.get(String(e._id))?.lopDays ?? 0, rules).summary });
   }
   return out;
 }
@@ -146,12 +148,13 @@ async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSe
   let totalEmployer = new Decimal(0);
   const slips = [];
 
+  const monthRuleSet = await monthRules(ctx.businessId);
   // The leave table of every payslip, as it stands when the draft is made.
   const leaveTables = await payslipLeaveDetails(ctx.businessId, run.year, run.month, emps.map((e) => ({ employeeId: e._id })));
 
   for (const e of emps) {
     const key = String(e._id);
-    const { summary } = summarizeMonth(e, cal, days, attendanceBy.get(key) ?? new Map(), penalties.get(key)?.lopDays ?? 0);
+    const { summary } = summarizeMonth(e, cal, days, attendanceBy.get(key) ?? new Map(), penalties.get(key)?.lopDays ?? 0, monthRuleSet);
     const myLoans = loans.filter((l) => String(l.employeeId) === key);
     const myClaims = claims.filter((c) => String(c.employeeId) === key);
     // The salary in effect during the month (day-weighted if it was revised mid-month).

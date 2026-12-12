@@ -18,6 +18,7 @@ import {
   ruleOn,
   holidaysFor,
   dayKind,
+  movedWeeklyOffs,
   employeesDuring,
   type HrCalendar,
   type ShiftRule,
@@ -25,7 +26,7 @@ import {
 import { employeeLabels, selfEmployee, businessTimeZone, objectId, type AnyDoc } from "./common";
 import { holdForApproval } from "@/lib/approvals/service";
 import type { HeldResult } from "@/lib/approvals/catalog";
-import { attendancePolicy, roundingOf, roundPunch, clockGap, assertHalfDayAllowed, assertMarkingDatesAllowed, dayStatusFromHours, type ShiftRounding } from "./attendancePolicy";
+import { attendancePolicy, monthRules, roundingOf, roundPunch, clockGap, assertHalfDayAllowed, assertMarkingDatesAllowed, dayStatusFromHours, type ShiftRounding } from "./attendancePolicy";
 import { monthPenalties } from "./attendancePenalties";
 
 /** Set by the approval engine when it runs a change its scheme has approved, so it is not held again. */
@@ -100,6 +101,14 @@ export interface MonthSummary {
   lopDays: number;
   /** Of lopDays, what Attendance Settings' late coming and early leaving rules cost this month. */
   penaltyDays: number;
+  /** Of lopDays, weekly offs not paid because the employee was absent on every working day (Attendance Settings). */
+  unpaidWeeklyOffs: number;
+}
+
+/** Attendance Settings rules that change how a month is counted (see monthRules in attendancePolicy.ts). */
+export interface MonthRules {
+  /** Absent (or on unpaid leave) on every working day of the month: the month's weekly offs are not paid either. */
+  weeklyOffUnpaidIfAbsent?: boolean;
 }
 
 export interface AttendanceRow {
@@ -120,13 +129,16 @@ export function summarizeMonth(
   days: Date[],
   records: Map<string, AttendanceRow>,
   /** Loss-of-pay days the late / early rules cost this month (monthPenalties); never more than the month has left to lose. */
-  penaltyDays = 0
+  penaltyDays = 0,
+  rules: MonthRules = {}
 ): { codes: string[]; summary: MonthSummary } {
   const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id);
   const joined = toDay(emp.dateOfJoining);
   const exited = emp.dateOfExit ? toDay(emp.dateOfExit) : null;
-  const s: MonthSummary = { present: 0, absent: 0, halfDays: 0, paidLeave: 0, unpaidLeave: 0, holidays: 0, weeklyOffs: 0, onDuty: 0, unmarked: 0, lateDays: 0, notEmployed: 0, lopDays: 0, penaltyDays: 0 };
+  const s: MonthSummary = { present: 0, absent: 0, halfDays: 0, paidLeave: 0, unpaidLeave: 0, holidays: 0, weeklyOffs: 0, onDuty: 0, unmarked: 0, lateDays: 0, notEmployed: 0, lopDays: 0, penaltyDays: 0, unpaidWeeklyOffs: 0 };
   const codes: string[] = [];
+  // A weekly off marked on another day of the week makes the usual one a working day.
+  const moved = movedWeeklyOffs(cal, shift, days, records);
 
   for (const d of days) {
     if (d < joined || (exited && d > exited)) {
@@ -186,7 +198,7 @@ export function summarizeMonth(
       }
       continue;
     }
-    const kind = dayKind(cal, shift, d);
+    const kind = moved.has(dayKey(d)) ? "WORKING" : dayKind(cal, shift, d);
     if (kind === "HOLIDAY") {
       s.holidays += 1;
       codes.push("H");
@@ -197,6 +209,12 @@ export function summarizeMonth(
       s.unmarked += 1;
       codes.push("-");
     }
+  }
+  // Absent on every working day they were employed: nothing earned the weekly offs either.
+  const absentAllMonth = s.present === 0 && s.onDuty === 0 && s.paidLeave === 0 && s.unmarked === 0 && s.absent + s.unpaidLeave > 0;
+  if (rules.weeklyOffUnpaidIfAbsent && absentAllMonth && s.weeklyOffs > 0) {
+    s.unpaidWeeklyOffs = s.weeklyOffs;
+    s.lopDays += s.weeklyOffs;
   }
   if (penaltyDays > 0) {
     s.penaltyDays = Math.min(penaltyDays, Math.max(0, days.length - s.lopDays));
@@ -446,18 +464,19 @@ export async function employeeMonthSheet(ctx: AuthContext, query: z.infer<typeof
   if (!emp) return { year: query.year, month: query.month, employees, employee: null, locked: false, days: [], summary: null };
 
   const days = eachDay(start, end);
-  const [cal, records, locked, labels] = await Promise.all([
+  const [cal, records, locked, labels, rules] = await Promise.all([
     loadCalendar(ctx.businessId, start, end),
     Attendance.find({ businessId: ctx.businessId, employeeId: emp._id, date: { $gte: start, $lte: end } }).lean<AnyDoc[]>(),
     PayrollRun.exists({ businessId: ctx.businessId, year: query.year, month: query.month, status: { $in: ["APPROVED", "PAID"] } }),
     employeeLabels(ctx.businessId, [emp._id]),
+    monthRules(ctx.businessId),
   ]);
   const byDay = new Map(records.map((r) => [dayKey(toDay(r.date)), r]));
   const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id);
   const joined = toDay(emp.dateOfJoining);
   const exited = emp.dateOfExit ? toDay(emp.dateOfExit) : null;
   const penalty = (await monthPenalties(ctx.businessId, [emp], query.year, query.month)).get(String(emp._id))?.lopDays ?? 0;
-  const { summary } = summarizeMonth(emp, cal, days, byDay, penalty);
+  const { summary } = summarizeMonth(emp, cal, days, byDay, penalty, rules);
   const label = labels.get(String(emp._id));
 
   return {
@@ -681,11 +700,12 @@ export async function monthlyRegister(ctx: AuthContext, year: number, month: num
   if (filter.employeeId) emps = emps.filter((e) => String(e._id) === filter.employeeId);
   if (filter.departmentId) emps = emps.filter((e) => String(e.departmentId ?? "") === filter.departmentId);
 
-  const [cal, records, labels, penalties] = await Promise.all([
+  const [cal, records, labels, penalties, rules] = await Promise.all([
     loadCalendar(ctx.businessId, start, end),
     Attendance.find({ businessId: ctx.businessId, date: { $gte: start, $lte: end }, employeeId: { $in: emps.map((e) => e._id) } }).lean<AnyDoc[]>(),
     employeeLabels(ctx.businessId, emps.map((e) => e._id)),
     monthPenalties(ctx.businessId, emps, year, month),
+    monthRules(ctx.businessId),
   ]);
   const byEmp = new Map<string, Map<string, AnyDoc>>();
   for (const r of records) {
@@ -693,10 +713,14 @@ export async function monthlyRegister(ctx: AuthContext, year: number, month: num
     if (!byEmp.has(k)) byEmp.set(k, new Map());
     byEmp.get(k)!.set(dayKey(toDay(r.date)), r);
   }
+  // Loaded when needed: overtime.ts reaches back into this module through payroll.
+  const { monthOvertime } = await import("./overtime");
+  const overtime = await monthOvertime(ctx.businessId, emps, year, month, { cal, records: byEmp });
 
   const rows = emps.map((e) => {
-    const { codes, summary } = summarizeMonth(e, cal, days, byEmp.get(String(e._id)) ?? new Map(), penalties.get(String(e._id))?.lopDays ?? 0);
+    const { codes, summary } = summarizeMonth(e, cal, days, byEmp.get(String(e._id)) ?? new Map(), penalties.get(String(e._id))?.lopDays ?? 0, rules);
     const label = labels.get(String(e._id));
+    const ot = overtime.get(String(e._id));
     return {
       employeeId: String(e._id),
       employeeCode: e.employeeCode,
@@ -705,6 +729,8 @@ export async function monthlyRegister(ctx: AuthContext, year: number, month: num
       codes,
       summary,
       payableDays: days.length - summary.lopDays,
+      /** OT-applicable employees only: the month's overtime and OT days, paid (OVERTIME) or credited as leave (LEAVE). */
+      overtime: ot ? { as: ot.as, minutes: ot.minutes, otDays: ot.otDays, matrix: Boolean(ot.matrix) } : null,
     };
   });
 
@@ -813,7 +839,7 @@ export async function myAttendance(ctx: AuthContext, year: number, month: number
   ]);
   const map = new Map(records.map((r) => [dayKey(toDay(r.date)), r]));
   const penalty = (await monthPenalties(ctx.businessId, [emp], year, month)).get(String(emp._id))?.lopDays ?? 0;
-  const { codes, summary } = summarizeMonth(emp, cal, days, map, penalty);
+  const { codes, summary } = summarizeMonth(emp, cal, days, map, penalty, await monthRules(ctx.businessId));
   const todayRec = await Attendance.findOne({ businessId: ctx.businessId, employeeId: emp._id, date: today }).lean<AnyDoc>();
   const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id);
   // Yesterday's check-in still open: the next punch closes it (night-shift carry-over), or it is a missed check-out.

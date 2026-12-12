@@ -269,6 +269,40 @@ export const OvertimeSetting = defineMasterModel(
   { uniqueField: "name" }
 );
 
+/** How an OT-applicable employee is rewarded for overtime: paid with salary, or credited as leave (comp-off). */
+export const OT_APPLICABLE_AS = ["OVERTIME", "LEAVE"] as const;
+
+/**
+ * OT Day Matrix: turns a day's overtime hours into OT days (e.g. 4 h → ½ day, 8 h → 1 day), the
+ * highest slab reached counting. Assigned on the employee form; OT days are paid (OT applicable as
+ * Overtime) or credited to `leaveTypeId` (as Leave). See src/lib/hr/overtime.ts.
+ */
+export const OtDayMatrix = defineMasterModel(
+  "OtDayMatrix",
+  {
+    code: { type: String, required: true, trim: true, uppercase: true },
+    name: { type: String, required: true, trim: true },
+    slabs: {
+      type: [
+        new Schema(
+          {
+            /** At least this many overtime hours in a day… */
+            minHours: { type: Number, required: true, min: 0 },
+            /** …earn this many OT days. */
+            otDays: { type: Number, required: true, min: 0 },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
+    /** The leave type OT days are credited to for employees whose OT is applicable as Leave. */
+    leaveTypeId: { type: Schema.Types.ObjectId, ref: "LeaveType", default: null },
+    description: { type: String, trim: true },
+  },
+  { uniqueField: "code", indexes: [{ leaveTypeId: 1 }] }
+);
+
 export const Employee = defineMasterModel(
   "Employee",
   {
@@ -314,6 +348,10 @@ export const Employee = defineMasterModel(
     otApplicable: { type: Boolean, default: false },
     /** The overtime rule to apply; only set while otApplicable. */
     otSettingId: { type: Schema.Types.ObjectId, ref: "OvertimeSetting", default: null },
+    /** OVERTIME: overtime is paid with salary. LEAVE: OT days are credited as leave instead (comp-off). */
+    otApplicableAs: { type: String, enum: OT_APPLICABLE_AS, default: "OVERTIME" },
+    /** Turns each day's overtime hours into OT days; only set while otApplicable. */
+    otMatrixId: { type: Schema.Types.ObjectId, ref: "OtDayMatrix", default: null },
     /** Works from home every working day, so needs no office punch. */
     permanentWfh: { type: Boolean, default: false },
 
@@ -364,7 +402,7 @@ export const Employee = defineMasterModel(
   {
     uniqueField: "employeeCode",
     uniqueWhenSet: ["punchCardNo"],
-    indexes: [{ departmentId: 1 }, { employmentStatus: 1 }, { userId: 1 }, { reportingManagerId: 1 }, { gradeId: 1 }, { holidayCalendarId: 1 }, { otSettingId: 1 }],
+    indexes: [{ departmentId: 1 }, { employmentStatus: 1 }, { userId: 1 }, { reportingManagerId: 1 }, { gradeId: 1 }, { holidayCalendarId: 1 }, { otSettingId: 1 }, { otMatrixId: 1 }],
   }
 );
 
@@ -975,6 +1013,29 @@ const leaveAllocationSchema = new Schema(
 );
 leaveAllocationSchema.index({ businessId: 1, employeeId: 1, leaveTypeId: 1, year: 1 }, { unique: true });
 export const LeaveAllocation = defineModel("LeaveAllocation", leaveAllocationSchema);
+
+/**
+ * OT days credited as leave (comp-off) for one employee and month, from Overtime Calculation → Credit as
+ * leave (employees whose OT is applicable as Leave). Crediting the month again replaces the row. Added to
+ * that leave type's balance for the calendar year of `month` (balancesFor in src/lib/hr/leave.ts).
+ */
+const otLeaveCreditSchema = new Schema(
+  {
+    businessId: { type: Schema.Types.ObjectId, ref: "Business", required: true },
+    employeeId: { type: Schema.Types.ObjectId, ref: "Employee", required: true },
+    leaveTypeId: { type: Schema.Types.ObjectId, ref: "LeaveType", required: true },
+    year: { type: Number, required: true },
+    month: { type: Number, required: true, min: 1, max: 12 },
+    days: { type: Number, required: true, min: 0 },
+    /** The overtime the days came from. */
+    overtimeMinutes: { type: Number, default: 0, min: 0 },
+    ...audit,
+  },
+  { timestamps: true }
+);
+otLeaveCreditSchema.index({ businessId: 1, employeeId: 1, year: 1, month: 1 }, { unique: true });
+otLeaveCreditSchema.index({ businessId: 1, year: 1, leaveTypeId: 1 });
+export const OtLeaveCredit = defineModel("OtLeaveCredit", otLeaveCreditSchema);
 
 export const ATTENDANCE_REASON_TYPES = ["SYSTEM", "USER"] as const;
 

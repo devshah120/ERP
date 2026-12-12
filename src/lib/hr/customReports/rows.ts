@@ -30,6 +30,7 @@ import { Contractor, ContractWorker, ContractAttendance, LabourIncentive, Labour
 import { loadCalendar, eachDay, monthRange, dayKey, toDay } from "@/lib/hr/calendar";
 import { summarizeMonth } from "@/lib/hr/attendance";
 import { monthPenalties } from "@/lib/hr/attendancePenalties";
+import { monthRules } from "@/lib/hr/attendancePolicy";
 import { balancesFor, type LeaveBalance } from "@/lib/hr/leave";
 import { overtimeReport, type OvertimeRow } from "@/lib/hr/contractLabour";
 import type { AnyDoc } from "@/lib/hr/common";
@@ -257,6 +258,7 @@ async function attachEmployeeSources(env: Env, used: Set<string>, rows: RowCtx[]
 
   if (used.has("attMonth") && monthOr.length > 0) {
     const out = new Map<string, AttMonthRec>();
+    const rules = await monthRules(b);
     for (const m of monthsUsed.values()) {
       const { start, end } = monthRange(m.year, m.month);
       const emps = [...new Map(withEmp.filter((r) => r.month && monthKey(r.month) === monthKey(m)).map((r) => [String(r.emp._id), r.emp])).values()];
@@ -275,7 +277,7 @@ async function attachEmployeeSources(env: Env, used: Set<string>, rows: RowCtx[]
       }
       for (const e of emps) {
         const recs = byEmp.get(String(e._id)) ?? new Map<string, AnyDoc>();
-        const { summary } = summarizeMonth(e, cal, days, recs, penalties.get(String(e._id))?.lopDays ?? 0);
+        const { summary } = summarizeMonth(e, cal, days, recs, penalties.get(String(e._id))?.lopDays ?? 0, rules);
         const t = { workedMinutes: 0, lateMinutes: 0, earlyDays: 0, earlyMinutes: 0, overtimeMinutes: 0 };
         for (const rec of recs.values()) {
           t.workedMinutes += Number(rec.workedMinutes ?? 0);

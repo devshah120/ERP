@@ -174,6 +174,7 @@ const shifts = master("hr-shifts", "Shifts", "Shift", {
 
 const HOLIDAY_CALENDAR_REF = { resource: "hr-holiday-calendars", labelField: "name" };
 const OT_SETTING_REF = { resource: "hr-ot-settings", labelField: "name" };
+const OT_MATRIX_REF = { resource: "hr-ot-matrices", labelField: "name" };
 
 const holidays = master("hr-holidays", "Holidays", "Holiday", {
   columns: [
@@ -389,6 +390,55 @@ const otSettings = master("hr-ot-settings", "OT Settings", "OT setting", {
   ],
 });
 
+const otMatrices = master("hr-ot-matrices", "OT Day Matrix", "OT day matrix", {
+  columns: [
+    { key: "code", label: "Code", filterParam: "code", sortField: "code" },
+    { key: "name", label: "Matrix", filterParam: "name", sortField: "name" },
+    { key: "slabs", label: "Slabs", type: "count" },
+    { key: "leaveTypeId", label: "Credited to", type: "reference", reference: { resource: "hr-leave-types", labelField: "name" } },
+    statusColumn,
+  ],
+  sections: [
+    {
+      label: "Matrix",
+      description: "Turns a day's overtime hours into OT days. Pick it on an employee marked OT applicable.",
+      fields: [
+        { name: "name", label: "Name", type: "text", required: true, placeholder: "Standard OT days" },
+        { name: "code", label: "Code", type: "text", hint: "Leave blank to number automatically" },
+        {
+          name: "leaveTypeId",
+          label: "Credit OT days to leave type",
+          type: "reference",
+          reference: { resource: "hr-leave-types", labelField: "name" },
+          hint: "For employees whose OT is applicable as Leave, e.g. Comp Off. Not used for OT paid as overtime",
+        },
+        statusField,
+      ],
+    },
+    {
+      label: "Slabs",
+      description: "The highest slab a day's overtime reaches gives that day's OT days, e.g. 4 hours → 0.5 day, 8 hours → 1 day. Less than the lowest slab gives none. The month's OT days are the days added up.",
+      fields: [
+        {
+          name: "slabs",
+          label: "Slabs",
+          type: "lines",
+          addLabel: "Add slab",
+          defaultValue: [
+            { minHours: 4, otDays: 0.5 },
+            { minHours: 8, otDays: 1 },
+          ],
+          columns: [
+            { name: "minHours", label: "Overtime at least (hours)", type: "number", required: true },
+            { name: "otDays", label: "OT days", type: "number", required: true },
+          ],
+        },
+        { name: "description", label: "Description", type: "textarea", fullWidth: true },
+      ],
+    },
+  ],
+});
+
 const announcements = master("hr-announcements", "Announcements", "Announcement", {
   titleField: "title",
   columns: [
@@ -527,7 +577,7 @@ const employees = master("hr-employees", "Employee Records", "Employee", {
     },
     {
       label: "Punch card & overtime",
-      description: "The number on the employee's punch card, whether overtime is paid and by which rule, and whether they work from home.",
+      description: "The number on the employee's punch card, whether overtime is paid or taken as leave and by which rules, and whether they work from home.",
       fields: [
         { name: "punchCardNo", label: "Punch card no", type: "text", hint: "Must be unique" },
         { name: "otApplicable", label: "OT applicable", type: "checkbox" },
@@ -538,6 +588,25 @@ const employees = master("hr-employees", "Employee Records", "Employee", {
           reference: OT_SETTING_REF,
           hint: "HR Settings → OT Settings",
           required: true,
+          showWhen: { field: "otApplicable", values: ["true"] },
+        },
+        {
+          name: "otApplicableAs",
+          label: "OT applicable as",
+          type: "select",
+          defaultValue: "OVERTIME",
+          options: [
+            { value: "OVERTIME", label: "Overtime (paid with salary)" },
+            { value: "LEAVE", label: "Leave (OT days credited as comp-off)" },
+          ],
+          showWhen: { field: "otApplicable", values: ["true"] },
+        },
+        {
+          name: "otMatrixId",
+          label: "OT day matrix",
+          type: "reference",
+          reference: OT_MATRIX_REF,
+          hint: "Turns each day's overtime hours into OT days. Needed for Leave; for Overtime it pays OT days instead of hours",
           showWhen: { field: "otApplicable", values: ["true"] },
         },
         { name: "permanentWfh", label: "Permanent WFH", type: "checkbox" },
@@ -1313,6 +1382,7 @@ export const HR_RESOURCE_UI: Record<string, ResourceUi> = {
   "hr-grade-leave-groups": gradeLeaveGroups,
   "hr-attendance-reasons": attendanceReasons,
   "hr-ot-settings": otSettings,
+  "hr-ot-matrices": otMatrices,
   "hr-announcements": announcements,
   "hr-employees": employees,
   "hr-contractors": contractors,

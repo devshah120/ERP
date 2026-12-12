@@ -24,8 +24,14 @@ import { businessTimeZone, type AnyDoc } from "./common";
  *               days down the sheet). Saved like the monthly sheet, one employee's month at a time.
  *
  * Both are read by readAttendanceGrid(), which also takes the older flat layout (one row per employee per
- * day with an Employee Code and a Date column), so files made from an earlier template still import.
+ * day with an Employee Code and a Date column), so files made from an earlier template still import, and
+ * a month grid (one row per employee: EmpCode, EmployeeName, AttMonth, AttYear, Day1 … Day31, each day
+ * cell a status such as P, A or W), the layout many punch machines and older payroll software export.
  * Dates are written DD-MM-YYYY; yyyy-mm-dd and dd/mm/yyyy are read too.
+ *
+ * A day with no Status and no In / Out is left as it is, or marked Absent when Attendance Settings say
+ * "Blank status in an uploaded sheet counts as Absent". W / WO on a working day moves that week's weekly
+ * off to it (see movedWeeklyOffs in calendar.ts).
  *
  * The preview runs the same save as a dry run, so payroll locks, the half-day setting, backdating limits,
  * joining / exit dates and approved leave behave exactly as on the screens. A day that hasn't happened yet
@@ -72,6 +78,19 @@ const BLOCK_COLUMNS: Column[] = [
 const MONTH_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 const norm = (v: string | undefined) => (v ?? "").trim().toLowerCase();
+/** Header text without spaces, dots, underscores or dashes: "Emp. Code" → "empcode". */
+const squash = (v: string | undefined) => norm(v).replace(/[\s._-]+/g, "");
+/** Marks a line made from a month grid's day cell (see readAttendanceGrid); never a real column. */
+export const GRID_LINE = "__gridDay";
+const CODE_HEADERS = new Set(["empcode", "employeecode", "empno", "employeeno", "code", "ecode", "empid", "employeeid"]);
+/** A month grid's day column: "Day1", "Day 1", "D1" or just "1". */
+const dayHeader = (v: string | undefined): number | null => {
+  const m = /^(?:day|d)?(\d{1,2})$/.exec(squash(v));
+  const n = m ? Number(m[1]) : 0;
+  return n >= 1 && n <= 31 ? n : null;
+};
+/** The header row of a month grid: an employee code column and at least 7 day columns. */
+const isGridHeader = (cells: string[]) => cells.some((c) => CODE_HEADERS.has(squash(c))) && cells.filter((c) => dayHeader(c) !== null).length >= 7;
 /** "Employee Code | E001 | …" opens an employee's block; a flat file's header row also names a Date column. */
 const opensBlock = (cells: string[]) => norm(cells[0]) === "employee code" && !cells.some((c) => norm(c) === "date");
 const isBlockHeading = (cells: string[]) => cells.some((c) => norm(c) === "date") && cells.some((c) => ["status", "in", "check in"].includes(norm(c)));
@@ -83,7 +102,9 @@ const isBlockHeading = (cells: string[]) => cells.some((c) => norm(c) === "date"
  *    and the blank lines between blocks are skipped. Each day keeps its own line number for messages.
  *  - flat (the daily template and older monthly files): the first line is the header row.
  */
-export function readAttendanceGrid(grid: ParsedGrid): ParsedSheet {
+export function readAttendanceGrid(grid: ParsedGrid, month?: { year: number; month: number }): ParsedSheet {
+  const gridHead = grid.rows.slice(0, 10).find((r) => isGridHeader(r.cells));
+  if (gridHead) return readMonthGrid(grid, gridHead, month);
   if (!grid.rows.some((r) => opensBlock(r.cells))) {
     const [head, ...rest] = grid.rows;
     if (!head) return { headers: [], rows: [] };
@@ -124,12 +145,45 @@ export function readAttendanceGrid(grid: ParsedGrid): ParsedSheet {
   return { headers: [...seen], rows };
 }
 
+/**
+ * A month grid (EmpCode | EmployeeName | AttMonth | AttYear | Day1 … Day31) as one line per employee per
+ * day, with the Date built from AttMonth / AttYear (else the month being imported). Days past the end of
+ * the month are dropped. A row whose month can't be read gives one line with no Date, so the problem is
+ * reported once instead of for every day.
+ */
+function readMonthGrid(grid: ParsedGrid, head: ParsedGrid["rows"][number], fallback?: { year: number; month: number }): ParsedSheet {
+  const at = (names: string[]) => head.cells.findIndex((c) => names.includes(squash(c)));
+  const codeCol = head.cells.findIndex((c) => CODE_HEADERS.has(squash(c)));
+  const monthCol = at(["attmonth", "month", "mm"]);
+  const yearCol = at(["attyear", "year", "yyyy"]);
+  const dayCols = head.cells.map((c, i) => ({ day: dayHeader(c), i })).filter((c): c is { day: number; i: number } => c.day !== null);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const rows: ParsedSheet["rows"] = [];
+  for (const r of grid.rows.filter((x) => x.rowNumber > head.rowNumber)) {
+    const cell = (i: number) => (i >= 0 ? (r.cells[i] ?? "").trim() : "");
+    const code = cell(codeCol);
+    if (!code && dayCols.every((c) => !cell(c.i))) continue; // a blank line
+    const m = Number(cell(monthCol) || fallback?.month);
+    const y = Number(cell(yearCol) || fallback?.year);
+    if (!(m >= 1 && m <= 12 && y >= 2000 && y <= 2100)) {
+      rows.push({ rowNumber: r.rowNumber, cells: { "Employee Code": code, Date: "", Status: "", [GRID_LINE]: "1" } });
+      continue;
+    }
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    for (const { day, i } of dayCols) {
+      if (day > last) continue;
+      rows.push({ rowNumber: r.rowNumber, cells: { "Employee Code": code, Date: `${pad(day)}-${pad(m)}-${y}`, Status: cell(i), [GRID_LINE]: "1" } });
+    }
+  }
+  return { headers: ["Employee Code", "Date", "Status"], rows };
+}
+
 const STATUS_WORDS: Record<string, string> = {
   P: "PRESENT", PRESENT: "PRESENT",
   A: "ABSENT", ABSENT: "ABSENT",
   HD: "HALF_DAY", HALF: "HALF_DAY", HALFDAY: "HALF_DAY",
   OD: "ON_DUTY", ONDUTY: "ON_DUTY", FIELD: "ON_DUTY",
-  WO: "WEEKLY_OFF", WEEKLYOFF: "WEEKLY_OFF", OFF: "WEEKLY_OFF",
+  W: "WEEKLY_OFF", WO: "WEEKLY_OFF", WEEKLYOFF: "WEEKLY_OFF", OFF: "WEEKLY_OFF",
   HO: "HOLIDAY", H: "HOLIDAY", HOLIDAY: "HOLIDAY",
 };
 const CODE_OF: Record<string, string> = { PRESENT: "P", ABSENT: "A", HALF_DAY: "HD", ON_DUTY: "OD", WEEKLY_OFF: "WO", HOLIDAY: "HO", LEAVE: "L" };
@@ -287,15 +341,32 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
   const groups = new Map<string, Plan["groups"][number]>();
   const rowsOf = new Map<string, ImportPreviewRow[]>();
   const seen = new Set<string>();
+  // Month grid rows already reported for an unknown employee or an unreadable month (once per row, not per day).
+  const reported = new Set<number>();
 
   for (const line of sheet.rows) {
     const get = cellReader(line.cells);
+    const code = get("Employee Code").toUpperCase();
+    const emp = code ? byCode.get(code) : undefined;
+    if (line.cells[GRID_LINE]) {
+      // A month grid has a cell for every day: a blank one outside the employee's time on the rolls, or
+      // after today, is simply not a day to import; an unknown employee or month is reported once.
+      const when = parseDay(get("Date"));
+      if (!get("Status") && emp && when && (!employedOn(emp, when) || when > today)) continue;
+      if (!emp || !when) {
+        if (reported.has(line.rowNumber)) continue;
+        reported.add(line.rowNumber);
+        if (!when && code) {
+          const problem = { row: line.rowNumber, column: "AttMonth", message: "AttMonth / AttYear missing or not a month — use 1–12 and a year such as 2026" };
+          rows.push({ row: line.rowNumber, values: { Employee: code }, errors: [problem] });
+          continue;
+        }
+      }
+    }
     const row: ImportPreviewRow = { row: line.rowNumber, values: {}, errors: [] };
     const fail = (message: string, column?: string) => row.errors.push({ row: line.rowNumber, column, message });
     rows.push(row);
 
-    const code = get("Employee Code").toUpperCase();
-    const emp = code ? byCode.get(code) : undefined;
     if (!code) fail("Employee Code is required", "Employee Code");
     else if (!emp) fail(`No employee ${code} was on the rolls in this period`, "Employee Code");
 
@@ -324,14 +395,20 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
       row.summary = "On approved leave — left as it is";
       continue;
     }
-    if (status === null) fail("Use P, A, HD, OD, WO or HO (or Present, Absent, Half day, On duty, Weekly off, Holiday)", "Status");
+    if (status === null) fail("Use P, A, HD, OD, W / WO or HO (or Present, Absent, Half day, On duty, Weekly off, Holiday)", "Status");
     if (checkIn === null) fail("Not a time — use HH:mm, e.g. 09:30", "In");
     if (checkOut === null) fail("Not a time — use HH:mm, e.g. 18:30", "Out");
     if (row.errors.length > 0) continue;
 
+    let blank = false;
     if (status === undefined && checkIn === "" && checkOut === "") {
-      row.summary = "Blank — left as it is";
-      continue;
+      if (!policy.importBlankAsAbsent) {
+        row.summary = "Blank — left as it is";
+        continue;
+      }
+      // Attendance Settings: a blank day in an uploaded sheet is an absence.
+      status = "ABSENT";
+      blank = true;
     }
     if (status === undefined && (checkIn === "" || checkOut === "")) {
       fail("Give both In and Out, or a Status", checkIn === "" ? "In" : "Out");
@@ -350,7 +427,7 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
     const outT = working ? (checkOut as string) : "";
     const times = working && inT && outT ? computeTimes(shift, inT, outT, rounding) : null;
     row.summary = [
-      `${CODE_OF[st] ?? st}${derived ? " (from the hours)" : ""}`,
+      `${CODE_OF[st] ?? st}${derived ? " (from the hours)" : blank ? " (blank)" : ""}`,
       inT || outT ? `${inT || "—"}–${outT || "—"}` : "",
       times?.workedMinutes ? `worked ${span(times.workedMinutes)}` : "",
       times?.lateMinutes ? `late ${span(times.lateMinutes)}` : "",
@@ -482,10 +559,18 @@ type DayCells = { status: string; checkIn: string; checkOut: string; worked: str
  */
 export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget, format: "xlsx" | "csv") {
   const { start, end } = rangeOf(t);
-  const [employees, cal, tz] = await Promise.all([employeesDuring(ctx.businessId, start, end), loadCalendar(ctx.businessId, start, end), businessTimeZone(ctx.businessId)]);
+  const [employees, cal, tz, policy] = await Promise.all([
+    employeesDuring(ctx.businessId, start, end),
+    loadCalendar(ctx.businessId, start, end),
+    businessTimeZone(ctx.businessId),
+    attendancePolicy(ctx.businessId),
+  ]);
   const today = dayKey(todayIn(tz));
   assertImportable(t, today);
   const days = eachDay(start, end);
+  const blankRule = policy.importBlankAsAbsent
+    ? "A row with nothing in Status, In and Out is marked A (absent), as Attendance Settings say."
+    : "A row with nothing in Status, In and Out is left as it is.";
   const records = await Attendance.find({ businessId: ctx.businessId, date: { $gte: start, $lte: end }, employeeId: { $in: employees.map((e) => new Types.ObjectId(String(e._id))) } }).lean<AnyDoc[]>();
   const saved = new Map(records.map((r) => [`${r.employeeId}:${dayKey(toDay(r.date))}`, r]));
 
@@ -542,7 +627,7 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
       ? [
           "One row per employee for this date. Keep the header row exactly as it is — columns are matched by header name.",
           "Every row is filled with what is already saved, or else what the calendar suggests. Change the Status and type the In / Out times that differ.",
-          "Status blank: it is worked out from In and Out against the employee's shift. A row with nothing in Status, In and Out is left as it is.",
+          `Status blank: it is worked out from In and Out against the employee's shift. ${blankRule}`,
           "Worked and Late are calculated by the system from In / Out and the shift; they are shown for reference and ignored on import.",
           "Days on approved leave (L) are never overwritten. Dates are DD-MM-YYYY.",
         ]
@@ -550,7 +635,9 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
           "The Data sheet is vertical: one block per employee. Each block starts with an \"Employee Code\" line, then a heading line, then that employee's days running down the sheet.",
           "Every day is filled with what is already saved, or else what the calendar suggests. Change the Status and type the In / Out times that differ.",
           "Keep the \"Employee Code\" lines and the heading lines as they are. Delete a whole block to leave that employee out; delete a day's line to leave that day as it is.",
-          "Status blank: it is worked out from In and Out against the employee's shift. A line with nothing in Status, In and Out is left as it is.",
+          `Status blank: it is worked out from In and Out against the employee's shift. ${blankRule.replace("A row", "A line")}`,
+          "W or WO on a working day makes it that week's weekly off: the usual weekly off of that week (Monday to Sunday) then counts as a working day, so mark it too.",
+          "A month grid also imports: one row per employee with EmpCode, EmployeeName, AttMonth, AttYear and Day1 … Day31 columns, a status (P, A, HD, OD, W, HO) in each day.",
           "Worked and Late are calculated by the system from In / Out and the shift; they are shown for reference and ignored on import. Days on approved leave (L) are never overwritten.",
           "Dates are DD-MM-YYYY. Only a finished month can be imported; the month still running is entered day by day on Daily attendance.",
         ];

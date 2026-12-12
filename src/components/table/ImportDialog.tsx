@@ -409,12 +409,13 @@ export default function ImportDialog({
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {preview.rows.map((r) => {
+                  {preview.rows.map((r, index) => {
                     const status = r.errors.length > 0 ? "ERROR" : r.duplicate ? "DUPLICATE" : "READY";
                     const chipColor = status === "ERROR" ? "error" : status === "DUPLICATE" ? "warning" : "success";
 
                     return (
-                      <TableRow key={r.row} hover>
+                      // One spreadsheet row can give several lines (a Day1…Day31 attendance sheet), so the index keeps keys unique.
+                      <TableRow key={`${r.row}-${index}`} hover>
                         <TableCell sx={{ fontFamily: "monospace", fontSize: "0.75rem" }}>{r.row}</TableCell>
                         <TableCell>
                           <Chip label={status} size="small" color={chipColor} sx={{ height: 20, fontSize: "0.6875rem", fontWeight: 700 }} />

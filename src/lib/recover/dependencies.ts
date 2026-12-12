@@ -28,6 +28,8 @@ import {
   FnfSettlement,
   HrAsset,
   LeaveAllocation,
+  OtLeaveCredit,
+  OtDayMatrix,
   LeaveApplication,
   LeaveGroup,
   PayrollArrear,
@@ -128,15 +130,19 @@ const leaveType: DeleteRule = {
   advice: "Mark it inactive instead, so it is no longer offered but its history and balances stay.",
   check: async (businessId, doc) => {
     const id = doc._id;
-    const [applications, allocations, groups] = await Promise.all([
+    const [applications, allocations, groups, otCredits, otMatrices] = await Promise.all([
       LeaveApplication.countDocuments({ businessId, leaveTypeId: id, status: { $in: ["PENDING", "APPROVED"] } }),
       LeaveAllocation.countDocuments({ businessId, leaveTypeId: id }),
       LeaveGroup.countDocuments({ businessId, "leaveTypes.leaveTypeId": id, deletedAt: null }),
+      OtLeaveCredit.countDocuments({ businessId, leaveTypeId: id, days: { $gt: 0 } }),
+      OtDayMatrix.countDocuments({ businessId, leaveTypeId: id, deletedAt: null }),
     ]);
     return found([
       { label: "pending or approved leave request(s)", count: applications },
       { label: "leave balance record(s)", count: allocations },
       { label: "leave group(s) including it", count: groups },
+      { label: "month(s) of OT days credited to it", count: otCredits },
+      { label: "OT day matrix(es) crediting to it", count: otMatrices },
     ]);
   },
 };
@@ -441,6 +447,7 @@ export const DELETE_RULES: Readonly<Record<string, DeleteRule>> = {
   "hr-salary-structures": salaryStructure,
   "hr-salary-heads": salaryHead,
   "hr-ot-settings": usedByEmployees("otSettingId"),
+  "hr-ot-matrices": usedByEmployees("otMatrixId"),
   "hr-assets": asset,
   "hr-job-openings": jobOpening,
   categories: category,

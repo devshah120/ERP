@@ -37,6 +37,11 @@ jobs:
             # Build beside the live .next. If the build fails, set -e stops here
             # and the running app is untouched.
             rm -rf .next-build
+            # tsconfig.json includes .next/types, so the build would type-check the
+            # live build's route list too; after a rollback that list names pages
+            # that no longer exist. Those files are only for type checking; the
+            # running app never reads them.
+            rm -rf .next/types .next/dev/types
             NEXT_DIST_DIR=.next-build npm run build
 
             # Each migrations/ file once, in order, before the new build goes

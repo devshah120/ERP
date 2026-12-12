@@ -1086,13 +1086,14 @@ const salaryStructures = master("hr-salary-structures", "Salary Structures", "Sa
     },
     {
       label: "Salary heads",
-      description: "One line per head. Exactly one line takes the balance, so the heads always add up to the gross typed on the employee. Need another head (DA, Medical…)? Add it under HR Settings → Salary Heads.",
+      description: "One line per head. Exactly one line takes the balance, so the heads always add up to the gross typed on the employee. Use the arrows to set the order the heads are listed in on the employee's salary and payslips. Need another head (DA, Medical…)? Add it under HR Settings → Salary Heads.",
       fields: [
         {
           name: "lines",
           label: "Heads",
           type: "lines",
           addLabel: "Add head",
+          reorderable: true,
           defaultValue: [
             { component: "BASIC", calcType: "PERCENT_OF_GROSS", value: 50 },
             { component: "HRA", calcType: "PERCENT_OF_BASIC", value: 40 },

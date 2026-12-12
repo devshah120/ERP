@@ -89,6 +89,7 @@ export const PAYROLL_HELP: Record<string, HelpTopic> = {
     steps: [
       "Add one line per head: Basic, HRA, Conveyance, Special allowance, Other allowance, and any head you added under Salary Heads (DA, Medical…).",
       "Each line is a % of gross, a % of basic, a fixed amount, or the Balance. Exactly one line must be the Balance (usually Special allowance): it takes whatever is left, so the heads always add up to the gross.",
+      "Use the ▲ ▼ arrows on a line to move it: the employee's salary sheet and payslips list the heads in this order (for example Special allowance third, before Conveyance). The order doesn't change any amount.",
       "On the employee form, choose the structure and type the salary amount. Basic, HRA and the rest fill in as you type and can't be typed over.",
       "Changing a structure does not re-split existing employees. Open an employee, press “Split again” under the salary amount and save to use the new lines.",
     ],

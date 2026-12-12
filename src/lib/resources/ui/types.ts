@@ -95,6 +95,8 @@ export interface FieldConfig {
   columns?: LineColumnConfig[];
   /** For type "lines": label of the add-row button, e.g. "Add component". */
   addLabel?: string;
+  /** For type "lines": rows can be moved up and down (their order is saved and used, e.g. a salary structure's heads). */
+  reorderable?: boolean;
   /** Renders as a picker of the size/colour SKUs of the item chosen in this
    *  reference field (e.g. "outputItemId"). */
   variantOf?: string;

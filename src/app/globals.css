@@ -6505,6 +6505,32 @@ a.cellLink:hover {
   cursor: not-allowed;
 }
 
+/* Move a line up or down (LinesEditor `reorderable`). */
+.rowMoveBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.625rem;
+  height: 1.625rem;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  font-size: 0.8rem;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.rowMoveBtn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.rowMoveBtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 /* Read-only key/value lists (settings, record summaries). */
 .settingsList {
   display: grid;

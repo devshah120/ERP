@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import Decimal from "decimal.js";
-import { splitSalary, structureProblems, monthlyGrossFrom, structureGross, normalizeExtraHeads, extraHeadsKey, builtInHeadRules, DEFAULT_BUILT_IN_HEAD_RULES, HEAD_FIELDS, type StructureLine } from "@/lib/hr/salaryStructureMath";
+import { splitSalary, structureProblems, orderHeads, monthlyGrossFrom, structureGross, normalizeExtraHeads, extraHeadsKey, builtInHeadRules, DEFAULT_BUILT_IN_HEAD_RULES, HEAD_FIELDS, type StructureLine } from "@/lib/hr/salaryStructureMath";
 import { previewSalary, previewPayslip, amountFromHeads, sameHeads } from "@/lib/hr/salaryForm";
 import { computePayslip, ptFromSlabs, DEFAULT_RULES, type SalaryStructure, type StatutoryRules } from "@/lib/hr/payrollMath";
 import { hrPfSettingsSchema, hrEsicSettingsSchema, hrPayrollSettingsSchema, hrBuiltInHeadsSchema } from "@/lib/settings/definitions";
@@ -268,5 +268,28 @@ describe("deductions and net pay on the employee form", () => {
     const p = previewPayslip({ ...form, esiApplicable: false, ptApplicable: false, monthlyTds: "abc" }, preview, 6);
     expect(p.deductions.map((l) => l.code)).toEqual(["PF"]);
     expect(p.netPay.toFixed(2)).toBe("9400.00");
+  });
+});
+
+describe("salary heads in the structure's order", () => {
+  it("lists heads as the structure's lines, unnamed heads after", () => {
+    const rows = ["BASIC", "HRA", "CONV", "SPECIAL", "DA"].map((code) => ({ code }));
+    expect(orderHeads(rows, ["BASIC", "SPECIAL", "HRA", "CONV"]).map((r) => r.code)).toEqual(["BASIC", "SPECIAL", "HRA", "CONV", "DA"]);
+    expect(orderHeads(rows, undefined).map((r) => r.code)).toEqual(["BASIC", "HRA", "CONV", "SPECIAL", "DA"]);
+  });
+
+  it("payslip earnings and the employee form follow the structure's order", () => {
+    const lines: StructureLine[] = [STANDARD[0], STANDARD[3], STANDARD[1], STANDARD[2]];
+    const preview = previewSalary({ lines }, "50200", "MONTHLY");
+    expect(preview.order).toEqual(["BASIC", "SPECIAL", "HRA", "CONV"]);
+    const slip = computePayslip({
+      structure: { basic: 25100, hra: 10040, conveyance: 1600, specialAllowance: 13460, otherAllowance: 0, headOrder: preview.order, pfApplicable: false, esiApplicable: false, ptApplicable: false, professionalTax: 0, monthlyTds: 0 },
+      daysInMonth: 30,
+      lopDays: 0,
+      loans: [],
+      reimbursements: "0",
+    });
+    expect(slip.earnings.map((l) => l.code)).toEqual(["BASIC", "SPECIAL", "HRA", "CONV"]);
+    expect(slip.grossEarnings.toFixed(2)).toBe("50200.00");
   });
 });

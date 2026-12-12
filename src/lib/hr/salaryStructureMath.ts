@@ -186,6 +186,20 @@ export function splitSalary(lines: StructureLine[], monthlyGross: Decimal.Value,
   return { ...fixed, extraHeads: [...extra].map(([code, amount]) => ({ code, amount })) };
 }
 
+/**
+ * Heads in the structure's line order (the order HR set on the structure, so
+ * Special allowance can come before Conveyance). Heads the order doesn't name
+ * keep their own order after the ones it does. Stable; returns a new array.
+ */
+export function orderHeads<T extends { code: string }>(rows: readonly T[], order?: readonly string[] | null): T[] {
+  if (!order || order.length === 0) return [...rows];
+  const at = new Map(order.map((code, i) => [code, i]));
+  return rows
+    .map((row, i) => ({ row, i, k: at.get(row.code) ?? order.length + i }))
+    .sort((a, b) => a.k - b.k || a.i - b.i)
+    .map((x) => x.row);
+}
+
 /** Monthly gross from the amount HR typed, given Payroll Settings' "salary amount entered as". */
 export function monthlyGrossFrom(amount: Decimal.Value, basis: "MONTHLY" | "ANNUAL"): Decimal {
   const v = new Decimal(amount || 0);

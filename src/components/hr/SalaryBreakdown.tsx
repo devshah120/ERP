@@ -4,7 +4,7 @@ import Decimal from "decimal.js";
 import { formatMoney } from "@/lib/format/number";
 import type { PayslipResult } from "@/lib/hr/payrollMath";
 import { headsTotal, type PreviewRules, type SalaryPreview } from "@/lib/hr/salaryForm";
-import { BUILT_IN_HEADS, COMPONENT_FIELD, COMPONENT_LABELS, normalizeExtraHeads } from "@/lib/hr/salaryStructureMath";
+import { BUILT_IN_HEADS, COMPONENT_FIELD, COMPONENT_LABELS, normalizeExtraHeads, orderHeads } from "@/lib/hr/salaryStructureMath";
 
 /*
  * The employee form's salary as one sheet: the structure's earnings on the
@@ -46,19 +46,20 @@ export default function SalaryBreakdown({
 }) {
   const builtInLabel = (code: (typeof BUILT_IN_HEADS)[number]) => rules?.rules.heads?.[code]?.label || COMPONENT_LABELS[code];
 
-  // Earnings: the structure's heads (and any head that still holds an amount), in payslip order.
-  const earnings: Row[] = [];
+  // Earnings: the structure's heads (and any head that still holds an amount), in the structure's line order.
+  const listed: (Row & { code: string })[] = [];
   for (const code of BUILT_IN_HEADS) {
     const field = COMPONENT_FIELD[code];
     const amount = amountOf(state[field]);
     const rule = salary.rules[field];
     if (rule === NOT_IN_STRUCTURE && amount.isZero()) continue;
-    earnings.push({ key: field, label: builtInLabel(code), note: rule, amount });
+    listed.push({ key: field, code, label: builtInLabel(code), note: rule, amount });
   }
   const extras = new Map(normalizeExtraHeads(state.extraHeads).map((h) => [h.code, h.amount]));
   for (const code of new Set([...Object.keys(salary.extraRules), ...extras.keys()])) {
-    earnings.push({ key: `x-${code}`, label: headName(code), note: salary.extraRules[code] ?? NOT_IN_STRUCTURE, amount: extras.get(code) ?? new Decimal(0) });
+    listed.push({ key: `x-${code}`, code, label: headName(code), note: salary.extraRules[code] ?? NOT_IN_STRUCTURE, amount: extras.get(code) ?? new Decimal(0) });
   }
+  const earnings: Row[] = orderHeads(listed, salary.order);
   const gross = headsTotal(state);
 
   const line = (code: string) => payslip?.deductions.find((l) => l.code === code)?.amount ?? null;

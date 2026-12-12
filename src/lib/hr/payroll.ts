@@ -138,8 +138,10 @@ async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSe
   ]);
   const arrears = await pendingArrearLines(ctx.businessId, ids, session);
   const heads = await loadSalaryHeads(ctx.businessId, session);
-  const structures = await SalaryStructure.find({ businessId: ctx.businessId, _id: { $in: emps.map((e) => e.salaryStructureId).filter(Boolean) } }, { name: 1 }).lean<AnyDoc[]>();
+  const structures = await SalaryStructure.find({ businessId: ctx.businessId, _id: { $in: emps.map((e) => e.salaryStructureId).filter(Boolean) } }, { name: 1, lines: 1 }).lean<AnyDoc[]>();
   const structureName = new Map(structures.map((s) => [String(s._id), s.name as string]));
+  // Each structure's heads in the order HR set, so payslips list the earnings that way.
+  const structureOrder = new Map(structures.map((s) => [String(s._id), ((s.lines as { component?: string }[] | undefined) ?? []).map((l) => String(l.component ?? ""))]));
 
   let totalGross = new Decimal(0);
   let totalReimb = new Decimal(0);
@@ -167,6 +169,7 @@ async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSe
         specialAllowance: salary.specialAllowance,
         otherAllowance: salary.otherAllowance,
         extraHeads: payslipHeads(salary.extraHeads, heads),
+        headOrder: e.salaryStructureId ? structureOrder.get(String(e.salaryStructureId)) : undefined,
         pfApplicable: salary.pfApplicable,
         esiApplicable: salary.esiApplicable,
         ptApplicable: salary.ptApplicable,

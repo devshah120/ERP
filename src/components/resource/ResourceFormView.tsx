@@ -639,6 +639,7 @@ export default function ResourceFormView({
               options={referenceOptions}
               errors={fieldErrors}
               addLabel={field.addLabel}
+              reorderable={field.reorderable}
               // The added salary heads follow the structure, like the built-in heads above them.
               readOnly={Boolean(salary) && field.name === "extraHeads"}
             />

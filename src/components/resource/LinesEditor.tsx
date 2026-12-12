@@ -1,7 +1,7 @@
 "use client";
 
 import type { LineColumnConfig } from "@/lib/resources/ui/types";
-import { IconPlus, IconClose } from "@/components/icons";
+import { IconPlus, IconClose, IconChevronUp, IconChevronDown } from "@/components/icons";
 import Select from "@/components/ui/Select";
 
 export type LineRow = Record<string, unknown>;
@@ -35,6 +35,7 @@ export default function LinesEditor({
   errors,
   addLabel = "Add line",
   readOnly = false,
+  reorderable = false,
 }: {
   fieldName: string;
   columns: LineColumnConfig[];
@@ -47,7 +48,18 @@ export default function LinesEditor({
   addLabel?: string;
   /** Shown but not editable: no add or remove, inputs locked. */
   readOnly?: boolean;
+  /** Up / down buttons on each row: the order is part of the value. */
+  reorderable?: boolean;
 }) {
+  const canMove = reorderable && !readOnly;
+  function move(index: number, by: -1 | 1) {
+    const to = index + by;
+    if (to < 0 || to >= value.length) return;
+    const next = [...value];
+    [next[index], next[to]] = [next[to], next[index]];
+    onChange(next);
+  }
+
   function update(index: number, name: string, v: unknown) {
     onChange(
       value.map((row, i) => {
@@ -154,7 +166,7 @@ export default function LinesEditor({
                     {c.required && <span className="req" aria-hidden>*</span>}
                   </th>
                 ))}
-                <th style={{ width: "2.5rem" }} />
+                <th style={{ width: canMove ? "5.5rem" : "2.5rem" }} />
               </tr>
             </thead>
             <tbody>
@@ -166,7 +178,24 @@ export default function LinesEditor({
                   {columns.map((c) => (
                     <td key={c.name}>{cell(row, index, c)}</td>
                   ))}
-                  <td>
+                  <td style={canMove ? { whiteSpace: "nowrap" } : undefined}>
+                    {canMove && (
+                      <>
+                        <button type="button" className="rowMoveBtn" onClick={() => move(index, -1)} disabled={index === 0} aria-label={`Move row ${index + 1} up`} title="Move up">
+                          <IconChevronUp />
+                        </button>
+                        <button
+                          type="button"
+                          className="rowMoveBtn"
+                          onClick={() => move(index, 1)}
+                          disabled={index === value.length - 1}
+                          aria-label={`Move row ${index + 1} down`}
+                          title="Move down"
+                        >
+                          <IconChevronDown />
+                        </button>
+                      </>
+                    )}
                     {!readOnly && (
                     <button
                       type="button"

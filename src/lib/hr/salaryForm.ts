@@ -46,6 +46,8 @@ export interface SalaryPreview {
   rules: Record<HeadField, string>;
   /** Added head code → how the structure works it out. */
   extraRules: Record<string, string>;
+  /** Head codes in the structure's line order (BASIC, SPECIAL, CONV…): the order the sheet lists them in. */
+  order: string[];
   monthlyGross: Decimal;
   /** Why the amount can't be split. */
   problem: string | null;
@@ -60,20 +62,21 @@ export function previewSalary(structure: FormStructure, salaryAmount: unknown, b
     if (isBuiltInHead(l.component)) rules[COMPONENT_FIELD[l.component]] = rule;
     else extraRules[l.component] = rule;
   }
+  const order = structure.lines.map((l) => l.component);
   const zeroExtras = structure.lines.filter((l) => !isBuiltInHead(l.component)).map((l) => ({ code: l.component, amount: "0" }));
   const heads = { ...(Object.fromEntries(SALARY_HEADS.map((f) => [f, "0"])) as Record<HeadField, string>), extraHeads: zeroExtras };
   const monthlyGross = monthlyGrossFrom(amountOf(salaryAmount), basis);
   if (monthlyGross.lte(0)) {
     const typed = String(salaryAmount ?? "").trim() !== "" && !isAmount(salaryAmount);
-    return { heads, rules, extraRules, monthlyGross, problem: typed ? "Type the amount in digits only, e.g. 30000" : null };
+    return { heads, rules, extraRules, order, monthlyGross, problem: typed ? "Type the amount in digits only, e.g. 30000" : null };
   }
   try {
     const split = splitSalary(structure.lines, monthlyGross, structure.roundingDecimals ?? 0);
     for (const f of SALARY_HEADS) heads[f] = split[f].toString();
     heads.extraHeads = split.extraHeads.map((h) => ({ code: h.code, amount: h.amount.toString() }));
-    return { heads, rules, extraRules, monthlyGross, problem: null };
+    return { heads, rules, extraRules, order, monthlyGross, problem: null };
   } catch (err) {
-    return { heads, rules, extraRules, monthlyGross, problem: err instanceof Error ? err.message : "This amount can't be split" };
+    return { heads, rules, extraRules, order, monthlyGross, problem: err instanceof Error ? err.message : "This amount can't be split" };
   }
 }
 

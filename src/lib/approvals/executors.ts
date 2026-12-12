@@ -2,7 +2,7 @@ import { AppError } from "@/lib/errors/AppError";
 import type { AuthContext } from "@/lib/auth/context";
 import { getResource } from "@/lib/resources/registry";
 import { createResourceRecord, updateResourceRecord, deleteResourceRecord } from "@/lib/resources/handlers";
-import { commitImport } from "@/lib/import/service";
+import { commitImport, existingRowsMode } from "@/lib/import/service";
 import { saveDailySheet, saveEmployeeMonth, saveSheetSchema, saveMonthSchema, resetMonthAttendance, resetMonthSchema } from "@/lib/hr/attendance";
 import { cancelLeave, setAllocation, allocationSchema, carryForwardLeave, carryForwardSchema } from "@/lib/hr/leave";
 import { saveLeaveBalances, leaveBalanceUploadSchema } from "@/lib/hr/leaveBalanceUpload";
@@ -71,8 +71,9 @@ async function runResource(ctx: AuthContext, p: AnyDoc): Promise<string> {
       done(await deleteResourceRecord(def, c, String(p.id), APPROVED));
       return `${def.label} deleted`;
     case "import": {
-      const r = await commitImport(def.key, p.sheet, c, { skipDuplicates: Boolean(p.skipDuplicates) });
-      return `${r.imported} record(s) imported${r.skippedDuplicates ? `, ${r.skippedDuplicates} duplicate(s) skipped` : ""}`;
+      // Requests held before updates existed carry skipDuplicates instead: they left existing records alone.
+      const r = await commitImport(def.key, p.sheet, c, { existing: existingRowsMode(p.existing) });
+      return `${r.imported} record(s) imported${r.updated ? `, ${r.updated} updated` : ""}${r.skippedDuplicates ? `, ${r.skippedDuplicates} left as they were` : ""}`;
     }
     default:
       throw AppError.badRequest("Unknown change", "BAD_PAYLOAD");

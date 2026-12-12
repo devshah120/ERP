@@ -144,8 +144,8 @@ describe("Employee import", () => {
     expect((await preview(file)).errors.some((e) => e.column === "Reports To")).toBe(true);
 
     // Import the manager first, then the person under them.
-    expect((await commitImport("hr-employees", await parseImportFile(csv(file.slice(0, 2))), ctx, { skipDuplicates: true })).imported).toBe(1);
-    const second = await commitImport("hr-employees", await parseImportFile(csv([file[0], file[1], file[2]])), ctx, { skipDuplicates: true });
+    expect((await commitImport("hr-employees", await parseImportFile(csv(file.slice(0, 2))), ctx, { existing: "skip" })).imported).toBe(1);
+    const second = await commitImport("hr-employees", await parseImportFile(csv([file[0], file[1], file[2]])), ctx, { existing: "skip" });
     expect(second).toMatchObject({ imported: 1, skippedDuplicates: 1 });
 
     const boss = await Employee.findOne({ businessId, employeeCode: "BOSS-1" }).lean<Record<string, unknown>>();

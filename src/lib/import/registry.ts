@@ -267,8 +267,8 @@ IMPORTS["hr-departments"] = {
   extraDuplicateKeys: [{ path: "code", header: "Code" }],
   workspaceLists: true,
   fields: [
-    { header: "Department", path: "name", required: true, type: "text", hint: "2–150 characters. A name already in use is treated as a duplicate", example: "Human Resources" },
-    { header: "Code", path: "code", type: "text", hint: "Leave blank to number automatically (DEP-…). A code already in use is treated as a duplicate", example: "" },
+    { header: "Department", path: "name", required: true, type: "text", hint: "2–150 characters. A name already in use updates that record", example: "Human Resources" },
+    { header: "Code", path: "code", type: "text", hint: "Leave blank to number automatically (DEP-…). A code already in use updates that record", example: "" },
     {
       header: "Department Head",
       path: "headEmployeeId",
@@ -288,8 +288,8 @@ IMPORTS["hr-designations"] = {
   duplicateKey: { path: "name", header: "Designation" },
   extraDuplicateKeys: [{ path: "code", header: "Code" }],
   fields: [
-    { header: "Designation", path: "name", required: true, type: "text", hint: "2–150 characters. A name already in use is treated as a duplicate", example: "Senior Executive" },
-    { header: "Code", path: "code", type: "text", hint: "Leave blank to number automatically (DSG-…). A code already in use is treated as a duplicate", example: "" },
+    { header: "Designation", path: "name", required: true, type: "text", hint: "2–150 characters. A name already in use updates that record", example: "Senior Executive" },
+    { header: "Code", path: "code", type: "text", hint: "Leave blank to number automatically (DSG-…). A code already in use updates that record", example: "" },
     { header: "Description", path: "description", type: "text", hint: "Optional", example: "" },
     { header: "Status", path: "status", options: ["ACTIVE", "INACTIVE"], hint: "Blank = ACTIVE", example: "ACTIVE" },
   ],
@@ -320,7 +320,7 @@ IMPORTS["hr-employees"] = {
   fields: [
     // Personal
     { header: "Employee Name", path: "name", required: true, type: "text", example: "Asha Verma" },
-    { header: "Employee Code", path: "employeeCode", type: "text", hint: "Leave blank to number automatically (EMP-…). A code already in use is treated as a duplicate", example: "" },
+    { header: "Employee Code", path: "employeeCode", type: "text", hint: "Leave blank to number automatically (EMP-…). A code already in use updates that record", example: "" },
     { header: "Mobile Number", path: "phone", required: true, type: "text", example: "9820011221" },
     { header: "Gender", path: "gender", options: ["MALE", "FEMALE", "OTHER"], example: "FEMALE" },
     { header: "Date of Birth", path: "dateOfBirth", type: "date", hint: "DD-MM-YYYY", example: "14-08-1995" },

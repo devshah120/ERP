@@ -37,12 +37,17 @@ interface PreviewRow {
   summary?: string;
   errors: RowError[];
   duplicate?: boolean;
+  /** Master imports: what the row changes on the existing record it is for. */
+  changes?: { column: string; from: string; to: string }[];
 }
 
-type RowStatus = "READY" | "DUPLICATE" | "ERROR";
+/** UPDATE: changes an existing record; DUPLICATE: an existing record that already reads like the row (or, in attendance imports, a day already saved). */
+type RowStatus = "READY" | "UPDATE" | "DUPLICATE" | "ERROR";
 
 function rowStatus(r: PreviewRow): RowStatus {
-  return r.errors.length > 0 ? "ERROR" : r.duplicate ? "DUPLICATE" : "READY";
+  if (r.errors.length > 0) return "ERROR";
+  if (!r.duplicate) return "READY";
+  return (r.changes?.length ?? 0) > 0 ? "UPDATE" : "DUPLICATE";
 }
 
 interface PreviewResult {
@@ -51,6 +56,9 @@ interface PreviewResult {
   validRows: number;
   errorRows: number;
   duplicateRows: number;
+  /** Present on master imports, whose rows for existing records update them. */
+  updateRows?: number;
+  unchangedRows?: number;
   rows: PreviewRow[];
   errors: RowError[];
   detectedHeaders: string[];
@@ -93,6 +101,8 @@ export default function ImportDialog({
   /** Which rows the preview table shows: all, or one status (clicking a count chip). */
   const [show, setShow] = useState<RowStatus | "ALL">("ALL");
   const [skipDuplicates, setSkipDuplicates] = useState(true);
+  /** Master imports: rows for existing records update them unless the user unticks this. */
+  const [updateExisting, setUpdateExisting] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -194,7 +204,7 @@ export default function ImportDialog({
     setBusy("import");
     setError(null);
     try {
-      const body = await send("commit", { skipDuplicates: String(skipDuplicates) });
+      const body = await send("commit", updatable ? { existing: updateExisting ? "update" : "skip" } : { skipDuplicates: String(skipDuplicates) });
       // With an approval scheme for adding these records, the whole file waits for approval.
       const held = body?.data?.pendingApproval === true;
       setDone(body.message ?? "Imported");
@@ -230,7 +240,13 @@ export default function ImportDialog({
     runPreview(f);
   }
 
-  const canImport =preview && preview.errorRows === 0 && preview.validRows + (skipDuplicates ? 0 : preview.duplicateRows) > 0;
+  // Master imports update existing records; other imports (attendance) only skip or rewrite unchanged rows.
+  const updatable = preview?.updateRows !== undefined;
+  const updates = updatable && updateExisting ? (preview?.updateRows ?? 0) : 0;
+  const canImport = preview && preview.errorRows === 0 && preview.validRows + updates + (updatable || skipDuplicates ? 0 : preview.duplicateRows) > 0;
+  const importLabel = updatable
+    ? [preview!.validRows > 0 || updates === 0 ? `Import ${preview!.validRows} new` : null, updates > 0 ? `${preview!.validRows > 0 ? "update" : "Update"} ${updates}` : null].filter(Boolean).join(", ")
+    : `Import ${preview?.validRows ?? 0} record(s)`;
 
   return (
     <Dialog
@@ -380,12 +396,20 @@ export default function ImportDialog({
           <Box>
             <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 2 }}>
               {(
-                [
-                  { key: "ALL", label: `Total: ${preview.totalRows}`, color: "default", count: preview.totalRows },
-                  { key: "READY", label: `Ready: ${preview.validRows}`, color: "success", count: preview.validRows },
-                  { key: "DUPLICATE", label: `Duplicates: ${preview.duplicateRows}`, color: "warning", count: preview.duplicateRows },
-                  { key: "ERROR", label: `Errors: ${preview.errorRows}`, color: "error", count: preview.errorRows },
-                ] as const
+                (updatable
+                  ? [
+                      { key: "ALL", label: `Total: ${preview.totalRows}`, color: "default", count: preview.totalRows },
+                      { key: "READY", label: `New: ${preview.validRows}`, color: "success", count: preview.validRows },
+                      { key: "UPDATE", label: `Update: ${preview.updateRows ?? 0}`, color: "info", count: preview.updateRows ?? 0 },
+                      { key: "DUPLICATE", label: `Unchanged: ${preview.unchangedRows ?? 0}`, color: "default", count: preview.unchangedRows ?? 0 },
+                      { key: "ERROR", label: `Errors: ${preview.errorRows}`, color: "error", count: preview.errorRows },
+                    ]
+                  : [
+                      { key: "ALL", label: `Total: ${preview.totalRows}`, color: "default", count: preview.totalRows },
+                      { key: "READY", label: `Ready: ${preview.validRows}`, color: "success", count: preview.validRows },
+                      { key: "DUPLICATE", label: `Duplicates: ${preview.duplicateRows}`, color: "warning", count: preview.duplicateRows },
+                      { key: "ERROR", label: `Errors: ${preview.errorRows}`, color: "error", count: preview.errorRows },
+                    ]) as { key: RowStatus | "ALL"; label: string; color: "default" | "success" | "info" | "warning" | "error"; count: number }[]
               ).map((c) => {
                 const active = show === c.key;
                 return (
@@ -413,7 +437,19 @@ export default function ImportDialog({
               </Alert>
             )}
 
-            {preview.duplicateRows > 0 && (
+            {updatable && (preview.updateRows ?? 0) > 0 && (
+              <FormControlLabel
+                control={<Checkbox size="small" checked={updateExisting} onChange={(e) => setUpdateExisting(e.target.checked)} />}
+                label={
+                  <Typography variant="body2" sx={{ fontSize: "0.8125rem" }}>
+                    Update {preview.updateRows} existing record(s) with the file&apos;s values (blank cells keep what is saved)
+                  </Typography>
+                }
+                sx={{ mb: 1.5 }}
+              />
+            )}
+
+            {!updatable && preview.duplicateRows > 0 && (
               <FormControlLabel
                 control={
                   <Checkbox
@@ -444,17 +480,38 @@ export default function ImportDialog({
                   {preview.rows.map((r, index) => {
                     const status = rowStatus(r);
                     if (show !== "ALL" && status !== show) return null;
-                    const chipColor = status === "ERROR" ? "error" : status === "DUPLICATE" ? "warning" : "success";
+                    const chipColor = status === "ERROR" ? "error" : status === "UPDATE" ? "info" : status === "DUPLICATE" ? (updatable ? "default" : "warning") : "success";
+                    const chipLabel = updatable ? { READY: "NEW", UPDATE: updateExisting ? "UPDATE" : "SKIP", DUPLICATE: "UNCHANGED", ERROR: "ERROR" }[status] : status;
 
                     return (
                       // One spreadsheet row can give several lines (a Day1…Day31 attendance sheet), so the index keeps keys unique.
                       <TableRow key={`${r.row}-${index}`} hover>
                         <TableCell sx={{ fontFamily: "monospace", fontSize: "0.75rem" }}>{r.row}</TableCell>
                         <TableCell>
-                          <Chip label={status} size="small" color={chipColor} sx={{ height: 20, fontSize: "0.6875rem", fontWeight: 700 }} />
+                          <Chip label={chipLabel} size="small" color={chipColor} sx={{ height: 20, fontSize: "0.6875rem", fontWeight: 700 }} />
                         </TableCell>
                         <TableCell>
-                          {r.errors.length > 0 ? (
+                          {r.errors.length === 0 && r.duplicate && r.changes ? (
+                            r.changes.length === 0 ? (
+                              <Typography variant="caption" color="text.secondary">
+                                Already saved like this — nothing to change
+                              </Typography>
+                            ) : (
+                              <Box component="ul" sx={{ m: 0, pl: 2 }}>
+                                {r.changes.slice(0, 6).map((c) => (
+                                  <Typography key={c.column} component="li" variant="caption" sx={{ display: "list-item" }}>
+                                    <strong>{c.column}: </strong>
+                                    <Box component="span" sx={{ color: "text.secondary", textDecoration: "line-through" }}>{c.from}</Box> → {c.to}
+                                  </Typography>
+                                ))}
+                                {r.changes.length > 6 && (
+                                  <Typography component="li" variant="caption" color="text.secondary" sx={{ display: "list-item" }}>
+                                    and {r.changes.length - 6} more
+                                  </Typography>
+                                )}
+                              </Box>
+                            )
+                          ) : r.errors.length > 0 ? (
                             <Box component="ul" sx={{ m: 0, pl: 2 }}>
                               {r.errors.map((e, i) => (
                                 <Typography key={i} component="li" variant="caption" sx={{ color: "error.main", display: "list-item" }}>
@@ -504,7 +561,7 @@ export default function ImportDialog({
           startIcon={busy === "import" ? <CircularProgress size={14} color="inherit" /> : undefined}
           disableElevation
         >
-          {busy === "import" ? "Importing..." : `Import ${preview?.validRows ?? 0} record(s)`}
+          {busy === "import" ? "Importing..." : importLabel}
         </Button>
       </DialogActions>
     </Dialog>

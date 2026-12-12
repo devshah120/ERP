@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import Decimal from "decimal.js";
 import { dmy } from "@/lib/format/excelDate";
 import mongoose, { Types } from "mongoose";
 import { AppError } from "@/lib/errors/AppError";
@@ -7,15 +8,19 @@ import { TenantRepository } from "@/lib/repositories/TenantRepository";
 import { getNextMasterCode } from "@/lib/services/masterNumberingService";
 import { recordAudit } from "@/lib/services/auditService";
 import { setPath, getPath } from "@/lib/resources/ui/paths";
+import { serializeDoc } from "@/lib/resources/serialize";
+import { onlySentFields } from "@/lib/validation/partial";
+import { copyEdit } from "@/lib/recover/store";
 import { getImportDefinition } from "./registry";
 import type {
   ImportCommitResult,
   ImportDefinition,
+  ImportFieldDef,
   ImportPreviewResult,
   ImportPreviewRow,
   ImportRowError,
 } from "./types";
-import type { AuthContext } from "@/lib/auth/context";
+import { requirePermission, type AuthContext } from "@/lib/auth/context";
 
 /** Refuse absurd files up front rather than parsing them into memory. */
 export const MAX_IMPORT_ROWS = 2000;
@@ -208,6 +213,33 @@ function coerce(value: string, type?: string): unknown {
   return value;
 }
 
+/** The existing record a row is for (none: a new record), the keys it was found by, or why it can't be told. */
+interface Match {
+  id?: string;
+  keyPaths: Set<string>;
+  error?: ImportRowError;
+}
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Date) && !(v instanceof Types.ObjectId) && !(v instanceof Types.Decimal128);
+
+/** A value as typed or as stored, reduced to text that compares: ids, amounts, days, lists in any order. */
+function comparable(field: ImportFieldDef, v: unknown): string {
+  if (v === null || v === undefined) return "";
+  if (Array.isArray(v)) return v.map((x) => comparable(field, x)).sort().join(",");
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  if (typeof v === "boolean") return v ? "true" : "false";
+  const s = String(v).trim();
+  if ((field.type === "money" || field.type === "number") && s !== "") {
+    try {
+      return new Decimal(s).toString();
+    } catch {
+      return s;
+    }
+  }
+  return field.type === "date" || /^\d{4}-\d{2}-\d{2}T/.test(s) ? s.slice(0, 10) : s;
+}
+
 const YES = ["true", "yes", "y", "1"];
 const NO = ["false", "no", "n", "0"];
 const isYesNo = (v: string) => YES.includes(v.toLowerCase()) || NO.includes(v.toLowerCase());
@@ -266,8 +298,9 @@ export async function previewImport(
   }
 
   // Resolve every lookup (category name → id) in one pass per resource
-  // rather than a query per row.
+  // rather than a query per row; the names by id show what an update changes.
   const lookupMaps = new Map<string, Map<string, string>>();
+  const lookupNames = new Map<string, Map<string, string>>();
   for (const field of def.fields) {
     if (!field.lookup || lookupMaps.has(field.lookup.resource)) continue;
     const lookupDef = getResource(field.lookup.resource);
@@ -276,45 +309,144 @@ export async function previewImport(
     const repo = new TenantRepository(lookupDef.model);
     const docs = await repo.find(ctx.businessId, { deletedAt: null });
     const map = new Map<string, string>();
+    const names = new Map<string, string>();
     const matchFields = Array.isArray(field.lookup.matchField) ? field.lookup.matchField : [field.lookup.matchField];
+    const nameField = field.lookup.listField ?? matchFields[matchFields.length - 1];
     for (const d of docs) {
       for (const f of matchFields) {
         const key = String(d[f] ?? "").trim().toLowerCase();
         if (key && !map.has(key)) map.set(key, d._id.toString());
       }
+      names.set(d._id.toString(), String(d[nameField] ?? "").trim());
     }
     lookupMaps.set(field.lookup.resource, map);
+    lookupNames.set(field.lookup.resource, names);
   }
 
-  // Existing records for duplicate detection.
+  // Existing records: a row with the same key updates that record (or is skipped).
   const dupKeys = def.duplicateKey ? [def.duplicateKey, ...(def.extraDuplicateKeys ?? [])] : [];
-  const existing = new Set<string>();
+  const existingIds = new Map<string, string>();
+  const existingDocs = new Map<string, Record<string, unknown>>();
   if (dupKeys.length > 0 && resourceDef) {
     const repo = new TenantRepository(resourceDef.model);
     const docs = await repo.find(ctx.businessId, { deletedAt: null });
     for (const d of docs) {
+      const plain = (d.toObject ? d.toObject() : d) as Record<string, unknown>;
+      existingDocs.set(String(plain._id), plain);
       for (const k of dupKeys) {
-        const value = getPath(d.toObject ? d.toObject() : d, k.path);
-        if (value) existing.add(`${k.path}:${String(value).trim().toLowerCase()}`);
+        const value = getPath(plain, k.path);
+        const key = `${k.path}:${String(value ?? "").trim().toLowerCase()}`;
+        if (value && !existingIds.has(key)) existingIds.set(key, String(plain._id));
       }
     }
   }
+
+  /** The record a row's keys point at; refused when its keys point at two different records. */
+  const matchExisting = (values: Record<string, unknown>, rowNumber: number): Match => {
+    const hits = new Map<string, { path: string; header: string; value: string }[]>();
+    for (const k of dupKeys) {
+      const value = String(getPath(values, k.path) ?? "").trim();
+      const id = value ? existingIds.get(`${k.path}:${value.toLowerCase()}`) : undefined;
+      if (id) hits.set(id, [...(hits.get(id) ?? []), { ...k, value }]);
+    }
+    if (hits.size > 1) {
+      const which = [...hits.values()].map((ks) => ks.map((k) => `${k.header} "${k.value}"`).join(" and ")).join(" belongs to one record, ");
+      return { keyPaths: new Set(), error: { row: rowNumber, message: `${which} to another. Correct the row so it points at one record.` } };
+    }
+    const [id, keys] = [...hits.entries()][0] ?? [];
+    return { id, keyPaths: new Set((keys ?? []).map((k) => k.path)) };
+  };
+
+  /** How a value reads in the preview: names for lookups, Yes / No, DD-MM-YYYY. */
+  const show = (field: ImportFieldDef, v: unknown): string => {
+    if (v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0)) return "—";
+    if (field.lookup) {
+      const names = lookupNames.get(field.lookup.resource);
+      const ids = Array.isArray(v) ? v : [v];
+      return ids.map((id) => names?.get(String(id)) || "(removed)").join(", ");
+    }
+    if (typeof v === "boolean") return v ? "Yes" : "No";
+    if (field.type === "date") return dmy(comparable(field, v));
+    return comparable(field, v);
+  };
+
+  /**
+   * A row for a record that exists: only its filled cells are sent, as an edit
+   * on the form would send them (a blank cell keeps the stored value), and the
+   * keys it was found by stay as they are.
+   */
+  const asUpdate = async (rowNumber: number, id: string, keyPaths: Set<string>, values: Record<string, unknown>, sentPaths: string[]) => {
+    const errors: ImportRowError[] = [];
+    const before = existingDocs.get(id)!;
+    const plainBefore = serializeDoc(before) as Record<string, unknown>;
+    const fields = sentPaths.filter((p) => !keyPaths.has(p)).map((p) => def.fields.find((f) => f.path === p)!).filter(Boolean);
+    let body: Record<string, unknown> = {};
+    for (const f of fields) body = setPath(body, f.path, getPath(values, f.path));
+    // An address given in part keeps the rest of the stored address.
+    for (const [k, v] of Object.entries(body)) {
+      if (isPlainObject(v) && isPlainObject(plainBefore[k])) body[k] = { ...(plainBefore[k] as object), ...(v as object) };
+    }
+
+    let input: Record<string, unknown> = {};
+    if (resourceDef && Object.keys(body).length > 0) {
+      const parsed = resourceDef.updateSchema.safeParse(body);
+      if (!parsed.success) {
+        for (const issue of parsed.error.issues) {
+          const path = issue.path.join(".");
+          errors.push({ row: rowNumber, column: def.fields.find((f) => f.path === path)?.header ?? path, message: issue.message });
+        }
+      } else {
+        input = onlySentFields(parsed.data as Record<string, unknown>, body);
+      }
+    }
+
+    const changes = errors.length > 0 ? [] : fields
+      .filter((f) => comparable(f, getPath(before, f.path)) !== comparable(f, getPath(input, f.path)))
+      .map((f) => ({ column: f.header, from: show(f, getPath(before, f.path)), to: show(f, getPath(input, f.path)) }));
+
+    // The checks an edit on the form runs (salary split, punch card…), on a copy.
+    if (def.fullCheck && resourceDef && errors.length === 0 && changes.length > 0) {
+      const candidate = structuredClone(input);
+      try {
+        if (resourceDef.prepareWrite) await resourceDef.prepareWrite(ctx, candidate, before);
+        if (resourceDef.validateUpdate) await resourceDef.validateUpdate(ctx, {}, before, candidate);
+      } catch (err) {
+        errors.push(...checkErrors(err, rowNumber));
+      }
+    }
+    return { values: input, errors, changes };
+  };
+
+  /** A failed pre-save check as row errors, each under its column where it names one. */
+  const checkErrors = (err: unknown, rowNumber: number): ImportRowError[] => {
+    if (!(err instanceof AppError)) throw err;
+    const details = (err.errors ?? []) as { path?: (string | number)[]; message?: string }[];
+    if (details.length === 0) return [{ row: rowNumber, message: err.message }];
+    return details.map((issue) => {
+      const path = (issue.path ?? []).join(".");
+      return { row: rowNumber, column: def.fields.find((f) => f.path === path)?.header, message: issue.message ?? err.message };
+    });
+  };
 
   const seenInFile = new Set<string>();
   const rows: ImportPreviewRow[] = [];
 
   for (const raw of sheet.rows) {
     const errors: ImportRowError[] = [];
+    // Left out until the row turns out to be new: a row for an existing record needs only what changes.
+    const missing: ImportRowError[] = [];
+    const sentPaths: string[] = [];
     let payload: Record<string, unknown> = {};
 
     for (const field of def.fields) {
       const cell = (raw.cells[field.header] ?? "").trim();
 
       if (field.required && cell === "") {
-        errors.push({ row: raw.rowNumber, column: field.header, message: `${field.header} is required` });
+        missing.push({ row: raw.rowNumber, column: field.header, message: `${field.header} is required` });
         continue;
       }
       if (cell === "") continue;
+      sentPaths.push(field.path);
 
       if (field.lookup?.multiple) {
         const map = lookupMaps.get(field.lookup.resource);
@@ -382,29 +514,38 @@ export async function previewImport(
       payload = setPath(payload, field.path, coerce(cell, field.type));
     }
 
-    // Run the real create schema so an import can never bypass the same
-    // validation a manual entry goes through (GSTIN checksum, lengths, enums).
-    if (errors.length === 0 && resourceDef) {
+    // A row whose key (code, name, mobile…) is already in use is for that record.
+    let match: Match = errors.length === 0 ? matchExisting(payload, raw.rowNumber) : { keyPaths: new Set() };
+    let row: ImportPreviewRow | null = null;
+    if (match.error) {
+      errors.push(match.error);
+    } else if (!match.id && errors.length === 0 && missing.length > 0) {
+      errors.push(...missing);
+    } else if (!match.id && errors.length === 0 && resourceDef) {
+      // Run the real create schema so an import can never bypass the same
+      // validation a manual entry goes through (GSTIN checksum, lengths, enums).
       const parsed = resourceDef.createSchema.safeParse(payload);
       if (!parsed.success) {
         for (const issue of parsed.error.issues) {
           const path = issue.path.join(".");
-          const field = def.fields.find((f) => f.path === path);
-          errors.push({
-            row: raw.rowNumber,
-            column: field?.header ?? path,
-            message: issue.message,
-          });
+          errors.push({ row: raw.rowNumber, column: def.fields.find((f) => f.path === path)?.header ?? path, message: issue.message });
         }
       } else {
-        payload = parsed.data as Record<string, unknown>;
+        // The schema may tidy a key (upper-case code, trimmed name) into one that exists.
+        const again = matchExisting(parsed.data as Record<string, unknown>, raw.rowNumber);
+        if (again.error) errors.push(again.error);
+        else if (again.id) match = again;
+        else payload = parsed.data as Record<string, unknown>;
       }
     }
 
-    // Resources that opt in: the checks the form runs before saving (salary split, punch card,
-    // mandatory fields from settings), on a copy so the preview stays read-only.
-    let summary: string | undefined;
-    if (def.fullCheck && errors.length === 0 && resourceDef) {
+    if (match.id && !match.error && errors.length === 0) {
+      const upd = await asUpdate(raw.rowNumber, match.id, match.keyPaths, payload, sentPaths);
+      row = { row: raw.rowNumber, values: upd.values, errors: upd.errors, duplicate: true, existingId: match.id, changes: upd.changes };
+    } else if (def.fullCheck && errors.length === 0 && resourceDef) {
+      // Resources that opt in: the checks the form runs before saving (salary split, punch card,
+      // mandatory fields from settings), on a copy so the preview stays read-only.
+      let summary: string | undefined;
       const candidate = structuredClone(payload);
       try {
         if (resourceDef.prepareWrite) await resourceDef.prepareWrite(ctx, candidate);
@@ -417,42 +558,30 @@ export async function previewImport(
             .join(" · ");
         }
       } catch (err) {
-        if (!(err instanceof AppError)) throw err;
-        const details = (err.errors ?? []) as { path?: (string | number)[]; message?: string }[];
-        if (details.length > 0) {
-          for (const issue of details) {
-            const path = (issue.path ?? []).join(".");
-            const field = def.fields.find((f) => f.path === path);
-            errors.push({ row: raw.rowNumber, column: field?.header, message: issue.message ?? err.message });
-          }
-        } else {
-          errors.push({ row: raw.rowNumber, message: err.message });
-        }
+        errors.push(...checkErrors(err, raw.rowNumber));
       }
+      row = { row: raw.rowNumber, values: payload, errors, ...(summary && errors.length === 0 ? { summary } : {}) };
     }
+    row ??= { row: raw.rowNumber, values: payload, errors };
 
-    // Duplicates — against the database and within the file itself.
-    let duplicate = false;
+    // The same key twice in the file: which row should win is anyone's guess.
     for (const k of dupKeys) {
       const value = String(getPath(payload, k.path) ?? "").trim().toLowerCase();
       if (!value) continue;
       const id = `${k.path}:${value}`;
-      if (existing.has(id)) duplicate = true;
       if (seenInFile.has(id)) {
-        errors.push({
-          row: raw.rowNumber,
-          column: k.header,
-          message: `"${value}" appears more than once in this file`,
-        });
+        row.errors.push({ row: raw.rowNumber, column: k.header, message: `"${value}" appears more than once in this file` });
       }
       seenInFile.add(id);
     }
 
-    rows.push({ row: raw.rowNumber, values: payload, errors, duplicate, ...(summary && errors.length === 0 ? { summary } : {}) });
+    rows.push(row);
   }
 
-  const errorRows = rows.filter((r) => r.errors.length > 0).length;
-  const duplicateRows = rows.filter((r) => r.duplicate && r.errors.length === 0).length;
+  const ok = (r: ImportPreviewRow) => r.errors.length === 0;
+  const errorRows = rows.filter((r) => !ok(r)).length;
+  const duplicateRows = rows.filter((r) => r.duplicate && ok(r)).length;
+  const updateRows = rows.filter((r) => r.duplicate && ok(r) && (r.changes?.length ?? 0) > 0).length;
 
   return {
     resource,
@@ -461,6 +590,8 @@ export async function previewImport(
     validRows: rows.length - errorRows - duplicateRows,
     errorRows,
     duplicateRows,
+    updateRows,
+    unchangedRows: duplicateRows - updateRows,
     rows,
     errors: [...fileErrors, ...rows.flatMap((r) => r.errors)],
     detectedHeaders: sheet.headers,
@@ -472,16 +603,36 @@ export async function previewImport(
 /* Commit                                                              */
 /* ------------------------------------------------------------------ */
 
+/** What to do with rows for records that already exist: update them with the file's values, or leave them. */
+export type ExistingRows = "update" | "skip";
+
+/** The form value / held payload as a mode: anything but "update" leaves existing records alone. */
+export function existingRowsMode(v: unknown): ExistingRows {
+  return v === "update" ? "update" : "skip";
+}
+
+/** The fields a file changes on existing records, with a value each (for choosing the approval document). */
+export function importChangedFields(preview: ImportPreviewResult): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const r of preview.rows) {
+    if (!r.duplicate || r.errors.length > 0) continue;
+    for (const [k, v] of Object.entries(r.values)) out[k] = v;
+  }
+  return out;
+}
+
 /**
- * Writes the previewed rows. The whole file is committed inside one MongoDB
- * transaction: if any row fails, nothing is written. A partially-imported
- * master file is far harder to clean up than a rejected one.
+ * Writes the previewed rows: new records are added, and with `existing:
+ * "update"` the records a row points at take the row's filled-in values. The
+ * whole file is committed inside one MongoDB transaction: if any row fails,
+ * nothing is written. A partially-imported master file is far harder to clean
+ * up than a rejected one.
  */
 export async function commitImport(
   resource: string,
   sheet: ParsedSheet,
   ctx: AuthContext,
-  options: { skipDuplicates: boolean }
+  options: { existing: ExistingRows }
 ): Promise<ImportCommitResult> {
   const def = getImportDefinition(resource);
   const resourceDef = getResource(resource);
@@ -496,30 +647,40 @@ export async function commitImport(
     );
   }
 
-  const toInsert = preview.rows.filter((r) => !(r.duplicate && options.skipDuplicates));
-  const blockedDuplicates = preview.rows.filter((r) => r.duplicate && !options.skipDuplicates);
+  const toInsert = preview.rows.filter((r) => !r.duplicate);
+  const toUpdate = options.existing === "update" ? preview.rows.filter((r) => r.duplicate && r.existingId && (r.changes?.length ?? 0) > 0) : [];
+  const skipped = preview.rows.length - toInsert.length - toUpdate.length;
 
-  if (blockedDuplicates.length > 0) {
-    throw AppError.conflict(
-      `${blockedDuplicates.length} row(s) already exist (rows ${blockedDuplicates
-        .map((r) => r.row)
-        .slice(0, 10)
-        .join(", ")}). Choose "skip duplicates" or remove them — nothing has been saved.`,
-      "IMPORT_DUPLICATES"
-    );
+  if (toInsert.length === 0 && toUpdate.length === 0) {
+    return { resource, imported: 0, updated: 0, skippedDuplicates: skipped };
   }
+  if (toUpdate.length > 0) requirePermission(ctx, resourceDef.permissions.edit);
 
-  if (toInsert.length === 0) {
-    return { resource, imported: 0, skippedDuplicates: preview.rows.length };
-  }
-
-  if (resourceDef.beforeCreate) await resourceDef.beforeCreate(ctx.businessId, toInsert.length);
+  if (toInsert.length > 0 && resourceDef.beforeCreate) await resourceDef.beforeCreate(ctx.businessId, toInsert.length);
 
   const session = await mongoose.startSession();
   let imported = 0;
+  // Employees keep their edits in employment history instead of Recover (see updateResourceRecord).
+  const recoverable = resourceDef.key !== "hr-employees";
+  const updated: { before: Record<string, unknown>; doc: Record<string, unknown>; rawBefore: unknown; update: Record<string, unknown> }[] = [];
 
   try {
     await session.withTransaction(async () => {
+      // A retried transaction starts over.
+      updated.length = 0;
+      imported = 0;
+      for (const row of toUpdate) {
+        const id = new Types.ObjectId(row.existingId);
+        const before = await resourceDef.model.findOne({ _id: id, businessId: ctx.businessId, deletedAt: null }).session(session);
+        if (!before) throw AppError.conflict(`Row ${row.row}: the record it updates was deleted meanwhile. Upload the file again — nothing has been saved.`, "IMPORT_STALE");
+        const rawBefore = recoverable ? await resourceDef.model.collection.findOne({ _id: id, businessId: ctx.businessId }, { session }) : null;
+        const input = structuredClone(row.values);
+        if (resourceDef.prepareWrite) await resourceDef.prepareWrite(ctx, input, before);
+        const update = { ...(resourceDef.toDocument ? resourceDef.toDocument(input) : input), ...resourceDef.baseFilter, updatedBy: ctx.userId } as Record<string, unknown>;
+        const doc = await resourceDef.model.findOneAndUpdate({ _id: id, businessId: ctx.businessId }, update, { returnDocument: "after", session });
+        updated.push({ before, doc, rawBefore, update });
+      }
+
       for (const row of toInsert) {
         if (resourceDef.prepareWrite) await resourceDef.prepareWrite(ctx, row.values);
         const payload = resourceDef.toDocument
@@ -552,10 +713,27 @@ export async function commitImport(
     action: "CREATE",
     module: `import.${resource}`,
     documentType: def.title,
-    newValue: { imported, skippedDuplicates: preview.rows.length - toInsert.length },
+    newValue: { imported, updated: updated.length, skippedDuplicates: skipped },
   });
 
-  return { resource, imported, skippedDuplicates: preview.rows.length - toInsert.length };
+  // Each update as an edit on the form leaves it: audit, the resource's own follow-up (employee history…) and Recover.
+  for (const u of updated) {
+    await recordAudit({
+      businessId: ctx.businessId,
+      userId: ctx.userId,
+      action: "UPDATE",
+      module: `masters.${resourceDef.key}`,
+      documentType: resourceDef.label,
+      documentId: u.doc._id as Types.ObjectId,
+      oldValue: serializeDoc(u.before),
+      newValue: u.update,
+      reason: "Excel import",
+    });
+    if (resourceDef.afterWrite) await resourceDef.afterWrite(ctx, "UPDATE", u.doc, u.before, {});
+    if (recoverable) await copyEdit(ctx, { resource: resourceDef.key, label: resourceDef.label, model: resourceDef.model, id: u.doc._id as Types.ObjectId, before: u.rawBefore as Parameters<typeof copyEdit>[1]["before"] });
+  }
+
+  return { resource, imported, updated: updated.length, skippedDuplicates: skipped };
 }
 
 /* ------------------------------------------------------------------ */
@@ -577,6 +755,10 @@ export async function buildImportTemplate(def: ImportDefinition, ctx?: AuthConte
     "Fill in the Data sheet. Keep the header row exactly as it is — columns are matched by header name.";
   info.getCell("A4").value =
     "The example row is for reference only; delete it before uploading. Required columns (red headers) must not be blank.";
+  if (def.duplicateKey) {
+    const keys = [def.duplicateKey, ...(def.extraDuplicateKeys ?? [])].map((k) => k.header).join(" or ");
+    info.getCell("A5").value = `A row whose ${keys} already exists updates that record: only its filled-in cells change, and required columns may be left blank.`;
+  }
   info.getColumn(1).width = 28;
   info.getColumn(2).width = 12;
   info.getColumn(3).width = 90;

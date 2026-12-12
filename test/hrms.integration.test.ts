@@ -1222,7 +1222,7 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
       { Name: "Anil Yadav", "Mobile Number": "9800000001", "Emergency Number": "9800000009", Contractors: `${main!.contractorCode}, kiran builders`, "Day Wage": "700" },
       { Name: "Ravi Das", "Mobile Number": "9800000002", "Emergency Number": "", Contractors: "Kiran Builders", "Day Wage": "" },
     ]);
-    expect(await commitImport("hr-contract-workers", good, ctx, { skipDuplicates: true })).toMatchObject({ imported: 2 });
+    expect(await commitImport("hr-contract-workers", good, ctx, { existing: "skip" })).toMatchObject({ imported: 2 });
     const anil = await ContractWorker.findOne({ businessId, name: "Anil Yadav" }).lean<{ _id: Types.ObjectId; contractorIds: Types.ObjectId[]; dailyWage: unknown }>();
     expect(anil!.contractorIds).toHaveLength(2);
     expect(String(anil!.dailyWage)).toBe("700");

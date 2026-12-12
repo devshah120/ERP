@@ -74,8 +74,12 @@ export interface ImportPreviewRow {
   row: number;
   values: Record<string, unknown>;
   errors: ImportRowError[];
-  /** True when an existing record already has this duplicate key. */
+  /** True when an existing record already has this duplicate key: the row is for that record. */
   duplicate?: boolean;
+  /** The existing record the row updates; `values` then holds only the filled-in fields. */
+  existingId?: string;
+  /** What the row changes on that record (empty: the record already reads like the row). */
+  changes?: { column: string; from: string; to: string }[];
   /** Calculated values for the preview (see `summaryFields`). */
   summary?: string;
 }
@@ -86,7 +90,12 @@ export interface ImportPreviewResult {
   totalRows: number;
   validRows: number;
   errorRows: number;
+  /** Rows for records that already exist (updated or unchanged). */
   duplicateRows: number;
+  /** Rows that change an existing record (master imports; absent where rows can't update, e.g. attendance). */
+  updateRows?: number;
+  /** Rows for existing records that already read like the row. */
+  unchangedRows?: number;
   rows: ImportPreviewRow[];
   errors: ImportRowError[];
   /** Headers the file actually contained, for a mismatch hint. */
@@ -97,5 +106,7 @@ export interface ImportPreviewResult {
 export interface ImportCommitResult {
   resource: string;
   imported: number;
+  /** Existing records the file updated. */
+  updated: number;
   skippedDuplicates: number;
 }

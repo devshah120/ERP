@@ -29,9 +29,9 @@ describe("Department and Designation import", () => {
     const { parseImportFile, previewImport } = await import("@/lib/import/service");
     return previewImport(resource, await parseImportFile(csv(lines)), ctx);
   };
-  const commit = async (resource: string, lines: string[], skipDuplicates = true) => {
+  const commit = async (resource: string, lines: string[], existing: "update" | "skip" = "update") => {
     const { parseImportFile, commitImport } = await import("@/lib/import/service");
-    return commitImport(resource, await parseImportFile(csv(lines)), ctx, { skipDuplicates });
+    return commitImport(resource, await parseImportFile(csv(lines)), ctx, { existing });
   };
 
   const DEPT = "Department,Code,Department Head,Cost Centre,Description,Status";
@@ -85,6 +85,29 @@ describe("Department and Designation import", () => {
     const res = await preview("hr-designations", [DESIG, "Chief Manager,MGR,,"]);
     expect(res.errorRows).toBe(0);
     expect(res.duplicateRows).toBe(1);
+  });
+
+  it("updates the records a file's rows point at, keeping what a blank cell leaves out", async () => {
+    const { Designation } = await import("@/models/hr");
+    // Found by name: the description changes, the blank status and code stay as stored.
+    const lines = [DESIG, "Executive,,Runs the counter,"];
+    const res = await preview("hr-designations", lines);
+    expect(res).toMatchObject({ errorRows: 0, validRows: 0, duplicateRows: 1, updateRows: 1, unchangedRows: 0 });
+    expect(res.rows[0].changes).toEqual([{ column: "Description", from: "—", to: "Runs the counter" }]);
+
+    // Left alone when the user chooses so.
+    expect(await commit("hr-designations", lines, "skip")).toMatchObject({ imported: 0, updated: 0, skippedDuplicates: 1 });
+    expect((await Designation.findOne({ businessId, name: "Executive" }).lean<{ description?: string }>())!.description ?? "").toBe("");
+
+    expect(await commit("hr-designations", lines)).toMatchObject({ imported: 0, updated: 1, skippedDuplicates: 0 });
+    const exec = await Designation.findOne({ businessId, name: "Executive" }).lean<{ description: string; status: string; code: string }>();
+    expect(exec).toMatchObject({ description: "Runs the counter", status: "INACTIVE" });
+    expect(exec!.code).toMatch(/^DSG-/);
+    expect((await preview("hr-designations", lines)).unchangedRows).toBe(1);
+
+    // A row whose name and code belong to two different records can't tell which one it means.
+    const clash = await preview("hr-designations", [DESIG, "Executive,MGR,,"]);
+    expect(clash.errorRows).toBe(1);
   });
 
   it("refuses a name or code repeated inside one file, and a too-short name", async () => {

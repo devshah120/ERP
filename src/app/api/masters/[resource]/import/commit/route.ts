@@ -5,7 +5,7 @@ import { AppError } from "@/lib/errors/AppError";
 import { getAuthContext, requirePermission } from "@/lib/auth/context";
 import { getResource } from "@/lib/resources/registry";
 import { getImportDefinition } from "@/lib/import/registry";
-import { parseImportFile, commitImport, previewImport } from "@/lib/import/service";
+import { parseImportFile, commitImport, previewImport, existingRowsMode, importChangedFields } from "@/lib/import/service";
 import { resourceApprovalDocument, holdResourceWrite } from "@/lib/approvals/resourceApprovals";
 import "@/models";
 
@@ -32,29 +32,34 @@ export const POST = withApiHandler(async (req: NextRequest, { params }) => {
     throw AppError.badRequest("File is larger than 5 MB", "FILE_TOO_LARGE");
   }
 
-  const skipDuplicates = String(form.get("skipDuplicates") ?? "") === "true";
+  // Rows for records that already exist: "update" (the default) or "skip".
+  const existing = existingRowsMode(form.get("existing") ?? "update");
 
   const sheet = await parseImportFile(file);
+  const preview = await previewImport(resource, sheet, ctx);
+  const updates = existing === "update" ? (preview.updateRows ?? 0) : 0;
+  if (updates > 0) requirePermission(ctx, resourceDef.permissions.edit);
 
-  // With an approval scheme for adding these records, the whole file waits for
-  // approval as one request. It is checked first, so only a clean file is sent.
-  if (await resourceApprovalDocument(ctx, resourceDef, "import")) {
-    const preview = await previewImport(resource, sheet, ctx);
+  // With an approval scheme for adding (or, for the rows that update, changing) these
+  // records, the whole file waits for approval as one request. It is checked first,
+  // so only a clean file is sent.
+  const changed = updates > 0 ? importChangedFields(preview) : undefined;
+  if (await resourceApprovalDocument(ctx, resourceDef, "import", changed)) {
     if (preview.errorRows > 0 || preview.errors.length > 0 || preview.missingHeaders.length > 0) {
       throw AppError.badRequest("Fix the rows with errors (see the preview) before sending the file for approval.", "IMPORT_HAS_ERRORS");
     }
-    if (preview.duplicateRows > 0 && !skipDuplicates) {
-      throw AppError.badRequest(`${preview.duplicateRows} row(s) already exist. Choose to skip duplicates, or remove them from the file.`, "IMPORT_DUPLICATES");
-    }
-    const held = await holdResourceWrite(ctx, resourceDef, { op: "import", sheet, skipDuplicates, rows: preview.validRows - (skipDuplicates ? preview.duplicateRows : 0) });
+    const held = await holdResourceWrite(ctx, resourceDef, { op: "import", sheet, existing, input: changed, rows: preview.validRows, updates });
     if (held) return ok(held, held.approvalMessage, 202);
   }
 
-  const result = await commitImport(resource, sheet, ctx, { skipDuplicates });
-
-  return ok(
-    result,
-    `Imported ${result.imported} record(s)` +
-      (result.skippedDuplicates > 0 ? `, skipped ${result.skippedDuplicates} duplicate(s)` : "")
-  );
+  const result = await commitImport(resource, sheet, ctx, { existing });
+  return ok(result, importMessage(result));
 });
+
+/** "Imported 3 new record(s), updated 2, left 1 unchanged". */
+function importMessage(r: { imported: number; updated: number; skippedDuplicates: number }) {
+  const parts = [`Imported ${r.imported} new record(s)`];
+  if (r.updated > 0) parts.push(`updated ${r.updated}`);
+  if (r.skippedDuplicates > 0) parts.push(`left ${r.skippedDuplicates} existing record(s) as they were`);
+  return parts.join(", ");
+}

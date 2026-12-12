@@ -101,6 +101,10 @@ export async function resourceApprovalDocument(ctx: AuthContext, def: ResourceDe
     return firstActive(ctx.businessId, employeeEditDocuments(changed, input));
   }
   if (def.key === "hr-employees" && op === "delete") return firstActive(ctx.businessId, ["hr-employee-update"]);
+  // An import that also updates employees (`input`: the fields it changes) falls under their edit documents too.
+  if (def.key === "hr-employees" && op === "import" && input && Object.keys(input).length > 0) {
+    return firstActive(ctx.businessId, [CREATE_ONLY[def.key], ...employeeEditDocuments(Object.keys(input), input)]);
+  }
   const doc = ALL_OPS[def.key] ?? ((op === "create" || op === "import") ? CREATE_ONLY[def.key] : undefined);
   return doc ? firstActive(ctx.businessId, [doc]) : null;
 }
@@ -169,7 +173,7 @@ function title(def: ResourceDefinition, rec: AnyDoc): string {
 export async function holdResourceWrite(
   ctx: AuthContext,
   def: ResourceDefinition,
-  w: { op: ResourceOp; id?: string; body?: unknown; input?: Record<string, unknown>; before?: AnyDoc; sheet?: unknown; skipDuplicates?: boolean; rows?: number }
+  w: { op: ResourceOp; id?: string; body?: unknown; input?: Record<string, unknown>; before?: AnyDoc; sheet?: unknown; existing?: "update" | "skip"; rows?: number; updates?: number }
 ): Promise<HeldResult | null> {
   const document = await resourceApprovalDocument(ctx, def, w.op, w.input, w.before);
   if (!document) return null;
@@ -194,8 +198,12 @@ export async function holdResourceWrite(
   } else if (w.op === "delete") {
     summary = `Delete ${what} ${title(def, w.before)}`;
   } else {
-    summary = `Import ${w.rows ?? 0} ${what} row(s) from Excel`;
-    details.push({ label: "Rows", value: String(w.rows ?? 0) }, { label: "Duplicates", value: w.skipDuplicates ? "Skipped" : "Refused" });
+    summary = `Import ${w.rows ?? 0} new ${what} row(s)${w.updates ? ` and update ${w.updates}` : ""} from Excel`;
+    details.push(
+      { label: "New records", value: String(w.rows ?? 0) },
+      { label: "Existing records", value: w.existing === "update" ? `${w.updates ?? 0} updated` : "Left as they are" }
+    );
+    if (w.updates && w.input) details.push({ label: "Fields updated", value: Object.keys(w.input).map(fieldLabel).join(", ") });
     targetKey = `${def.key}:import:${new Types.ObjectId().toHexString()}`;
   }
   if (approvalDocument(document)?.module === "Employees" && w.op === "update") details.unshift({ label: "Employee", value: title(def, w.before) });
@@ -215,7 +223,7 @@ export async function holdResourceWrite(
       id: w.id ?? null,
       body: w.body ?? null,
       sheet: w.sheet ?? null,
-      skipDuplicates: Boolean(w.skipDuplicates),
+      existing: w.existing ?? null,
       baseUpdatedAt: w.before?.updatedAt ? new Date(w.before.updatedAt).toISOString() : null,
     },
   });

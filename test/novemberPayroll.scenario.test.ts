@@ -254,7 +254,7 @@ describe("November 2026 payroll from Excel uploads (50 employees, 50 contractors
     const preview = await previewImport(resource, sheet, ctx);
     expect({ resource, errors: preview.errors, missing: preview.missingHeaders }).toEqual({ resource, errors: [], missing: [] });
     expect(preview.validRows).toBe(rows.length);
-    return { preview, commit: await commitImport(resource, sheet, ctx, { skipDuplicates: false }) };
+    return { preview, commit: await commitImport(resource, sheet, ctx, { existing: "update" }) };
   };
 
   it("sets up the workspace and the payroll settings", async () => {

@@ -47,7 +47,7 @@ describe("Shift Rotation", () => {
   };
   const commit = async (lines: string[]) => {
     const { parseImportFile, commitImport } = await import("@/lib/import/service");
-    return commitImport("hr-shift-rotations", await parseImportFile(csv(lines)), ctx, { skipDuplicates: true });
+    return commitImport("hr-shift-rotations", await parseImportFile(csv(lines)), ctx, { existing: "skip" });
   };
   const HEAD = "Employee Code,1st Shift,2nd Shift,3rd Shift,4th Shift,Change Every (Days),From Date,To Date,Notes";
 

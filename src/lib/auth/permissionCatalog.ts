@@ -263,6 +263,18 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     ],
   },
   {
+    label: "HR · Geofencing",
+    // One module per Geofencing sub-menu. Live locations are personal data: their own right.
+    modules: [
+      m("hr-geofence-dashboard", "Geofencing dashboard", VIEW),
+      m("hr-geofences", "Geofences (create, edit, assign employees)", CRUD),
+      m("hr-geofence-monitor", "Live location monitoring", VIEW),
+      m("hr-geofence-events", "Entry / exit log", VIEW),
+      m("hr-geofence-reports", "Geofencing reports", VIEW),
+      m("hr-geofence-settings", "Tracking settings", SETTING),
+    ],
+  },
+  {
     label: "HR · Payroll",
     modules: [
       // One module per Payroll sub-menu.
@@ -349,6 +361,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-self-claims", "My claims", VIEW),
       m("hr-self-advances", "My advances", VIEW),
       m("hr-self-team", "Team approvals (for managers)", VIEW),
+      m("hr-self-geofence", "My location & geofences (NEXORA app)", VIEW),
     ],
   },
   {
@@ -417,7 +430,7 @@ export function isSelfServiceKey(key: string): boolean {
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 15;
+export const PERMISSIONS_VERSION = 16;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
 export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
@@ -649,6 +662,11 @@ function legacyGrantsV15(): Record<string, string[]> {
   return Object.fromEntries(CRUD.map((a) => [`hr-ot-matrices.${a}`, [`hr-ot-settings.${a}`]]));
 }
 
+/** Version 16: the app's Geofencing screen and location sync, for every employee portal login. */
+function legacyGrantsV16(): Record<string, string[]> {
+  return { "hr-self-geofence.view": ["hr-self.view"] };
+}
+
 /**
  * Grants per catalog version. A role is given only the grants of versions
  * newer than its own, so a right revoked after an earlier upgrade is never
@@ -670,6 +688,7 @@ export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<s
   13: legacyGrantsV13(),
   14: legacyGrantsV14(),
   15: legacyGrantsV15(),
+  16: legacyGrantsV16(),
 };
 
 /** Every legacy grant of every version (new key → old keys). */

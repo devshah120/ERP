@@ -83,30 +83,28 @@ async function editTemplate(template: Buffer, edit: (row: Record<string, Cell>) 
 }
 
 /**
- * Edits the vertical monthly attendance template: one block per employee ("Employee Code | NX001 | …"),
- * a heading line, then the days. `edit` sees each day as a row with its employee's code added.
+ * Edits the monthly attendance template, a month grid: one row per employee (EmpCode, EmployeeName,
+ * AttMonth, AttYear, Day1 … Day31). `edit` sees each filled-in day as a row with the employee's code, the
+ * day's Date (DD-MM-YYYY) and its Status, and may return a new Status.
  */
-async function editVerticalTemplate(template: Buffer, edit: (row: Record<string, Cell>) => Record<string, Cell> | void, name: string): Promise<File> {
+async function editGridTemplate(template: Buffer, edit: (row: Record<string, Cell>) => { Status: Cell } | void, name: string): Promise<File> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(template as unknown as ArrayBuffer);
   const ws = wb.getWorksheet("Data")!;
-  let code: string | null = null;
-  let headers: string[] = [];
-  for (let r = 1; r <= ws.rowCount; r++) {
-    const cells = (ws.getRow(r).values as unknown[]).slice(1).map((v) => String(v ?? ""));
-    if (cells[0] === "Employee Code") {
-      code = cells[1];
-      continue;
-    }
-    if (cells[0] === "Date") {
-      headers = cells;
-      continue;
-    }
-    if (!code || !cells[0]) continue;
-    const row: Record<string, Cell> = { "Employee Code": code, ...Object.fromEntries(headers.map((h, i) => [h, ws.getCell(r, i + 1).value as Cell])) };
-    const changed = edit(row);
-    if (!changed) continue;
-    for (const [h, v] of Object.entries(changed)) ws.getCell(r, headers.indexOf(h) + 1).value = v as ExcelJS.CellValue;
+  const headers = (ws.getRow(1).values as unknown[]).slice(1).map((v) => String(v ?? ""));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  for (let r = 2; r <= ws.rowCount; r++) {
+    const code = String(ws.getCell(r, 1).value ?? "");
+    if (!code) continue;
+    const month = Number(ws.getCell(r, headers.indexOf("AttMonth") + 1).value);
+    const year = Number(ws.getCell(r, headers.indexOf("AttYear") + 1).value);
+    headers.forEach((h, i) => {
+      const day = /^Day(\d+)$/.exec(h);
+      const status = ws.getCell(r, i + 1).value as Cell;
+      if (!day || !status) return;
+      const changed = edit({ "Employee Code": code, Date: `${pad(Number(day[1]))}-${pad(month)}-${year}`, Status: status });
+      if (changed) ws.getCell(r, i + 1).value = changed.Status as ExcelJS.CellValue;
+    });
   }
   return new File([new Uint8Array(await wb.xlsx.writeBuffer())], name);
 }
@@ -496,25 +494,23 @@ describe("November 2026 payroll from Excel uploads (50 employees, 50 contractors
     const { parseImportGrid } = await imp();
     const target = { kind: "monthly" as const, year: YEAR, month: MONTH };
     const template = await attendanceImportTemplate(ctx, target, "xlsx");
-    // The template lists each employee's days on the rolls only, one block per employee.
-    const file = await editVerticalTemplate(
+    // The template is a month grid; only the employee's days on the rolls are filled in.
+    const file = await editGridTemplate(
       template.buffer,
-      (row): Record<string, Cell> => {
+      (row) => {
         const e = emp(String(row["Employee Code"]));
         const joinedDay = e.joined.startsWith("2026-11") ? Number(e.joined.slice(8)) : 1;
         const n = dayOf(row.Date) - joinedDay + 1; // the employee's n-th day on the rolls
-        if (n <= e.present) {
-          // Employee 21 punches in and out instead of typing P.
-          return e.i === 20 && n % 2 === 0 ? { Status: null, In: "09:25", Out: "18:40" } : { Status: "P" };
-        }
-        if (n <= e.present + e.halfDays) return { Status: "HD", In: "09:30", Out: "14:00" };
+        if (n <= e.present) return { Status: "P" };
+        if (n <= e.present + e.halfDays) return { Status: "HD" };
         return { Status: "A" };
       },
       "attendance-november.xlsx"
     );
-    const sheet = readAttendanceGrid(await parseImportGrid(file));
+    const sheet = readAttendanceGrid(await parseImportGrid(file), { year: YEAR, month: MONTH });
     const employedDays = EMPS.reduce((t, e) => t + (e.joined.startsWith("2026-11") ? DAYS - Number(e.joined.slice(8)) + 1 : DAYS), 0);
-    expect(sheet.rows).toHaveLength(employedDays);
+    // A grid has a cell for every day of the month; the blank ones before joining are skipped.
+    expect(sheet.rows).toHaveLength(EMPS.length * DAYS);
     const preview = await previewAttendanceImport(ctx, target, sheet);
     expect(preview.errors).toEqual([]);
     expect(preview.rows.flatMap((r) => r.errors)).toEqual([]);
@@ -677,8 +673,8 @@ describe("November 2026 payroll from Excel uploads (50 employees, 50 contractors
     const { attendanceImportTemplate, commitAttendanceImport, readAttendanceGrid } = await import("@/lib/hr/attendanceImport");
     const { parseImportFile, parseImportGrid } = await imp();
     const target = { kind: "monthly" as const, year: YEAR, month: MONTH };
-    const changed = await editVerticalTemplate((await attendanceImportTemplate(ctx, target, "xlsx")).buffer, (row) => (row["Employee Code"] === "NX001" && dayOf(row.Date) === 30 ? { Status: "P" } : undefined), "late.xlsx");
-    await expect(commitAttendanceImport(ctx, target, readAttendanceGrid(await parseImportGrid(changed)))).rejects.toMatchObject({ code: "IMPORT_HAS_ERRORS" });
+    const changed = await editGridTemplate((await attendanceImportTemplate(ctx, target, "xlsx")).buffer, (row) => (row["Employee Code"] === "NX001" && dayOf(row.Date) === 30 ? { Status: "P" } : undefined), "late.xlsx");
+    await expect(commitAttendanceImport(ctx, target, readAttendanceGrid(await parseImportGrid(changed), target))).rejects.toMatchObject({ code: "IMPORT_HAS_ERRORS" });
     const { importVariables, variableTemplate } = await import("@/lib/hr/variables");
     const vars = await parseImportFile(await editTemplate(await variableTemplate(ctx, YEAR, MONTH), (row) => (row["Employee Code"] === "NX002" ? { BONUS: 99 } : undefined), "v.xlsx"));
     await expect(importVariables(ctx, vars, YEAR, MONTH, true)).rejects.toMatchObject({ code: "PAYROLL_LOCKED" });

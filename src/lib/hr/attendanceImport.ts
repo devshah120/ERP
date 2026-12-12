@@ -19,14 +19,16 @@ import { businessTimeZone, type AnyDoc } from "./common";
  *
  *  - "daily":   opened from Daily attendance; the file is for the one date that screen shows, one row per
  *               employee (saved like the daily sheet, under the daily approval scheme).
- *  - "monthly": opened from Monthly attendance; the file is for the month chosen and is vertical: one
- *               block per employee ("Employee Code | E001 | Employee Name | …", a heading line, then the
- *               days down the sheet). Saved like the monthly sheet, one employee's month at a time.
+ *  - "monthly": opened from Monthly attendance; the file is for the month chosen and is a month grid:
+ *               one row per employee (EmpCode, EmployeeName, AttMonth, AttYear, Day1 … Day31, each day
+ *               cell a status such as P, A or W), the layout many punch machines and older payroll
+ *               software export. Saved like the monthly sheet, one employee's month at a time. A day
+ *               already saved keeps its In / Out and note, since the grid carries only a status.
  *
- * Both are read by readAttendanceGrid(), which also takes the older flat layout (one row per employee per
- * day with an Employee Code and a Date column), so files made from an earlier template still import, and
- * a month grid (one row per employee: EmpCode, EmployeeName, AttMonth, AttYear, Day1 … Day31, each day
- * cell a status such as P, A or W), the layout many punch machines and older payroll software export.
+ * Both are read by readAttendanceGrid(), which also takes the older layouts, so files made from an earlier
+ * template still import: flat (one row per employee per day with an Employee Code and a Date column) and
+ * vertical (one block per employee: "Employee Code | E001 | Employee Name | …", a heading line, then the
+ * days down the sheet).
  * Dates are written DD-MM-YYYY; yyyy-mm-dd and dd/mm/yyyy are read too.
  *
  * A day with no Status and no In / Out is left as it is, or marked Absent when Attendance Settings say
@@ -73,6 +75,20 @@ const BLOCK_COLUMNS: Column[] = [
   { header: "Date", required: true, hint: "DD-MM-YYYY, a day of the month chosen. Can't be after today." },
   { header: "Day", required: false, calculated: true, hint: "Weekday, for your reference only — ignored on import." },
   ...COLUMNS.filter((c) => !["Employee Code", "Employee Name", "Date"].includes(c.header)),
+];
+
+/** The monthly template: a month grid, one row per employee and a column per day (Day1 … Day31). */
+const GRID_DAYS = 31;
+const GRID_COLUMNS: Column[] = [
+  { header: "EmpCode", required: true, hint: "Code of an employee on the rolls in the month. Leave as it is." },
+  { header: "EmployeeName", required: false, hint: "For your reference only — ignored on import." },
+  { header: "AttMonth", required: true, hint: "Month number, 1–12. Leave as it is." },
+  { header: "AttYear", required: true, hint: "Year, e.g. 2026. Leave as it is." },
+  ...Array.from({ length: GRID_DAYS }, (_, i): Column => ({
+    header: `Day${i + 1}`,
+    required: false,
+    hint: i === 0 ? "Day1 … Day31: P present · A absent · HD half day · OD on duty · W weekly off · HO holiday. Grey cells are not days of the month or of the employee's time on the rolls." : "",
+  })),
 ];
 
 const MONTH_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -423,8 +439,11 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
     }
     const st = status as string;
     const working = WORKING.has(st);
-    const inT = working ? (checkIn as string) : "";
-    const outT = working ? (checkOut as string) : "";
+    const was = savedDays.get(`${key}:${date}`);
+    // A month grid carries only a status: a day already saved keeps its In / Out and note.
+    const keep = Boolean(line.cells[GRID_LINE]) && was && checkIn === "" && checkOut === "";
+    const inT = working ? (keep ? (was.checkIn ?? "") : (checkIn as string)) : "";
+    const outT = working ? (keep ? (was.checkOut ?? "") : (checkOut as string)) : "";
     const times = working && inT && outT ? computeTimes(shift, inT, outT, rounding) : null;
     row.summary = [
       `${CODE_OF[st] ?? st}${derived ? " (from the hours)" : blank ? " (blank)" : ""}`,
@@ -435,8 +454,7 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
       .filter(Boolean)
       .join(" · ");
 
-    const notes = get("Note", "Notes").slice(0, 300);
-    const was = savedDays.get(`${key}:${date}`);
+    const notes = keep ? String(was?.notes ?? "") : get("Note", "Notes").slice(0, 300);
     if (was && was.status === st && (was.checkIn ?? "") === inT && (was.checkOut ?? "") === outT && (was.notes ?? "") === notes && t.skipDuplicates !== false) {
       // Already saved exactly like this: nothing to do (shown as a duplicate, like the Employee import).
       row.duplicate = true;
@@ -554,8 +572,8 @@ type DayCells = { status: string; checkIn: string; checkOut: string; worked: str
  * with what is already saved or else what the calendar suggests (P on working days, WO weekly off, HO holiday),
  * so only the exceptions and the times need typing.
  *
- * Daily is a list, one row per employee. Monthly is vertical: one block per employee, its days running
- * down the sheet (see readAttendanceGrid), so each person's month reads top to bottom like a card.
+ * Daily is a list, one row per employee. Monthly is a month grid: one row per employee with Day1 … Day31
+ * across (see readMonthGrid); a day that isn't in the month or the employee's time on the rolls is blank.
  */
 export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget, format: "xlsx" | "csv") {
   const { start, end } = rangeOf(t);
@@ -597,25 +615,31 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
   const filename = `attendance-${label}-import-template`;
   const title = t.kind === "daily" ? `Attendance — ${label}` : `Attendance — ${MONTH_LONG[t.month - 1]} ${t.year} (${dmy(dayKey(start))} to ${dmy(dayKey(end))})`;
 
-  // The rows of the Data sheet, as text, and which of them are block headings (for styling).
-  const grid: { cells: string[]; kind: "title" | "note" | "employee" | "header" | "day" | "blank" }[] = [];
+  // The rows of the Data sheet, as text. Monthly is a month grid: a row per employee, Day1 … Day31 across;
+  // a day past the month's end or outside the employee's time on the rolls is left blank.
+  const lastDay = days.length;
+  const grid: string[][] = [];
+  const offRolls: Set<number>[] = [];
   if (t.kind === "daily") {
-    grid.push({ cells: COLUMNS.map((c) => c.header), kind: "header" });
-    for (const p of people) for (const d of p.days) grid.push({ cells: [p.code, p.name, dmy(d.key), d.cells.status, d.cells.checkIn, d.cells.checkOut, d.cells.worked, d.cells.late, d.cells.notes], kind: "day" });
+    grid.push(COLUMNS.map((c) => c.header));
+    for (const p of people) for (const d of p.days) grid.push([p.code, p.name, dmy(d.key), d.cells.status, d.cells.checkIn, d.cells.checkOut, d.cells.worked, d.cells.late, d.cells.notes]);
   } else {
-    grid.push({ cells: [title], kind: "title" });
-    grid.push({ cells: ["One block per employee: their days run down the sheet. Change Status, type In / Out where they differ, then upload this file. See the Instructions sheet."], kind: "note" });
+    grid.push(GRID_COLUMNS.map((c) => c.header));
     for (const p of people) {
-      grid.push({ cells: [], kind: "blank" });
-      grid.push({ cells: ["Employee Code", p.code, "Employee Name", p.name], kind: "employee" });
-      grid.push({ cells: BLOCK_COLUMNS.map((c) => c.header), kind: "header" });
-      for (const d of p.days) grid.push({ cells: [dmy(d.key), WEEKDAYS[d.date.getUTCDay()], d.cells.status, d.cells.checkIn, d.cells.checkOut, d.cells.worked, d.cells.late, d.cells.notes], kind: "day" });
+      const byDay = new Map(p.days.map((d) => [d.date.getUTCDate(), d.cells.status === "WO" ? "W" : d.cells.status]));
+      const blank = new Set<number>();
+      const cells = Array.from({ length: GRID_DAYS }, (_, i) => {
+        if (!byDay.has(i + 1)) blank.add(i + 1);
+        return byDay.get(i + 1) ?? "";
+      });
+      grid.push([p.code, p.name, String(t.month), String(t.year), ...cells]);
+      offRolls.push(blank);
     }
   }
 
   if (format === "csv") {
-    const text = grid.map((r) => r.cells.map(csvCell).join(",")).join("\r\n");
-    return { buffer: Buffer.from(`\uFEFF${text}\r\n`, "utf8"), filename: `${filename}.csv`, contentType: "text/csv; charset=utf-8" };
+    const text = grid.map((r) => r.map(csvCell).join(",")).join("\r\n");
+    return { buffer: Buffer.from(`﻿${text}\r\n`, "utf8"), filename: `${filename}.csv`, contentType: "text/csv; charset=utf-8" };
   }
 
   const wb = new ExcelJS.Workbook();
@@ -632,14 +656,13 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
           "Days on approved leave (L) are never overwritten. Dates are DD-MM-YYYY.",
         ]
       : [
-          "The Data sheet is vertical: one block per employee. Each block starts with an \"Employee Code\" line, then a heading line, then that employee's days running down the sheet.",
-          "Every day is filled with what is already saved, or else what the calendar suggests. Change the Status and type the In / Out times that differ.",
-          "Keep the \"Employee Code\" lines and the heading lines as they are. Delete a whole block to leave that employee out; delete a day's line to leave that day as it is.",
-          `Status blank: it is worked out from In and Out against the employee's shift. ${blankRule.replace("A row", "A line")}`,
-          "W or WO on a working day makes it that week's weekly off: the usual weekly off of that week (Monday to Sunday) then counts as a working day, so mark it too.",
-          "A month grid also imports: one row per employee with EmpCode, EmployeeName, AttMonth, AttYear and Day1 … Day31 columns, a status (P, A, HD, OD, W, HO) in each day.",
-          "Worked and Late are calculated by the system from In / Out and the shift; they are shown for reference and ignored on import. Days on approved leave (L) are never overwritten.",
-          "Dates are DD-MM-YYYY. Only a finished month can be imported; the month still running is entered day by day on Daily attendance.",
+          "The Data sheet has one row per employee and a column per day: Day1 … Day31. Keep the header row exactly as it is.",
+          "Every day is filled with what is already saved, or else what the calendar suggests (P working day, W weekly off, HO holiday). Change the days that differ.",
+          "Day cells take P, A, HD, OD, W (or WO) and HO. A day already saved with In / Out times keeps them; times are typed on Daily or Monthly attendance.",
+          `Grey cells are not days of the month or of the employee's time on the rolls; leave them blank. ${policy.importBlankAsAbsent ? "Any other blank day is marked A (absent), as Attendance Settings say." : "Any other blank day is left as it is."}`,
+          "W on a working day makes it that week's weekly off: the usual weekly off of that week (Monday to Sunday) then counts as a working day, so mark it too.",
+          "Delete an employee's row to leave them out. Days on approved leave (L) are never overwritten.",
+          "Only a finished month can be imported; the month still running is entered day by day on Daily attendance. Files in the older layout (one block per employee, days down the sheet) still import.",
         ];
   lines.forEach((text, i) => (info.getCell(`A${3 + i}`).value = text));
   info.getColumn(1).width = 28;
@@ -648,35 +671,44 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
   const hdr = 4 + lines.length;
   info.getRow(hdr).values = ["Column", "Required", "Notes"];
   info.getRow(hdr).font = { bold: true };
-  (t.kind === "daily" ? COLUMNS : BLOCK_COLUMNS).forEach((c, i) => (info.getRow(hdr + 1 + i).values = [c.header, c.required ? "Yes" : "No", c.hint]));
+  const described = t.kind === "daily" ? COLUMNS : [...GRID_COLUMNS.slice(0, 4), { ...GRID_COLUMNS[4], header: `Day1 … Day${GRID_DAYS}` }];
+  described.forEach((c, i) => (info.getRow(hdr + 1 + i).values = [c.header, c.required ? "Yes" : "No", c.hint]));
 
   const data = wb.addWorksheet("Data");
-  const columns = t.kind === "daily" ? COLUMNS : BLOCK_COLUMNS;
-  const widths = t.kind === "daily" ? columns.map((c) => Math.min(28, Math.max(10, c.header.length + 4))) : [16, 12, 16, 10, 10, 10, 10, 30];
+  const columns = t.kind === "daily" ? COLUMNS : GRID_COLUMNS;
+  const widths = t.kind === "daily" ? columns.map((c) => Math.min(28, Math.max(10, c.header.length + 4))) : [12, 24, 10, 9, ...Array<number>(GRID_DAYS).fill(6.5)];
   widths.forEach((w, i) => (data.getColumn(i + 1).width = w));
   // Text columns, so Excel keeps a date as typed and a time as 09:30 instead of turning it into a serial number.
   columns.forEach((_c, i) => (data.getColumn(i + 1).numFmt = "@"));
-  const statusCol = t.kind === "daily" ? 4 : 3;
   const fill = (argb: string) => ({ type: "pattern" as const, pattern: "solid" as const, fgColor: { argb } });
-  grid.forEach((r, i) => {
+  const statusList = { type: "list" as const, allowBlank: true, showErrorMessage: false, formulae: [t.kind === "daily" ? '"P,A,HD,OD,WO,HO"' : '"P,A,HD,OD,W,HO"'] };
+  grid.forEach((cells, i) => {
     const row = data.getRow(i + 1);
-    row.values = r.cells;
-    if (r.kind === "title") row.font = { bold: true, size: 13 };
-    else if (r.kind === "note") row.font = { italic: true, size: 10, color: { argb: "FF667085" } };
-    else if (r.kind === "employee") {
-      row.font = { bold: true };
-      for (let c = 1; c <= columns.length; c++) row.getCell(c).fill = fill("FFE8EEF9");
-    } else if (r.kind === "header") {
+    row.values = cells;
+    if (i === 0) {
       row.font = { bold: true, color: { argb: "FFFFFFFF" } };
       columns.forEach((c, ci) => (row.getCell(ci + 1).fill = fill(c.required ? "FFB3261E" : c.calculated ? "FF8A94A6" : "FF3B4A6B")));
-    } else if (r.kind === "day") {
-      row.getCell(statusCol).dataValidation = { type: "list", allowBlank: true, showErrorMessage: false, formulae: ['"P,A,HD,OD,WO,HO"'] };
+      return;
+    }
+    if (t.kind === "daily") {
+      row.getCell(4).dataValidation = statusList;
+      return;
+    }
+    for (let d = 1; d <= GRID_DAYS; d++) {
+      const cell = row.getCell(4 + d);
+      if (offRolls[i - 1].has(d)) cell.fill = fill("FFE4E7EC");
+      else cell.dataValidation = statusList;
     }
   });
   if (t.kind === "daily") {
     data.views = [{ state: "frozen", ySplit: 1 }];
     // Room to add rows under the list with the same drop-down.
-    for (let r = grid.length + 1; r <= grid.length + 200; r++) data.getCell(r, statusCol).dataValidation = { type: "list", allowBlank: true, showErrorMessage: false, formulae: ['"P,A,HD,OD,WO,HO"'] };
+    for (let r = grid.length + 1; r <= grid.length + 200; r++) data.getCell(r, 4).dataValidation = statusList;
+  } else {
+    data.views = [{ state: "frozen", xSplit: 2, ySplit: 1 }];
+    // The weekday of each day, as a note on its header.
+    for (const d of days) data.getCell(1, 4 + d.getUTCDate()).note = `${WEEKDAYS[d.getUTCDay()]} ${dmy(dayKey(d))}`;
+    for (let d = lastDay + 1; d <= GRID_DAYS; d++) data.getCell(1, 4 + d).note = `${MONTH_LONG[t.month - 1]} has ${lastDay} days`;
   }
   return { buffer: Buffer.from(await wb.xlsx.writeBuffer()), filename: `${filename}.xlsx`, contentType: XLSX_TYPE };
 }

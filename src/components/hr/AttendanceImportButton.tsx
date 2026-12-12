@@ -8,7 +8,7 @@ import { IconUpload } from "@/components/icons";
 
 const HINT: Record<"daily" | "monthly", string> = {
   daily: "Only this date. One row per employee: Status, In, Out and Note (Worked and Late are calculated).",
-  monthly: "A finished month, laid out vertically: one block per employee with their days running down the sheet (Status, In, Out, Note). The month still running is entered on Daily attendance.",
+  monthly: "A finished month as a grid: one row per employee and a column per day (Day1 … Day31), a status in each day (P, A, HD, OD, W, HO). The month still running is entered on Daily attendance.",
 };
 
 /** The latest month that has finished, for the dialog to open on when the screen shows the running one. */

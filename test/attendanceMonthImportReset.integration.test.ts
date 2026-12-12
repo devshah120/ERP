@@ -22,7 +22,7 @@ afterAll(async () => {
 const csvFile = (lines: string[]) => new File([`﻿${lines.join("\r\n")}\r\n`], "attendance.csv", { type: "text/csv" });
 const dmy = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
 
-describe("Monthly attendance: vertical import sheet and month reset", () => {
+describe("Monthly attendance: month grid import sheet and month reset", () => {
   let businessId: Types.ObjectId;
   let ctx: AuthContext;
   let empA: Types.ObjectId;
@@ -82,40 +82,37 @@ describe("Monthly attendance: vertical import sheet and month reset", () => {
     daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
   });
 
-  it("builds the monthly template vertically: one block per employee, days down the sheet, dates DD-MM-YYYY", async () => {
+  it("builds the monthly template as a month grid: one row per employee, Day1 … Day31 across", async () => {
     const { attendanceImportTemplate } = await import("@/lib/hr/attendanceImport");
     const t = await attendanceImportTemplate(ctx, { kind: "monthly", year, month }, "csv");
     const lines = t.buffer.toString("utf8").replace(/^﻿/, "").trim().split("\r\n");
 
-    expect(lines[0]).toMatch(/^Attendance — /);
-    const blockA = lines.indexOf("Employee Code,EMP-V-1,Employee Name,Asha Vertical");
-    const blockB = lines.indexOf("Employee Code,EMP-V-2,Employee Name,Bharat Vertical");
-    expect(blockA).toBeGreaterThan(0);
-    expect(blockB).toBeGreaterThan(blockA);
-    expect(lines[blockA + 1]).toBe("Date,Day,Status,In,Out,Worked,Late,Note");
-    expect(lines[blockA + 2].startsWith(`${dmy(key(1))},`)).toBe(true);
-    expect(lines[blockA + 1 + daysInMonth].startsWith(`${dmy(key(daysInMonth))},`)).toBe(true);
-    expect(lines.some((l) => /\d{4}-\d{2}-\d{2}/.test(l))).toBe(false); // no yyyy-mm-dd anywhere
+    const days = Array.from({ length: 31 }, (_, i) => `Day${i + 1}`);
+    expect(lines[0]).toBe(["EmpCode", "EmployeeName", "AttMonth", "AttYear", ...days].join(","));
+    const rowA = lines.find((l) => l.startsWith("EMP-V-1,"))!.split(",");
+    const rowB = lines.find((l) => l.startsWith("EMP-V-2,"))!.split(",");
+    expect(lines).toHaveLength(3);
+    expect(rowA.slice(0, 4)).toEqual(["EMP-V-1", "Asha Vertical", String(month), String(year)]);
+    expect(rowB).toHaveLength(35);
+    // Every day of the month is filled; the days past its end are blank.
+    expect(rowA.slice(4, 4 + daysInMonth).every((c) => ["P", "W", "HO"].includes(c))).toBe(true);
+    expect(rowA.slice(4 + daysInMonth).every((c) => c === "")).toBe(true);
   });
 
-  it("imports the filled-in vertical sheet, every day under the right employee", async () => {
+  it("imports the filled-in grid, every day under the right employee", async () => {
     const { attendanceImportTemplate, readAttendanceGrid, previewAttendanceImport, commitAttendanceImport } = await import("@/lib/hr/attendanceImport");
     const { parseImportGrid } = await import("@/lib/import/service");
     const target = { kind: "monthly" as const, year, month };
     const t = await attendanceImportTemplate(ctx, target, "csv");
     const lines = t.buffer.toString("utf8").replace(/^﻿/, "").trim().split("\r\n");
-    // Bharat was absent on the 2nd, with In / Out typed on the 3rd.
-    const blockB = lines.indexOf("Employee Code,EMP-V-2,Employee Name,Bharat Vertical");
-    const second = lines[blockB + 3].split(",");
-    second[2] = "A";
-    lines[blockB + 3] = second.join(",");
-    const third = lines[blockB + 4].split(",");
-    third[2] = "";
-    third[3] = "09:30";
-    third[4] = "18:45";
-    lines[blockB + 4] = third.join(",");
+    // Bharat was absent on the 2nd and on a half day on the 3rd.
+    const at = lines.findIndex((l) => l.startsWith("EMP-V-2,"));
+    const cells = lines[at].split(",");
+    cells[4 + 1] = "A";
+    cells[4 + 2] = "HD";
+    lines[at] = cells.join(",");
 
-    const sheet = readAttendanceGrid(await parseImportGrid(csvFile(lines)));
+    const sheet = readAttendanceGrid(await parseImportGrid(csvFile(lines)), { year, month });
     expect(sheet.rows).toHaveLength(daysInMonth * 2);
     expect(sheet.rows.every((r) => ["EMP-V-1", "EMP-V-2"].includes(r.cells["Employee Code"]))).toBe(true);
 
@@ -128,7 +125,29 @@ describe("Monthly attendance: vertical import sheet and month reset", () => {
     const { Attendance } = await import("@/models/hr");
     const { toDay } = await import("@/lib/hr/calendar");
     expect((await Attendance.findOne({ businessId, employeeId: empB, date: toDay(key(2)) }).lean<{ status: string }>())!.status).toBe("ABSENT");
-    expect((await Attendance.findOne({ businessId, employeeId: empB, date: toDay(key(3)) }).lean<{ checkIn: string; checkOut: string }>())).toMatchObject({ checkIn: "09:30", checkOut: "18:45" });
+    expect((await Attendance.findOne({ businessId, employeeId: empB, date: toDay(key(3)) }).lean<{ status: string }>())!.status).toBe("HALF_DAY");
+  });
+
+  it("still reads the vertical layout, and a grid upload keeps a day's saved In / Out", async () => {
+    const { attendanceImportTemplate, readAttendanceGrid, commitAttendanceImport } = await import("@/lib/hr/attendanceImport");
+    const { parseImportGrid } = await import("@/lib/import/service");
+    const { Attendance } = await import("@/models/hr");
+    const { toDay } = await import("@/lib/hr/calendar");
+    const target = { kind: "monthly" as const, year, month };
+    const vertical = readAttendanceGrid(
+      await parseImportGrid(csvFile(["Employee Code,EMP-V-2,Employee Name,Bharat Vertical", "Date,Day,Status,In,Out,Worked,Late,Note", `${dmy(key(4))},,P,09:30,18:45,,,typed`]))
+    );
+    expect(await commitAttendanceImport(ctx, target, vertical)).toMatchObject({ days: 1 });
+
+    // The grid has only a status: the 4th turned into a half day keeps its times and note.
+    const lines = (await attendanceImportTemplate(ctx, target, "csv")).buffer.toString("utf8").replace(/^﻿/, "").trim().split("\r\n");
+    const at = lines.findIndex((l) => l.startsWith("EMP-V-2,"));
+    const cells = lines[at].split(",");
+    expect(cells[4 + 3]).toBe("P");
+    cells[4 + 3] = "HD";
+    lines[at] = cells.join(",");
+    await commitAttendanceImport(ctx, target, readAttendanceGrid(await parseImportGrid(csvFile(lines)), { year, month }));
+    expect(await Attendance.findOne({ businessId, employeeId: empB, date: toDay(key(4)) }).lean()).toMatchObject({ status: "HALF_DAY", checkIn: "09:30", checkOut: "18:45", notes: "typed" });
   });
 
   it("still reads the older flat layout (one row per employee per day)", async () => {

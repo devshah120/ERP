@@ -92,7 +92,8 @@ export function shiftLengthMinutes(shift: Pick<ShiftRule, "startTime" | "endTime
 /**
  * Overtime of a day: time worked beyond the shift's length (09:30–18:30 is
  * 9 hours, so out at 19:00 after in at 09:30 is 30 minutes). Overtime below
- * the contractor's minimum is not counted. Always worked out, never typed in.
+ * the contractor's minimum is not counted. Worked out from the times; only a
+ * working day recorded without In / Out may carry overtime typed in (import).
  */
 export function dayOvertimeMinutes(shift: ShiftRule, checkIn: string, checkOut: string, minOvertimeMinutes = 0) {
   const { workedMinutes } = computeTimes(shift, checkIn, checkOut);
@@ -333,12 +334,15 @@ export const labourDayFields = {
   checkIn: hhmm,
   checkOut: hhmm,
   notes: z.string().trim().max(300).optional().default(""),
+  /** Overtime typed in (minutes), used only on a working day recorded without In / Out; otherwise calculated. */
+  overtimeMinutes: z.number().int().min(0).max(24 * 60).nullable().optional(),
 };
 
 /**
  * The write for one worker's day (a bulkWrite op) and its overtime: times and
  * overtime are worked out from the shift for working statuses and cleared
- * otherwise.
+ * otherwise. A working day without both In and Out takes the overtime typed in
+ * (`overtimeMinutes`), stored as `overtimeManual`.
  */
 export function labourDayOp(
   ctx: AuthContext,
@@ -346,12 +350,15 @@ export function labourDayOp(
   worker: AnyDoc,
   contractor: AnyDoc,
   date: Date,
-  row: { status: string; checkIn: string; checkOut: string; notes: string }
+  row: { status: string; checkIn: string; checkOut: string; notes: string; overtimeMinutes?: number | null }
 ) {
   const working = WORKING.has(row.status);
-  const t = working
-    ? dayOvertimeMinutes(workerShift(cal, worker, contractor), row.checkIn, row.checkOut, Number(contractor.minOvertimeMinutes ?? 0))
-    : { workedMinutes: 0, overtimeMinutes: 0 };
+  const manual = working && typeof row.overtimeMinutes === "number" && !(row.checkIn && row.checkOut);
+  const t = !working
+    ? { workedMinutes: 0, overtimeMinutes: 0 }
+    : manual
+      ? { workedMinutes: 0, overtimeMinutes: row.overtimeMinutes as number }
+      : dayOvertimeMinutes(workerShift(cal, worker, contractor), row.checkIn, row.checkOut, Number(contractor.minOvertimeMinutes ?? 0));
   return {
     overtimeMinutes: t.overtimeMinutes,
     op: {
@@ -365,7 +372,7 @@ export function labourDayOp(
             checkOut: working ? row.checkOut : "",
             workedMinutes: t.workedMinutes,
             overtimeMinutes: t.overtimeMinutes,
-            overtimeManual: false,
+            overtimeManual: manual,
             notes: row.notes,
             updatedBy: ctx.userId,
           },

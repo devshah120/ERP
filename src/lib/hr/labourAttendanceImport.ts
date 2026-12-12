@@ -27,7 +27,8 @@ import { businessTimeZone, type AnyDoc } from "./common";
  * The preview runs the same save as a dry run, so labour payroll locks, the rolls and the contractor a
  * worker works for behave exactly as on the screens. Unlike employees, a day nobody marked is not paid,
  * so the template never suggests "present": working days are left blank to be filled in. A day after
- * today can't be imported. Worked and Overtime are always calculated from In / Out and the shift.
+ * today can't be imported. Worked and Overtime are calculated from In / Out and the shift; a P / HD
+ * day given without In / Out takes the Overtime typed in (stored as `overtimeManual`).
  */
 
 export type LabourImportKind = "daily" | "monthly";
@@ -57,7 +58,7 @@ const COLUMNS: Column[] = [
   { header: "In", required: false, hint: "Check-in, HH:mm 24-hour (09:30). Needed unless a Status is given." },
   { header: "Out", required: false, hint: "Check-out, HH:mm 24-hour (18:30). Needed unless a Status is given. Earlier than In = night shift." },
   { header: "Worked", required: false, calculated: true, hint: "Calculated from In and Out — shown for reference, ignored on import." },
-  { header: "Overtime", required: false, calculated: true, hint: "Time beyond the shift's length (above the contractor's minimum) — calculated, ignored on import." },
+  { header: "Overtime", required: false, hint: "For a P / HD day without In / Out: the overtime worked — 2:30, 2h 30m, 150m or 2.5 (hours). With In and Out it is calculated from them (time beyond the shift's length, above the contractor's minimum) and this cell is ignored." },
   { header: "Note", required: false, hint: "Up to 300 characters." },
 ];
 
@@ -71,6 +72,22 @@ function span(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
+}
+
+/**
+ * Overtime typed into the sheet, in minutes: "2:30", "2h 30m", "2h", "150m" or decimal hours "2.5".
+ * "" when blank, null when it can't be read or is over 24 hours.
+ */
+export function parseOvertime(raw: string): number | "" | null {
+  const s = raw.trim().toLowerCase();
+  if (!s || s === "-" || s === "—") return "";
+  let minutes: number | null = null;
+  let hit: RegExpExecArray | null;
+  if ((hit = /^(\d{1,2}):([0-5]\d)(?::[0-5]\d)?$/.exec(s))) minutes = Number(hit[1]) * 60 + Number(hit[2]);
+  else if ((hit = /^(\d+)\s*h(?:rs?|ours?)?\s*(?:(\d+)\s*m(?:ins?|inutes?)?)?$/.exec(s))) minutes = Number(hit[1]) * 60 + Number(hit[2] ?? 0);
+  else if ((hit = /^(\d+)\s*m(?:ins?|inutes?)?$/.exec(s))) minutes = Number(hit[1]);
+  else if (/^\d+(\.\d+)?$/.test(s)) minutes = Math.round(Number(s) * 60);
+  return minutes !== null && minutes <= 24 * 60 ? minutes : null;
 }
 
 /** Case-insensitive access to a cell by header, trying each name given (In / Check In). */
@@ -109,6 +126,8 @@ interface DayEntry {
   checkIn: string;
   checkOut: string;
   notes: string;
+  /** Typed-in overtime (minutes) for a working day without In / Out. */
+  overtimeMinutes?: number;
 }
 
 interface Plan {
@@ -188,7 +207,7 @@ async function plan(ctx: AuthContext, t: LabourImportTarget, sheet: ParsedSheet)
     loadCalendar(ctx.businessId, start, end),
     ContractAttendance.find(
       { businessId: ctx.businessId, date: { $gte: start, $lte: end } },
-      { workerId: 1, contractorId: 1, date: 1, status: 1, checkIn: 1, checkOut: 1, notes: 1 }
+      { workerId: 1, contractorId: 1, date: 1, status: 1, checkIn: 1, checkOut: 1, notes: 1, overtimeMinutes: 1 }
     ).lean<AnyDoc[]>(),
   ]);
   const savedDays = new Map(saved.map((r) => [`${r.workerId}:${dayKey(toDay(r.date))}`, r]));
@@ -246,14 +265,17 @@ async function plan(ctx: AuthContext, t: LabourImportTarget, sheet: ParsedSheet)
     const statusCell = get("Status");
     const checkIn = parseClock(get("In", "Check In"));
     const checkOut = parseClock(get("Out", "Check Out"));
+    const otCell = parseOvertime(get("Overtime", "OT", "OT Hours", "Overtime Hours"));
     let status = readStatus(statusCell);
     if (status === null || (status && !LABOUR_STATUSES.has(status))) fail("Use P, A, HD, WO or HO (or Present, Absent, Half day, Weekly off, Holiday)", "Status");
     if (checkIn === null) fail("Not a time — use HH:mm, e.g. 09:30", "In");
     if (checkOut === null) fail("Not a time — use HH:mm, e.g. 18:30", "Out");
+    if (otCell === null) fail("Not an overtime — use 2:30, 2h 30m, 150m or 2.5 (hours), at most 24 hours", "Overtime");
     if (row.errors.length > 0 || !contractorId) continue;
 
     if (status === undefined && checkIn === "" && checkOut === "") {
-      row.summary = "Blank — left as it is";
+      if (typeof otCell === "number" && otCell > 0) fail("Give a Status (P or HD) for the day the overtime was worked", "Status");
+      else row.summary = "Blank — left as it is";
       continue;
     }
     if (status === undefined && (checkIn === "" || checkOut === "")) {
@@ -277,6 +299,15 @@ async function plan(ctx: AuthContext, t: LabourImportTarget, sheet: ParsedSheet)
     const inT = working ? (checkIn as string) : "";
     const outT = working ? (checkOut as string) : "";
     const notes = get("Note", "Notes").slice(0, 300);
+    // Typed-in overtime counts only on a working day without In / Out; with both times it is calculated.
+    const timed = Boolean(inT && outT);
+    if (!working && typeof otCell === "number" && otCell > 0) {
+      fail(`Overtime can only be given for a P or HD day, not ${CODE_OF[st] ?? st}`, "Overtime");
+      continue;
+    }
+    const typedOt = working && !timed && typeof otCell === "number" ? otCell : undefined;
+    const times = working && timed ? dayOvertimeMinutes(shift, inT, outT, Number(contractor.minOvertimeMinutes ?? 0)) : null;
+    const overtime = typedOt ?? times?.overtimeMinutes ?? 0;
 
     if (
       was &&
@@ -285,10 +316,11 @@ async function plan(ctx: AuthContext, t: LabourImportTarget, sheet: ParsedSheet)
       was.status === st &&
       (was.checkIn ?? "") === inT &&
       (was.checkOut ?? "") === outT &&
-      (was.notes ?? "") === notes
+      (was.notes ?? "") === notes &&
+      (was.overtimeMinutes ?? 0) === overtime
     ) {
       row.duplicate = true;
-      row.summary = `Already saved the same — ${CODE_OF[st] ?? st}${inT ? ` ${inT}–${outT}` : ""}`;
+      row.summary = `Already saved the same — ${CODE_OF[st] ?? st}${inT ? ` ${inT}–${outT}` : ""}${overtime ? ` · OT ${span(overtime)}` : ""}`;
       continue;
     }
     // A day already booked to a contractor they have left may stay there (as on the monthly sheet), nowhere else.
@@ -298,13 +330,12 @@ async function plan(ctx: AuthContext, t: LabourImportTarget, sheet: ParsedSheet)
       continue;
     }
 
-    const times = working && inT && outT ? dayOvertimeMinutes(shift, inT, outT, Number(contractor.minOvertimeMinutes ?? 0)) : null;
     row.summary = [
       `${CODE_OF[st] ?? st}${derived ? " (from the hours)" : ""}`,
       own.length > 1 || contractorCell ? String(contractor.name) : "",
       inT || outT ? `${inT || "—"}–${outT || "—"}` : "",
       times?.workedMinutes ? `worked ${span(times.workedMinutes)}` : "",
-      times?.overtimeMinutes ? `OT ${span(times.overtimeMinutes)}` : "",
+      overtime ? `OT ${span(overtime)}${typedOt !== undefined ? " (as given)" : ""}` : "",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -313,7 +344,7 @@ async function plan(ctx: AuthContext, t: LabourImportTarget, sheet: ParsedSheet)
     const group = groups.get(key) ?? { workerId: key, code: worker.workerCode as string, days: [] };
     groups.set(key, group);
     rowsOf.set(key, [...(rowsOf.get(key) ?? []), row]);
-    group.days.push({ date, contractorId, status: st, checkIn: inT, checkOut: outT, notes });
+    group.days.push({ date, contractorId, status: st, checkIn: inT, checkOut: outT, notes, ...(typedOt !== undefined ? { overtimeMinutes: typedOt } : {}) });
   }
 
   // The same checks as a save (rolls, contractor, payroll lock), nothing written.
@@ -346,8 +377,8 @@ async function plan(ctx: AuthContext, t: LabourImportTarget, sheet: ParsedSheet)
 const dailyInput = (t: LabourImportTarget, groups: Plan["groups"]) => ({
   date: t.date as string,
   rows: groups.map((g) => {
-    const { contractorId, status, checkIn, checkOut, notes } = g.days[0];
-    return { workerId: g.workerId, contractorId, status: status as never, checkIn, checkOut, notes };
+    const { contractorId, status, checkIn, checkOut, notes, overtimeMinutes } = g.days[0];
+    return { workerId: g.workerId, contractorId, status: status as never, checkIn, checkOut, notes, overtimeMinutes };
   }),
 });
 
@@ -355,7 +386,7 @@ const monthInput = (t: LabourImportTarget, g: Plan["groups"][number]) => ({
   workerId: g.workerId,
   year: t.year,
   month: t.month,
-  rows: g.days.map(({ date, contractorId, status, checkIn, checkOut, notes }) => ({ date, contractorId, status: status as never, checkIn, checkOut, notes })),
+  rows: g.days.map(({ date, contractorId, status, checkIn, checkOut, notes, overtimeMinutes }) => ({ date, contractorId, status: status as never, checkIn, checkOut, notes, overtimeMinutes })),
 });
 
 export async function previewLabourAttendanceImport(ctx: AuthContext, target: LabourImportTarget, sheet: ParsedSheet) {
@@ -470,8 +501,9 @@ export async function labourAttendanceImportTemplate(ctx: AuthContext, t: Labour
     "One row per worker per day. Keep the header row exactly as it is — columns are matched by header name.",
     "Rows are filled with what is already saved. Weekly offs and holidays are suggested; other days are blank — only marked days are paid, so fill in P / A / HD or the In / Out times.",
     "Status blank: it is worked out from In and Out against the worker's shift. A row with nothing in Status, In and Out is left as it is.",
+    "Overtime: for a P / HD day without In / Out, type the overtime worked (2:30, 2h 30m, 150m or 2.5 hours); it is saved as given. With In and Out it is calculated and this cell is ignored.",
     "Contractor Code: the contractor the day is booked to; it must be one the worker works for.",
-    "Worked and Overtime are calculated by the system from In / Out and the shift; they are shown for reference and ignored on import. Days in an approved labour payroll can't be changed.",
+    "Worked is calculated from In / Out and is ignored on import. Days in an approved labour payroll can't be changed.",
   ];
   lines.forEach((text, i) => (info.getCell(`A${3 + i}`).value = text));
   info.getColumn(1).width = 28;

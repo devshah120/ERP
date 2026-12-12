@@ -113,6 +113,36 @@ describe("Labour attendance import (real replica set)", () => {
     expect(again).toMatchObject({ duplicateRows: 3, validRows: 1, errorRows: 0 }); // the blank row: left as it is
   });
 
+  it("takes the Overtime typed in for a day given with a Status and no In / Out", async () => {
+    const { commitLabourAttendanceImport, previewLabourAttendanceImport, parseOvertime } = await import("@/lib/hr/labourAttendanceImport");
+    const { ContractAttendance } = await import("@/models/contractLabour");
+    expect([parseOvertime("2:30"), parseOvertime("2h 30m"), parseOvertime("150m"), parseOvertime("2.5"), parseOvertime("2h")]).toEqual([150, 150, 150, 150, 120]);
+    expect(parseOvertime("")).toBe("");
+    expect(parseOvertime("lots")).toBeNull();
+
+    const target = { kind: "monthly" as const, year: 2026, month: 10 };
+    const file = {
+      headers: [...HEADERS, "Overtime"],
+      rows: ([
+        { "Worker Code": "W-A", Date: "2026-10-03", Status: "P", Overtime: "2:30" },
+        { "Worker Code": "W-A", Date: "2026-10-05", Status: "HD", Overtime: "1.5" },
+        { "Worker Code": "W-A", Date: "2026-10-06", Status: "A", Overtime: "2" },
+        { "Worker Code": "W-A", Date: "2026-10-07", Overtime: "2" },
+        { "Worker Code": "W-A", Date: "2026-10-08", Status: "P", Overtime: "two" },
+      ] as Record<string, string>[]).map((cells, i) => ({ rowNumber: i + 2, cells })),
+    };
+    const preview = await previewLabourAttendanceImport(ctx, target, file);
+    expect(preview.rows.map((r) => r.errors.map((e) => e.column))).toEqual([[], [], ["Overtime"], ["Status"], ["Overtime"]]);
+    expect(preview.rows[0].summary).toContain("OT 2h 30m");
+
+    const ok = { ...file, rows: file.rows.slice(0, 2) };
+    expect(await commitLabourAttendanceImport(ctx, target, ok)).toMatchObject({ workers: 1, days: 2 });
+    const day = (d: number) => ContractAttendance.findOne({ businessId, workerId: worker.a, date: new Date(`2026-10-0${d}T00:00:00Z`) }).lean<Any>();
+    expect(await day(3)).toMatchObject({ status: "PRESENT", checkIn: "", overtimeMinutes: 150, overtimeManual: true });
+    expect(await day(5)).toMatchObject({ status: "HALF_DAY", overtimeMinutes: 90, overtimeManual: true });
+    expect(await previewLabourAttendanceImport(ctx, target, ok)).toMatchObject({ duplicateRows: 2 });
+  });
+
   it("builds a template that leaves unmarked working days blank", async () => {
     const { labourAttendanceImportTemplate } = await import("@/lib/hr/labourAttendanceImport");
     const t = await labourAttendanceImportTemplate(ctx, { kind: "monthly", year: 2026, month: 10, contractorId: con.shyam }, "csv");

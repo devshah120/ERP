@@ -421,9 +421,30 @@ export async function deleteChange(ctx: AuthContext, employeeId: string, changeI
 }
 
 /**
+ * Deduction settings. Payroll reads them as they stand at the end of the
+ * month (salaryForMonth), so a form edit dated today would miss a month that
+ * has ended but isn't approved yet: they apply from the first open month.
+ */
+const DEDUCTION_FIELDS: readonly string[] = ["pfApplicable", "esiApplicable", "ptApplicable", "professionalTax", "monthlyTds"];
+
+/** First day of the month after the employee's last approved / paid payslip (their joining day when none). */
+async function firstOpenPayrollDay(businessId: Types.ObjectId, emp: AnyDoc, session: ClientSession): Promise<Date> {
+  const joined = toDay(emp.dateOfJoining);
+  const last = await Payslip.findOne({ businessId, employeeId: emp._id, status: { $in: ["APPROVED", "PAID"] } }, { year: 1, month: 1 })
+    .sort({ year: -1, month: -1 })
+    .session(session)
+    .lean<{ year: number; month: number }>();
+  if (!last) return joined;
+  const next = new Date(Date.UTC(last.year, last.month, 1)); // month is 1-based, so this is the 1st of the next month
+  return next > joined ? next : joined;
+}
+
+/**
  * Hook for the generic employee form: a new employee starts their history,
  * and an edit that touches tracked fields is logged as a correction from
- * today instead of silently overwriting the record.
+ * today instead of silently overwriting the record. Deduction settings
+ * (PF / ESI / PT / TDS) go back to the first month whose payroll isn't
+ * approved, so regenerating that payroll follows the form.
  */
 export async function recordFormWrite(ctx: AuthContext, kind: "CREATE" | "UPDATE", doc: AnyDoc, before?: AnyDoc) {
   if (kind === "CREATE") {
@@ -439,20 +460,48 @@ export async function recordFormWrite(ctx: AuthContext, kind: "CREATE" | "UPDATE
   const today = todayIn(await businessTimeZone(ctx.businessId));
   const joined = toDay(doc.dateOfJoining);
   const effective = today < joined ? joined : today;
+  const base = { businessId: ctx.businessId, employeeId: doc._id, changeType: "CORRECTION", source: "FORM", applied: true, createdBy: ctx.userId, updatedBy: ctx.userId };
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
       await ensureBaseline(ctx.businessId, before, ctx.userId, session);
+      let rest: TrackedField[] = changed;
+
+      const deductions = changed.filter((f) => DEDUCTION_FIELDS.includes(f));
+      const from = deductions.length > 0 ? await firstOpenPayrollDay(ctx.businessId, doc, session) : effective;
+      if (from < effective) {
+        rest = changed.filter((f) => !DEDUCTION_FIELDS.includes(f));
+        const changes = await loadChanges(ctx.businessId, doc._id, session);
+        const prior = changeAsOf(changes, from) ?? changes[0];
+        const values = snapshotOf(prior.values);
+        for (const f of deductions) values[f] = now[f];
+        const differs = deductions.filter((f) => norm(f, prior.values?.[f]) !== norm(f, now[f]));
+        if (differs.length > 0) {
+          await EmploymentChange.create([{ ...base, effectiveDate: from, values, changedFields: differs, reason: "Edited on the employee record (deductions apply from the first month not yet approved)" }], { session });
+        }
+        // Changes from then until today give way to the form, which is how the record stands now.
+        for (const c of changes.filter((x) => toDay(x.effectiveDate) > from && toDay(x.effectiveDate) <= effective)) {
+          const own = (c.changedFields ?? []) as string[];
+          const left = own.filter((f) => !deductions.includes(f as TrackedField));
+          if (c.source === "FORM" && own.length > 0 && left.length === 0) {
+            await EmploymentChange.deleteOne({ _id: c._id, businessId: ctx.businessId }, { session });
+            continue;
+          }
+          const set: Record<string, unknown> = Object.fromEntries(deductions.map((f) => [`values.${f}`, now[f]]));
+          if (left.length !== own.length) set.changedFields = left;
+          await EmploymentChange.updateOne({ _id: c._id, businessId: ctx.businessId }, { $set: set }, { session });
+        }
+        await propagate(ctx.businessId, changes.filter((c) => toDay(c.effectiveDate) > effective), deductions, (f) => now[f as TrackedField], session);
+      }
+
+      if (rest.length === 0) return;
       const changes = await loadChanges(ctx.businessId, doc._id, session);
       const prior = changeAsOf(changes, effective) ?? changes[0];
       const values = snapshotOf(prior.values);
-      for (const f of changed) values[f] = now[f];
-      await EmploymentChange.create(
-        [{ businessId: ctx.businessId, employeeId: doc._id, effectiveDate: effective, changeType: "CORRECTION", values, changedFields: changed, reason: "Edited on the employee record", source: "FORM", applied: true, createdBy: ctx.userId, updatedBy: ctx.userId }],
-        { session }
-      );
+      for (const f of rest) values[f] = now[f];
+      await EmploymentChange.create([{ ...base, effectiveDate: effective, values, changedFields: rest, reason: "Edited on the employee record" }], { session });
       const later = changes.filter((c) => toDay(c.effectiveDate) > effective);
-      await propagate(ctx.businessId, later, changed, (f) => now[f as TrackedField], session);
+      await propagate(ctx.businessId, later, rest, (f) => now[f as TrackedField], session);
     });
   } finally {
     await session.endSession();

@@ -485,6 +485,21 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
       ["CORRECTION", "12000.00->13000.00"],
       ["JOINED", ""],
     ]);
+
+    // Unticking PF on the form reaches back to November (the first month not approved), so its payroll leaves PF out.
+    const pfOn = await Employee.findById(emp.ravi);
+    const pfOff = await Employee.findByIdAndUpdate(emp.ravi, { pfApplicable: false }, { new: true });
+    await recordFormWrite(ctx, "UPDATE", pfOff, pfOn);
+    const pfChange = await EmploymentChange.findOne({ businessId, employeeId: emp.ravi, changedFields: "pfApplicable" }).lean<{ effectiveDate: Date }>();
+    expect(pfChange!.effectiveDate.toISOString().slice(0, 10)).toBe("2026-11-01");
+    const novAgain = await createRun(ctx, { month: 11, year: 2026, notes: "" });
+    const raviNov = await Payslip.findOne({ businessId, payrollRunId: novAgain.id, employeeId: emp.ravi }).lean<{ deductions: { code: string }[]; employerContributions: { code: string }[] }>();
+    expect(raviNov!.deductions.map((l) => l.code)).not.toContain("PF");
+    expect(raviNov!.employerContributions.map((l) => l.code)).not.toContain("PF_ER");
+    await cancelRun(ctx, novAgain.id, "Test run");
+    await Employee.updateOne({ _id: emp.ravi }, { pfApplicable: true });
+    await EmploymentChange.deleteOne({ businessId, employeeId: emp.ravi, changedFields: "pfApplicable" });
+    await EmploymentChange.updateMany({ businessId, employeeId: emp.ravi }, { "values.pfApplicable": true });
   });
 
   it("adds variable pay to payroll, leaves held salaries out and imports amounts from a sheet", async () => {

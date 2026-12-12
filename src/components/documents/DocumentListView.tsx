@@ -310,7 +310,7 @@ export default function DocumentListView({ config }: { config: DocumentUi }) {
         key: "view",
         label: "View",
         icon: <IconEye />,
-        href: `${config.basePath}/${id}`,
+        href: `${config.basePath}/${id}?mode=view`,
         primary: true,
       },
       {

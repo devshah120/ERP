@@ -26,6 +26,7 @@ import {
   IconSave,
   IconClose,
   IconLock,
+  IconEdit,
   IconPercent,
   IconCopy,
   IconChevronDown,
@@ -100,8 +101,10 @@ export default function DocumentFormView({ config, recordId }: { config: Documen
   const router = useRouter();
   const toast = useToast();
   const searchParams = useSearchParams();
-  const { me } = useAuth();
+  const { me, hasPermission } = useAuth();
   const isEdit = Boolean(recordId);
+  /** View mode (`?mode=view`, the list's eye): the document shown read-only, with a link to edit it. */
+  const viewMode = isEdit && searchParams.get("mode") === "view";
   /** Copy: prefill a brand-new draft from an existing document of this type. */
   const copyFromId = searchParams.get("copyFrom");
 
@@ -345,7 +348,8 @@ export default function DocumentFormView({ config, recordId }: { config: Documen
     );
   const preview = computeTotals(computed, shippingCharge || "0");
 
-  const readOnly = isEdit && record?.canEdit === false;
+  const locked = isEdit && record?.canEdit === false;
+  const readOnly = locked || viewMode;
 
   // --- field placement --------------------------------------------------
   // Where each field goes is decided by buildFormLayout, so the rules are
@@ -841,7 +845,17 @@ export default function DocumentFormView({ config, recordId }: { config: Documen
 
       {error && <div className="banner bannerError" style={{ margin: "0.9rem 0" }}>{error}</div>}
       {success && <div className="banner bannerSuccess" style={{ margin: "0.9rem 0" }}>{success}</div>}
-      {readOnly && (
+      {viewMode && !locked && (
+        <div className="banner bannerInfo" style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+          <span style={{ flex: 1 }}>Viewing this {config.singular.toLowerCase()}. Nothing can be changed here.</span>
+          {hasPermission(`${config.key}.edit`) && (
+            <Link href={`${config.basePath}/${recordId}`} className="button buttonPrimary buttonSm">
+              <IconEdit /> Edit
+            </Link>
+          )}
+        </div>
+      )}
+      {locked && (
         <div className="banner bannerLocked">
           <IconLock />
           <span>

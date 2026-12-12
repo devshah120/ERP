@@ -292,7 +292,7 @@ export default function ResourceListView({ config }: { config: ResourceUi }) {
     const id = record.id;
     const name = String(record.name ?? id);
     return [
-      { key: "view", label: "View", icon: <IconEye />, href: `${config.basePath}/${id}`, primary: true },
+      { key: "view", label: "View", icon: <IconEye />, href: `${config.basePath}/${id}?mode=view`, primary: true },
       {
         key: "edit",
         label: "Edit",

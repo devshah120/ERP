@@ -17884,3 +17884,26 @@ td .badge svg {
     page-break-after: auto;
   }
 }
+
+/* Rich text in a view-only form: the text without its toolbar. */
+.rte[data-readonly] .rteToolbar {
+  display: none;
+}
+
+/* View-only record form: the fields read as values, not greyed-out inputs. */
+.formFieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+/* MUI dropdowns are not native inputs, so the disabled fieldset alone doesn't stop them opening. */
+.formFieldset:disabled {
+  pointer-events: none;
+}
+.formFieldset:disabled .input,
+.formFieldset:disabled .select,
+.formFieldset:disabled textarea {
+  color: var(--text-primary);
+  cursor: default;
+}

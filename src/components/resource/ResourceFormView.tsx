@@ -25,7 +25,7 @@ import { SkeletonBlock } from "@/components/ui/States";
 import DeleteDialog from "@/components/resource/DeleteDialog";
 import { useToast } from "@/components/ui/Toast";
 import { MODULE_DESCRIPTIONS } from "@/lib/ui/moduleDescriptions";
-import { IconArrowLeft, IconTrash } from "@/components/icons";
+import { IconArrowLeft, IconEdit, IconTrash } from "@/components/icons";
 import { useShortcutScope, useUnsavedChangesWarning } from "@/lib/shortcuts/ShortcutProvider";
 import { useAuth } from "@/app/(app)/AuthProvider";
 import Select from "@/components/ui/Select";
@@ -184,6 +184,9 @@ export default function ResourceFormView({
   const searchParams = useSearchParams();
   const isEdit = Boolean(recordId);
   const { hasPermission } = useAuth();
+  /** View mode (`?mode=view`, the list's eye): the record shown read-only, with an Edit button. */
+  const readOnly = isEdit && searchParams.get("mode") === "view";
+  const canEdit = hasPermission(config.permissions?.edit ?? `${config.key}.edit`);
   /** The sections this form shows: create-only sections are left out of an edit, permission-gated sections and fields without the permission. */
   const view = useMemo<ResourceUi>(() => {
     const allowed = (perms?: string[]) => (perms ?? []).every((p) => hasPermission(p));
@@ -335,7 +338,7 @@ export default function ResourceFormView({
 
   useShortcutScope({
     onSave: () => {
-      if (!submitting) handleSubmit();
+      if (!submitting && !readOnly) handleSubmit();
     },
   });
 
@@ -709,6 +712,7 @@ export default function ResourceFormView({
               onChange={(html) => updateField(field.name, html)}
               fields={field.richText?.fields}
               invalid={Boolean(error)}
+              readOnly={readOnly}
             />
           );
         case "multiReference":
@@ -914,25 +918,41 @@ export default function ResourceFormView({
           )
         }
         description={
-          isEdit
-            ? `Changes apply to new documents. Documents already raised keep the details they were created with.`
-            : MODULE_DESCRIPTIONS[config.key]
+          readOnly
+            ? `Viewing this ${singularLower}. Choose Edit to make changes.`
+            : isEdit
+              ? `Changes apply to new documents. Documents already raised keep the details they were created with.`
+              : MODULE_DESCRIPTIONS[config.key]
         }
         help={config.help}
         actions={
-          isEdit && (
-            <Button
-              variant="outlined"
-              color="error"
-              size="small"
-              onClick={() => setConfirmDelete(true)}
-              disabled={deleting}
-              startIcon={<IconTrash />}
-              sx={{ textTransform: "none", fontWeight: 600 }}
-            >
-              Delete
-            </Button>
-          )
+          readOnly
+            ? canEdit && (
+                <Button
+                  component={Link}
+                  href={`${config.basePath}/${recordId}`}
+                  variant="contained"
+                  size="small"
+                  startIcon={<IconEdit />}
+                  disableElevation
+                  sx={{ textTransform: "none", fontWeight: 600 }}
+                >
+                  Edit
+                </Button>
+              )
+            : isEdit && (
+                <Button
+                  variant="outlined"
+                  color="error"
+                  size="small"
+                  onClick={() => setConfirmDelete(true)}
+                  disabled={deleting}
+                  startIcon={<IconTrash />}
+                  sx={{ textTransform: "none", fontWeight: 600 }}
+                >
+                  Delete
+                </Button>
+              )
         }
       />
 
@@ -955,18 +975,49 @@ export default function ResourceFormView({
               </Alert>
             )}
 
-            {view.sections.map((section) => (
-              <section key={section.label} id={sectionId(section.label)} className="formSection">
-                <div className="formSectionHead">
-                  <h2 className="formSectionTitle">{section.label}</h2>
-                  {(section.description ?? SECTION_HINTS[section.label]) && <p className="formSectionDesc">{section.description ?? SECTION_HINTS[section.label]}</p>}
-                </div>
-                <div className="formSectionBody">
-                  <div className="formGrid">{section.fields.map(renderField)}</div>
-                </div>
-              </section>
-            ))}
+            {/* View mode: a disabled fieldset turns every field inside read-only. */}
+            <fieldset className="formFieldset" disabled={readOnly}>
+              {view.sections.map((section) => (
+                <section key={section.label} id={sectionId(section.label)} className="formSection">
+                  <div className="formSectionHead">
+                    <h2 className="formSectionTitle">{section.label}</h2>
+                    {(section.description ?? SECTION_HINTS[section.label]) && <p className="formSectionDesc">{section.description ?? SECTION_HINTS[section.label]}</p>}
+                  </div>
+                  <div className="formSectionBody">
+                    <div className="formGrid">{section.fields.map(renderField)}</div>
+                  </div>
+                </section>
+              ))}
+            </fieldset>
 
+            {readOnly ? (
+              <div className="formActionsBar">
+                <span className="formActionsNote">View only</span>
+                <Button
+                  component={Link}
+                  href={config.basePath}
+                  variant="outlined"
+                  color="inherit"
+                  size="small"
+                  sx={{ textTransform: "none", fontWeight: 600 }}
+                >
+                  Close
+                </Button>
+                {canEdit && (
+                  <Button
+                    component={Link}
+                    href={`${config.basePath}/${recordId}`}
+                    variant="contained"
+                    size="small"
+                    startIcon={<IconEdit />}
+                    disableElevation
+                    sx={{ textTransform: "none", fontWeight: 600 }}
+                  >
+                    Edit
+                  </Button>
+                )}
+              </div>
+            ) : (
             <div className="formActionsBar">
               <span className="formActionsNote">
                 {dirty ? "Unsaved changes" : isEdit ? "All changes saved" : "Fields marked * are required"}
@@ -994,6 +1045,7 @@ export default function ResourceFormView({
                 {submitting ? "Saving…" : isEdit ? "Save changes" : `Create ${singularLower}`}
               </Button>
             </div>
+            )}
           </div>
         </div>
       </form>

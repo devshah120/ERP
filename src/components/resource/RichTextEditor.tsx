@@ -186,12 +186,15 @@ export default function RichTextEditor({
   onChange,
   fields = "letter",
   invalid,
+  readOnly,
 }: {
   id: string;
   value: string;
   onChange: (html: string) => void;
   fields?: string;
   invalid?: boolean;
+  /** Shows the text without the toolbar and without editing (view mode). */
+  readOnly?: boolean;
 }) {
   const editorRef = useRef<HTMLDivElement>(null);
   const savedRange = useRef<Range | null>(null);
@@ -325,7 +328,7 @@ export default function RichTextEditor({
   }, [groups, search]);
 
   return (
-    <div className="rte" data-invalid={invalid || undefined}>
+    <div className="rte" data-invalid={invalid || undefined} data-readonly={readOnly || undefined}>
       <div className="rteToolbar" role="toolbar" aria-label="Formatting">
         <div className="rteGroup">
           <ToolMenu label="Style" width="7.5rem" options={BLOCKS} onOpen={rememberSelection} onPick={(v) => run("formatBlock", v)} />
@@ -419,8 +422,9 @@ export default function RichTextEditor({
           id={id}
           ref={editorRef}
           className="rtePage"
-          contentEditable
+          contentEditable={!readOnly}
           suppressContentEditableWarning
+          aria-readonly={readOnly || undefined}
           role="textbox"
           aria-multiline="true"
           aria-invalid={invalid || undefined}

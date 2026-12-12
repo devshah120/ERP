@@ -39,6 +39,12 @@ interface PreviewRow {
   duplicate?: boolean;
 }
 
+type RowStatus = "READY" | "DUPLICATE" | "ERROR";
+
+function rowStatus(r: PreviewRow): RowStatus {
+  return r.errors.length > 0 ? "ERROR" : r.duplicate ? "DUPLICATE" : "READY";
+}
+
 interface PreviewResult {
   title: string;
   totalRows: number;
@@ -84,6 +90,8 @@ export default function ImportDialog({
   const [file, setFile] = useState<File | null>(null);
   const toast = useToast();
   const [preview, setPreview] = useState<PreviewResult | null>(null);
+  /** Which rows the preview table shows: all, or one status (clicking a count chip). */
+  const [show, setShow] = useState<RowStatus | "ALL">("ALL");
   const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -172,6 +180,8 @@ export default function ImportDialog({
       const body = await res.json().catch(() => ({}));
       if (!body?.success) throw new Error(body?.message ?? `Preview failed (${res.status})`);
       setPreview(body.data);
+      // Rows with errors are what needs attention, so a file with any opens on them.
+      setShow(body.data?.errorRows > 0 ? "ERROR" : "ALL");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Preview failed");
     } finally {
@@ -369,10 +379,32 @@ export default function ImportDialog({
         {preview && (
           <Box>
             <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 2 }}>
-              <Chip label={`Total: ${preview.totalRows}`} size="small" variant="outlined" />
-              <Chip label={`Ready: ${preview.validRows}`} size="small" color="success" />
-              <Chip label={`Duplicates: ${preview.duplicateRows}`} size="small" color="warning" />
-              <Chip label={`Errors: ${preview.errorRows}`} size="small" color="error" />
+              {(
+                [
+                  { key: "ALL", label: `Total: ${preview.totalRows}`, color: "default", count: preview.totalRows },
+                  { key: "READY", label: `Ready: ${preview.validRows}`, color: "success", count: preview.validRows },
+                  { key: "DUPLICATE", label: `Duplicates: ${preview.duplicateRows}`, color: "warning", count: preview.duplicateRows },
+                  { key: "ERROR", label: `Errors: ${preview.errorRows}`, color: "error", count: preview.errorRows },
+                ] as const
+              ).map((c) => {
+                const active = show === c.key;
+                return (
+                  <Chip
+                    key={c.key}
+                    label={c.label}
+                    size="small"
+                    color={c.color}
+                    // The chosen filter is filled, the others outlined; a chip with nothing behind it can't be chosen.
+                    variant={active ? "filled" : "outlined"}
+                    onClick={c.count > 0 || c.key === "ALL" ? () => setShow(c.key) : undefined}
+                    aria-pressed={active}
+                    sx={{ fontWeight: active ? 700 : 500 }}
+                  />
+                );
+              })}
+              <Typography variant="caption" color="text.secondary" sx={{ alignSelf: "center", ml: 0.5 }}>
+                {show === "ALL" ? "Click a count to show only those rows" : "Showing only these rows · click Total for all"}
+              </Typography>
             </Box>
 
             {preview.missingHeaders.length > 0 && (
@@ -410,7 +442,8 @@ export default function ImportDialog({
                 </TableHead>
                 <TableBody>
                   {preview.rows.map((r, index) => {
-                    const status = r.errors.length > 0 ? "ERROR" : r.duplicate ? "DUPLICATE" : "READY";
+                    const status = rowStatus(r);
+                    if (show !== "ALL" && status !== show) return null;
                     const chipColor = status === "ERROR" ? "error" : status === "DUPLICATE" ? "warning" : "success";
 
                     return (

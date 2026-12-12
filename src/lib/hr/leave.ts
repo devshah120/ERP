@@ -8,7 +8,7 @@ import { hasPermission, type AuthContext } from "@/lib/auth/context";
 import { toDay, dayKey, loadCalendar, shiftFor, workingDays, todayIn } from "./calendar";
 import { attendancePolicy, assertLeaveCancellable } from "./attendancePolicy";
 import { assertPayrollOpen, type ApprovedRun } from "./attendance";
-import { approvalTurnFor, approvalGate, openApproval, cancelApproval, approvalFingerprint, holdForApproval } from "@/lib/approvals/service";
+import { approvalTurnFor, approvalGate, openApproval, cancelApproval, approvalFingerprint, holdForApproval, approvalActive } from "@/lib/approvals/service";
 import { addColumnFilters, refName } from "@/lib/table/serverFilters";
 import { nextHrNumber, findEmployee, selfEmployee, employeeLabels, employeeWhere, objectId, escapeRegex, pageQuery, businessTimeZone, type AnyDoc } from "./common";
 
@@ -302,6 +302,109 @@ async function loadApp(ctx: AuthContext, id: string) {
   return app;
 }
 
+/** Writes an approved request onto the attendance sheet: each working day it covers becomes leave. */
+async function markLeaveDays(ctx: AuthContext, app: AnyDoc, emp: AnyDoc, type: AnyDoc, dates: Date[], session: mongoose.ClientSession) {
+  const isPaid = type.isPaid !== false;
+  for (const d of dates) {
+    await Attendance.updateOne(
+      { businessId: ctx.businessId, employeeId: emp._id, date: d },
+      {
+        $set: {
+          status: app.halfDay ? "HALF_DAY" : "LEAVE",
+          source: "LEAVE",
+          leaveApplicationId: app._id,
+          leaveIsPaid: isPaid,
+          notes: `${type.code} · ${app.leaveNumber}`,
+          updatedBy: ctx.userId,
+          ...(app.halfDay ? {} : { checkIn: "", checkOut: "", workedMinutes: 0, lateMinutes: 0, overtimeMinutes: 0 }),
+        },
+        $setOnInsert: { createdBy: ctx.userId },
+      },
+      { upsert: true, session }
+    );
+  }
+}
+
+/**
+ * Whether leave the signed-in user enters for an employee (from an attendance upload) is approved at
+ * once: they decide anyone's leave, no leave approval scheme is active, and it isn't their own leave
+ * (the Owner excepted). Otherwise it is filed as a pending request for the usual approvers.
+ */
+export async function approvesEnteredLeave(ctx: AuthContext, employeeIds: string[]): Promise<Set<string>> {
+  if (!decidesAnyone(ctx) || (await approvalActive(ctx.businessId, "hr-leave"))) return new Set();
+  const mine = actsForOthers(ctx) ? null : await ownEmployeeId(ctx);
+  return new Set(employeeIds.filter((id) => id !== mine));
+}
+
+/**
+ * Leave written in an attendance upload (L, or a leave type's code): a leave request for the days,
+ * approved at once (and put on the attendance sheet) when `approve`, else pending for the approvers.
+ * Runs the same checks as applying (working days, overlap, balance) and approving (payroll lock).
+ */
+export async function fileEnteredLeave(
+  ctx: AuthContext,
+  input: { employeeId: string; leaveTypeId: string; fromDate: string; toDate: string; approve: boolean; reason: string }
+) {
+  const emp = await findEmployee(ctx.businessId, input.employeeId);
+  const type = await LeaveType.findOne({ _id: input.leaveTypeId, businessId: ctx.businessId, deletedAt: null, status: "ACTIVE" }).lean<AnyDoc>();
+  if (!type) throw AppError.badRequest("Choose an active leave type", "LEAVE_TYPE_NOT_FOUND");
+  const from = toDay(input.fromDate);
+  const to = toDay(input.toDate);
+  const { dates, count } = await leaveDays(ctx.businessId, emp, from, to, false);
+  if (count <= 0) throw AppError.badRequest(`${emp.employeeCode}: those dates are all weekly offs or holidays`, "NO_WORKING_DAYS");
+  await assertPayrollOpen(ctx.businessId, dates);
+  const overlap = await LeaveApplication.findOne({ businessId: ctx.businessId, employeeId: emp._id, status: { $in: ["PENDING", "APPROVED"] }, fromDate: { $lte: to }, toDate: { $gte: from } }).lean<AnyDoc>();
+  if (overlap) throw AppError.conflict(`${emp.employeeCode}: these dates overlap leave request ${overlap.leaveNumber}`, "LEAVE_OVERLAP");
+  const balance = (await balancesFor(ctx.businessId, [emp._id], from.getUTCFullYear())).get(String(emp._id))?.find((b) => b.leaveTypeId === String(type._id));
+  if (balance && !balance.allowNegative && balance.available - balance.pending < count) {
+    throw AppError.badRequest(`${emp.employeeCode}: not enough ${type.name} — ${balance.available - balance.pending} day(s) left, ${count} needed.`, "INSUFFICIENT_BALANCE");
+  }
+
+  const leaveNumber = await nextHrNumber(ctx.businessId, "HR_LEAVE", "LV");
+  const base = {
+    businessId: ctx.businessId,
+    leaveNumber,
+    employeeId: emp._id,
+    leaveTypeId: type._id,
+    fromDate: from,
+    toDate: to,
+    halfDay: false,
+    days: count,
+    reason: input.reason,
+    appliedByUserId: ctx.userId,
+    createdBy: ctx.userId,
+    updatedBy: ctx.userId,
+  };
+  let app: AnyDoc;
+  if (input.approve) {
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        [app] = await LeaveApplication.create(
+          [{ ...base, status: "APPROVED", decidedByUserId: ctx.userId, decidedAt: new Date(), decidedAs: "HR", decisionNote: input.reason }],
+          { session }
+        );
+        await markLeaveDays(ctx, app, emp, type, dates, session);
+      });
+    } finally {
+      await session.endSession();
+    }
+  } else {
+    app = await LeaveApplication.create({ ...base, status: "PENDING" });
+    await openApproval(ctx, "hr-leave", leaveApprovalRecord(app));
+  }
+  await recordAudit({
+    businessId: ctx.businessId,
+    userId: ctx.userId,
+    action: "CREATE",
+    module: "hr.leave",
+    documentType: "LeaveApplication",
+    documentId: app!._id,
+    newValue: { leaveNumber, days: count, status: input.approve ? "APPROVED" : "PENDING", source: "ATTENDANCE_IMPORT" },
+  });
+  return { id: String(app!._id), leaveNumber, days: count, status: input.approve ? "APPROVED" : "PENDING" };
+}
+
 /**
  * Approves a pending request and marks each working day it covers as leave
  * on the attendance sheet, in one transaction so the two never disagree.
@@ -325,28 +428,10 @@ export async function approveLeave(ctx: AuthContext, id: string, note: string, o
     throw AppError.badRequest(`Not enough ${type.name} left to approve: ${balance.available} day(s) available, ${app.days} requested.`, "INSUFFICIENT_BALANCE");
   }
 
-  const isPaid = type.isPaid !== false;
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
-      for (const d of dates) {
-        await Attendance.updateOne(
-          { businessId: ctx.businessId, employeeId: emp._id, date: d },
-          {
-            $set: {
-              status: app.halfDay ? "HALF_DAY" : "LEAVE",
-              source: "LEAVE",
-              leaveApplicationId: app._id,
-              leaveIsPaid: isPaid,
-              notes: `${type.code} · ${app.leaveNumber}`,
-              updatedBy: ctx.userId,
-              ...(app.halfDay ? {} : { checkIn: "", checkOut: "", workedMinutes: 0, lateMinutes: 0, overtimeMinutes: 0 }),
-            },
-            $setOnInsert: { createdBy: ctx.userId },
-          },
-          { upsert: true, session }
-        );
-      }
+      await markLeaveDays(ctx, app, emp, type, dates, session);
       app.set({ status: "APPROVED", decidedByUserId: ctx.userId, decidedAt: new Date(), decidedAs: opts.asManager ? "MANAGER" : "HR", decisionNote: note, updatedBy: ctx.userId });
       await app.save({ session });
     });

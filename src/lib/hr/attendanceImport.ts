@@ -5,12 +5,13 @@ import type { AuthContext } from "@/lib/auth/context";
 import { parseDay, type ParsedGrid, type ParsedSheet } from "@/lib/import/service";
 import { dmy } from "@/lib/format/excelDate";
 import type { ImportPreviewResult, ImportPreviewRow, ImportRowError } from "@/lib/import/types";
-import { Attendance } from "@/models/hr";
+import { Attendance, LeaveApplication, LeaveType } from "@/models/hr";
 import { dayKey, dayKind, eachDay, employeesDuring, loadCalendar, monthRange, ruleOn, shiftFor, toDay, todayIn } from "./calendar";
-import { computeTimes, saveDailySheet, saveEmployeeMonth, statusFromHours } from "./attendance";
+import { assertPayrollOpen, computeTimes, saveDailySheet, saveEmployeeMonth, statusFromHours } from "./attendance";
 import { attendancePolicy, dayStatusFromHours, roundingOf } from "./attendancePolicy";
 import { isHeld } from "@/lib/approvals/catalog";
 import { businessTimeZone, type AnyDoc } from "./common";
+import { approvesEnteredLeave, balancesFor, fileEnteredLeave, type LeaveBalance } from "./leave";
 
 /*
  * Attendance import, the same flow as the Employee import (download an Excel or CSV template, fill it,
@@ -62,7 +63,7 @@ const COLUMNS: Column[] = [
   { header: "Employee Code", required: true, hint: "Code of an employee on the rolls that day. Leave as it is." },
   { header: "Employee Name", required: false, hint: "For your reference only — ignored on import." },
   { header: "Date", required: true, hint: "DD-MM-YYYY. Can't be after today." },
-  { header: "Status", required: false, hint: "P present · A absent · HD half day · OD on duty · WO weekly off · HO holiday. Blank = worked out from In and Out against the employee's shift." },
+  { header: "Status", required: false, hint: "P present · A absent · HD half day · OD on duty · WO weekly off · HO holiday · L loss of pay (or a paid leave type's code, e.g. CL). Blank = worked out from In and Out against the employee's shift." },
   { header: "In", required: false, hint: "Check-in, HH:mm 24-hour (09:30). Needed unless a Status is given." },
   { header: "Out", required: false, hint: "Check-out, HH:mm 24-hour (18:30). Needed unless a Status is given. Earlier than In = night shift." },
   { header: "Worked", required: false, calculated: true, hint: "Calculated from In and Out — shown for reference, ignored on import." },
@@ -87,7 +88,7 @@ const GRID_COLUMNS: Column[] = [
   ...Array.from({ length: GRID_DAYS }, (_, i): Column => ({
     header: `Day${i + 1}`,
     required: false,
-    hint: i === 0 ? "Day1 … Day31: P present · A absent · HD half day · OD on duty · W weekly off · HO holiday. Grey cells are not days of the month or of the employee's time on the rolls." : "",
+    hint: i === 0 ? "Day1 … Day31: P present · A absent · HD half day · OD on duty · W weekly off · HO holiday · L loss of pay (or a paid leave type's code, e.g. CL). Grey cells are not days of the month or of the employee's time on the rolls." : "",
   })),
 ];
 
@@ -205,8 +206,17 @@ const STATUS_WORDS: Record<string, string> = {
 const CODE_OF: Record<string, string> = { PRESENT: "P", ABSENT: "A", HALF_DAY: "HD", ON_DUTY: "OD", WEEKLY_OFF: "WO", HOLIDAY: "HO", LEAVE: "L" };
 const WORKING = new Set(["PRESENT", "HALF_DAY", "ON_DUTY"]);
 
-/** "L" / "Leave": approved leave comes from a leave request, so the row is read but never written. */
-const isLeaveWord = (v: string) => /^(l|leave|pl|cl|sl|el)$/i.test(v.trim());
+/**
+ * Leave written in a status cell: "L" / "Leave" (unpaid leave, LOP), or a leave type's
+ * code (CL, PL, LOP…) when it isn't also a status. undefined = not leave; null = L without a type.
+ */
+function leaveAsked(cell: string, typeCodes: Set<string>): string | null | undefined {
+  const s = cell.trim().toUpperCase();
+  if (!s) return undefined;
+  if (s === "L" || s === "LEAVE") return typeCodes.has(s) ? s : null;
+  if (/^(PL|CL|SL|EL)$/.test(s) || (typeCodes.has(s) && readStatus(s) === null)) return s;
+  return undefined;
+}
 
 /** A status from a cell: undefined for blank, null when not recognised. */
 export function readStatus(raw: string): string | null | undefined {
@@ -281,9 +291,19 @@ interface DayEntry {
   notes: string;
 }
 
+/** Leave to file for an employee: one request per run of days of one leave type. */
+interface LeaveRun {
+  employeeId: string;
+  leaveTypeId: string;
+  fromDate: string;
+  toDate: string;
+  approve: boolean;
+}
+
 interface Plan {
   result: ImportPreviewResult;
   groups: { employeeId: string; code: string; days: DayEntry[] }[];
+  leaves: LeaveRun[];
 }
 
 const titleOf = (t: ImportTarget) => (t.kind === "daily" ? `attendance for ${dmy(t.date as string)}` : `attendance for ${String(t.month).padStart(2, "0")}-${t.year}`);
@@ -331,20 +351,26 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
     detectedHeaders: sheet.headers,
     missingHeaders,
   });
-  if (missingHeaders.length > 0) return { result: result(), groups: [] };
+  if (missingHeaders.length > 0) return { result: result(), groups: [], leaves: [] };
   if (sheet.rows.length > MAX_ROWS) {
     const tooMany = { row: 1, message: `The file has ${sheet.rows.length} rows; the most one import takes is ${MAX_ROWS}. Split it by month or department.` };
     errors.push(tooMany);
     rows.push({ row: 1, values: {}, errors: [tooMany] });
-    return { result: result(), groups: [] };
+    return { result: result(), groups: [], leaves: [] };
   }
 
-  const [employees, cal, policy, tz] = await Promise.all([
+  const [employees, cal, policy, tz, leaveTypes, openLeave] = await Promise.all([
     employeesDuring(ctx.businessId, start, end),
     loadCalendar(ctx.businessId, start, end),
     attendancePolicy(ctx.businessId),
     businessTimeZone(ctx.businessId),
+    LeaveType.find({ businessId: ctx.businessId, deletedAt: null, status: "ACTIVE" }, { code: 1, name: 1 }).sort({ code: 1 }).lean<AnyDoc[]>(),
+    LeaveApplication.find({ businessId: ctx.businessId, status: { $in: ["PENDING", "APPROVED"] }, fromDate: { $lte: end }, toDate: { $gte: start } }, { employeeId: 1, fromDate: 1, toDate: 1, leaveNumber: 1, status: 1 }).lean<AnyDoc[]>(),
   ]);
+  const typeByCode = new Map(leaveTypes.map((lt) => [String(lt.code).toUpperCase(), lt]));
+  const typeCodes = new Set(typeByCode.keys());
+  /** Days written as leave, resolved to a leave type once every line has been read. */
+  const asks: { row: ImportPreviewRow; employeeId: string; date: string; code: string | null; was?: AnyDoc }[] = [];
   // What is already saved, to tell a row that changes a day from one that repeats it.
   const savedDays = new Map(
     (await Attendance.find({ businessId: ctx.businessId, date: { $gte: start, $lte: end } }, { employeeId: 1, date: 1, status: 1, checkIn: 1, checkOut: 1, notes: 1, leaveApplicationId: 1 }).lean<AnyDoc[]>()).map((r) => [`${r.employeeId}:${dayKey(toDay(r.date))}`, r])
@@ -406,12 +432,31 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
     if (seen.has(dup)) fail(`${emp.employeeCode} already has a line for ${dmy(date)} in this file`, "Date");
     seen.add(dup);
 
-    // Approved leave comes from a leave request: such a row is read, never written.
-    if (statusCell && isLeaveWord(statusCell)) {
-      const onLeave = savedDays.get(dup)?.leaveApplicationId;
-      row.summary = onLeave
-        ? "On approved leave — left as it is"
-        : "L not saved: no approved leave on this day, so it stays Not marked (paid). Apply and approve the leave under Leave, or put A for absent.";
+    // Leave (L or a leave type's code) becomes a leave request for the day; the request writes the attendance.
+    const asked = leaveAsked(statusCell, typeCodes);
+    if (asked !== undefined) {
+      const was = savedDays.get(dup);
+      if (was?.leaveApplicationId) {
+        row.summary = "On approved leave — left as it is";
+        continue;
+      }
+      const day = toDay(date);
+      const open = openLeave.find((a) => String(a.employeeId) === key && toDay(a.fromDate) <= day && toDay(a.toDate) >= day);
+      if (open) {
+        row.summary = `Leave request ${open.leaveNumber} (${String(open.status).toLowerCase()}) already covers this day — left as it is`;
+        continue;
+      }
+      if (asked && !typeByCode.has(asked)) {
+        fail(`No active leave type ${asked} — write L, or one of: ${[...typeCodes].join(", ") || "(no leave types yet)"}`, "Status");
+        continue;
+      }
+      const kind = dayKind(cal, shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id), day);
+      if (kind !== "WORKING") {
+        fail(`${dmy(date)} is ${kind === "HOLIDAY" ? "a holiday" : "a weekly off"} for ${emp.employeeCode}, so there is no leave to take — write ${kind === "HOLIDAY" ? "HO" : "W"}`, "Status");
+        continue;
+      }
+      asks.push({ row, employeeId: key, date, code: asked, was });
+      rowsOf.set(key, [...(rowsOf.get(key) ?? []), row]);
       continue;
     }
     if (status === null) fail("Use P, A, HD, OD, W / WO or HO (or Present, Absent, Half day, On duty, Weekly off, Holiday)", "Status");
@@ -471,6 +516,8 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
     group.days.push({ date, status: st, checkIn: inT, checkOut: outT, notes });
   }
 
+  const leaves = await planLeave(ctx, asks, employees, cal, typeByCode);
+
   // The same checks as a save (payroll lock, half days, backdating, approved leave), nothing written.
   const asRows = (list: DayEntry[]) => list.map(({ date, status, checkIn, checkOut, notes }) => ({ date, status: status as never, checkIn, checkOut, notes }));
   const clean = [...groups.values()].filter((g) => g.days.length > 0 && !(rowsOf.get(g.employeeId) ?? []).some((r) => r.errors.length > 0));
@@ -504,7 +551,100 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
     }
   }
 
-  return { result: result(), groups: [...groups.values()].filter((g) => g.days.length > 0) };
+  return { result: result(), groups: [...groups.values()].filter((g) => g.days.length > 0), leaves };
+}
+
+/**
+ * The leave type each leave day takes and whether it is approved on import: a type's code takes that type,
+ * a plain L the unpaid type (LOP, else the first unpaid type by code). Balances count the days taken earlier in the
+ * same file. Consecutive days of one type (weekly offs and holidays between them allowed) become one request.
+ */
+async function planLeave(
+  ctx: AuthContext,
+  asks: { row: ImportPreviewRow; employeeId: string; date: string; code: string | null; was?: AnyDoc }[],
+  employees: AnyDoc[],
+  cal: Awaited<ReturnType<typeof loadCalendar>>,
+  typeByCode: Map<string, AnyDoc>
+): Promise<LeaveRun[]> {
+  if (asks.length === 0) return [];
+  const ids = [...new Set(asks.map((a) => a.employeeId))];
+  const years = [...new Set(asks.map((a) => Number(a.date.slice(0, 4))))];
+  const objectIds = ids.map((id) => new Types.ObjectId(id));
+  const balances = new Map(await Promise.all(years.map(async (y) => [y, await balancesFor(ctx.businessId, objectIds, y)] as const)));
+  const approves = await approvesEnteredLeave(ctx, ids);
+  const empById = new Map(employees.map((e) => [String(e._id), e]));
+  const taken = new Map<string, number>();
+  const chosen: { employeeId: string; leaveTypeId: string; date: string; row: ImportPreviewRow }[] = [];
+
+  for (const a of [...asks].sort((x, y) => x.employeeId.localeCompare(y.employeeId) || x.date.localeCompare(y.date))) {
+    const year = Number(a.date.slice(0, 4));
+    const list = balances.get(year)?.get(a.employeeId) ?? [];
+    const k = (b: LeaveBalance) => `${a.employeeId}:${year}:${b.leaveTypeId}`;
+    const left = (b: LeaveBalance) => b.available - b.pending - (taken.get(k(b)) ?? 0);
+    const fail = (message: string) => a.row.errors.push({ row: a.row.row, column: "Status", message });
+    let b: LeaveBalance | undefined;
+    if (a.code) {
+      b = list.find((x) => x.leaveTypeId === String(typeByCode.get(a.code as string)?._id));
+      if (!b) {
+        fail(`No active leave type ${a.code}`);
+        continue;
+      }
+      if (!b.allowNegative && left(b) < 1) {
+        fail(`Not enough ${b.name} (${b.code}) for ${dmy(a.date)}: ${Math.max(0, left(b))} day(s) left — write A for absent, or another leave type's code`);
+        continue;
+      }
+    } else {
+      // L is loss of pay; paid leave is written by its code (CL, SL, EL…).
+      b = list.find((x) => !x.isPaid && x.code === "LOP") ?? list.find((x) => !x.isPaid);
+      if (!b) {
+        fail(`L is loss of pay, but there is no unpaid leave type (LOP) — add one under Leave Types, or write a paid leave type's code such as CL`);
+        continue;
+      }
+      if (!b.allowNegative && left(b) < 1) {
+        fail(`Not enough ${b.name} (${b.code}) for ${dmy(a.date)}: ${Math.max(0, left(b))} day(s) left — turn on "Allow negative balance" for ${b.code}, or write A for absent`);
+        continue;
+      }
+    }
+    taken.set(k(b), (taken.get(k(b)) ?? 0) + 1);
+    const approve = approves.has(a.employeeId);
+    a.row.summary = `${a.was ? `Replaces ${CODE_OF[a.was.status as string] ?? a.was.status} → ` : ""}Leave · ${b.code} ${b.name} · ${approve ? "leave request approved on import" : "leave request sent for approval"}`;
+    chosen.push({ employeeId: a.employeeId, leaveTypeId: b.leaveTypeId, date: a.date, row: a.row });
+  }
+
+  // A leave day in a month whose payroll is approved can't be taken.
+  for (const id of ids) {
+    const own = chosen.filter((c) => c.employeeId === id);
+    if (own.length === 0) continue;
+    try {
+      await assertPayrollOpen(ctx.businessId, own.map((c) => toDay(c.date)));
+    } catch (err) {
+      if (!(err instanceof AppError)) throw err;
+      own[0].row.errors.push({ row: own[0].row.row, column: "Status", message: err.message });
+    }
+  }
+
+  const runs: LeaveRun[] = [];
+  for (const c of chosen) {
+    const last = runs[runs.length - 1];
+    const emp = empById.get(c.employeeId);
+    const joins =
+      last &&
+      emp &&
+      last.employeeId === c.employeeId &&
+      last.leaveTypeId === c.leaveTypeId &&
+      eachDay(addDay(last.toDate), toDay(c.date))
+        .slice(0, -1)
+        .every((d) => dayKind(cal, shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id), d) !== "WORKING");
+    if (joins) last.toDate = c.date;
+    else runs.push({ employeeId: c.employeeId, leaveTypeId: c.leaveTypeId, fromDate: c.date, toDate: c.date, approve: approves.has(c.employeeId) });
+  }
+  return runs;
+}
+
+/** The day after a yyyy-mm-dd day. */
+function addDay(date: string): Date {
+  const d = toDay(date);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1));
 }
 
 export async function previewAttendanceImport(ctx: AuthContext, target: ImportTarget, sheet: ParsedSheet) {
@@ -523,7 +663,7 @@ export interface AttendanceImportOutcome {
 
 /** Saves a clean file. Each save goes through its approval scheme (daily or monthly attendance), if there is one. */
 export async function commitAttendanceImport(ctx: AuthContext, target: ImportTarget, sheet: ParsedSheet): Promise<AttendanceImportOutcome> {
-  const { result, groups } = await plan(ctx, target, sheet);
+  const { result, groups, leaves } = await plan(ctx, target, sheet);
   if (result.missingHeaders.length > 0 || result.errors.length > 0 || result.errorRows > 0) {
     throw AppError.badRequest(`Cannot import: ${result.errorRows || result.errors.length} problem(s) in the file. Fix them and upload again — nothing has been saved.`, "IMPORT_HAS_ERRORS");
   }
@@ -553,15 +693,35 @@ export async function commitAttendanceImport(ctx: AuthContext, target: ImportTar
       }
     }
   }
+  // Leave days: a leave request each, approved at once or sent to the leave approvers.
+  let leaveApproved = 0;
+  let leavePending = 0;
+  const leaveFailed: string[] = [];
+  for (const run of leaves) {
+    try {
+      const res = await fileEnteredLeave(ctx, { ...run, reason: `Attendance upload — ${titleOf(target)}` });
+      if (res.status === "APPROVED") leaveApproved += 1;
+      else leavePending += 1;
+    } catch (err) {
+      if (!(err instanceof AppError)) throw err;
+      leaveFailed.push(err.message);
+    }
+  }
   const parts = [`Saved ${saved} day(s) for ${employees} employee(s)`];
   if (skipped > 0) parts.push(`${skipped} on approved leave were left as they are`);
   if (held > 0) parts.push(target.kind === "daily" ? "the day was sent for approval" : `${held} employee(s) sent for approval`);
-  return { employees, days: saved, skipped, held, pendingApproval: held > 0, message: parts.join(", ") };
+  if (leaveApproved > 0) parts.push(`${leaveApproved} leave request(s) approved`);
+  if (leavePending > 0) parts.push(`${leavePending} leave request(s) sent for approval`);
+  if (leaveFailed.length > 0) parts.push(`${leaveFailed.length} leave request(s) not filed: ${leaveFailed.join("; ")}`);
+  return { employees, days: saved, skipped, held, pendingApproval: held > 0 || leavePending > 0, message: parts.join(", ") };
 }
 
 /* ------------------------------------------------------------------ */
 /* Template                                                            */
 /* ------------------------------------------------------------------ */
+
+const LEAVE_LINE =
+  "L is loss of pay (LOP); write a paid leave type's code (CL, SL, EL…) for paid leave. Either files a leave request for the day. It is approved on upload if you approve anyone's leave and no leave approval scheme is on; otherwise it goes to the leave approvers.";
 
 const csvCell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -656,15 +816,17 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
           "Every row is filled with what is already saved, or else what the calendar suggests. Change the Status and type the In / Out times that differ.",
           `Status blank: it is worked out from In and Out against the employee's shift. ${blankRule}`,
           "Worked and Late are calculated by the system from In / Out and the shift; they are shown for reference and ignored on import.",
-          "Days on approved leave (L) are never overwritten. Dates are DD-MM-YYYY.",
+          LEAVE_LINE,
+          "Days on approved leave are never overwritten. Dates are DD-MM-YYYY.",
         ]
       : [
           "The Data sheet has one row per employee and a column per day: Day1 … Day31. Keep the header row exactly as it is.",
           "Every day is filled with what is already saved, or else what the calendar suggests (P working day, W weekly off, HO holiday). Change the days that differ.",
-          "Day cells take P, A, HD, OD, W (or WO) and HO. A day already saved with In / Out times keeps them; times are typed on Daily or Monthly attendance.",
+          "Day cells take P, A, HD, OD, W (or WO), HO and L. A day already saved with In / Out times keeps them; times are typed on Daily or Monthly attendance.",
           `Grey cells are not days of the month or of the employee's time on the rolls; leave them blank. ${policy.importBlankAsAbsent ? "Any other blank day is marked A (absent), as Attendance Settings say." : "Any other blank day is left as it is."}`,
           "W on a working day makes it that week's weekly off: the usual weekly off of that week (Monday to Sunday) then counts as a working day, so mark it too.",
-          "Delete an employee's row to leave them out. Days on approved leave (L) are never overwritten.",
+          LEAVE_LINE,
+          "Delete an employee's row to leave them out. Days on approved leave are never overwritten.",
           "Only a finished month can be imported; the month still running is entered day by day on Daily attendance. Files in the older layout (one block per employee, days down the sheet) still import.",
         ];
   lines.forEach((text, i) => (info.getCell(`A${3 + i}`).value = text));
@@ -684,7 +846,7 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
   // Text columns, so Excel keeps a date as typed and a time as 09:30 instead of turning it into a serial number.
   columns.forEach((_c, i) => (data.getColumn(i + 1).numFmt = "@"));
   const fill = (argb: string) => ({ type: "pattern" as const, pattern: "solid" as const, fgColor: { argb } });
-  const statusList = { type: "list" as const, allowBlank: true, showErrorMessage: false, formulae: [t.kind === "daily" ? '"P,A,HD,OD,WO,HO"' : '"P,A,HD,OD,W,HO"'] };
+  const statusList = { type: "list" as const, allowBlank: true, showErrorMessage: false, formulae: [t.kind === "daily" ? '"P,A,HD,OD,WO,HO,L"' : '"P,A,HD,OD,W,HO,L"'] };
   grid.forEach((cells, i) => {
     const row = data.getRow(i + 1);
     row.values = cells;

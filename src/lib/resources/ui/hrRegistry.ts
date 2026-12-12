@@ -162,8 +162,8 @@ const shifts = master("hr-shifts", "Shifts", "Shift", {
     {
       label: "Weekly offs",
       fields: [
-        { name: "weeklyOff1", label: "Weekly off", type: "select", defaultValue: "SUNDAY", options: [{ value: "", label: "None" }, ...opts(WEEKDAY_LABELS)] },
-        { name: "weeklyOff2", label: "Second weekly off", type: "select", defaultValue: "", options: [{ value: "", label: "None" }, ...opts(WEEKDAY_LABELS)] },
+        { name: "weeklyOff1", label: "Weekly off", type: "select", defaultValue: "SUNDAY", options: [{ value: "", label: "None" }, ...opts(WEEKDAY_LABELS)], sendBlank: true },
+        { name: "weeklyOff2", label: "Second weekly off", type: "select", defaultValue: "", options: [{ value: "", label: "None" }, ...opts(WEEKDAY_LABELS)], sendBlank: true },
         { name: "isDefault", label: "Default shift for employees without one", type: "checkbox" },
         statusField,
         { name: "notes", label: "Notes", type: "textarea", fullWidth: true },

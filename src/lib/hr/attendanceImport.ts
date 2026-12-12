@@ -347,7 +347,7 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
   ]);
   // What is already saved, to tell a row that changes a day from one that repeats it.
   const savedDays = new Map(
-    (await Attendance.find({ businessId: ctx.businessId, date: { $gte: start, $lte: end } }, { employeeId: 1, date: 1, status: 1, checkIn: 1, checkOut: 1, notes: 1 }).lean<AnyDoc[]>()).map((r) => [`${r.employeeId}:${dayKey(toDay(r.date))}`, r])
+    (await Attendance.find({ businessId: ctx.businessId, date: { $gte: start, $lte: end } }, { employeeId: 1, date: 1, status: 1, checkIn: 1, checkOut: 1, notes: 1, leaveApplicationId: 1 }).lean<AnyDoc[]>()).map((r) => [`${r.employeeId}:${dayKey(toDay(r.date))}`, r])
   );
   const rounding = roundingOf(policy);
   const today = dayKey(todayIn(tz));
@@ -408,7 +408,10 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
 
     // Approved leave comes from a leave request: such a row is read, never written.
     if (statusCell && isLeaveWord(statusCell)) {
-      row.summary = "On approved leave — left as it is";
+      const onLeave = savedDays.get(dup)?.leaveApplicationId;
+      row.summary = onLeave
+        ? "On approved leave — left as it is"
+        : "L not saved: no approved leave on this day, so it stays Not marked (paid). Apply and approve the leave under Leave, or put A for absent.";
       continue;
     }
     if (status === null) fail("Use P, A, HD, OD, W / WO or HO (or Present, Absent, Half day, On duty, Weekly off, Holiday)", "Status");

@@ -19,12 +19,12 @@ function linkTarget(e: MouseEvent): string | null {
 }
 
 /**
- * The app's loaders while it is working: any request made through apiFetch (or wrapped in
- * trackActivity, like downloads and uploads) and any move to another page show the thin bar across
- * the top and, if still running after 400 ms, the NEXORA logo loader in the centre of the screen.
- * A screen hold (holdScreenLoader: the workspace or a screen's code loading) shows the centred
- * loader at once with its label. Quick requests show nothing; background polling is not counted.
- * The centred loader never takes clicks, so the screen stays usable under it.
+ * The app's loaders while it is working. Any request made through apiFetch (or wrapped in
+ * trackActivity, like downloads and uploads) and any move to another page show only the thin bar
+ * across the top: the screen stays visible with its own skeletons and button spinners, never veiled.
+ * The NEXORA logo loader in the centre is kept for a screen hold (holdScreenLoader: the workspace or
+ * a screen's code loading, when there is nothing to show yet), and only if it lasts over 200 ms, so
+ * quick page changes never flash it. Background polling is not counted. It never takes clicks.
  */
 export default function TopLoader() {
   const pathname = usePathname();
@@ -54,14 +54,11 @@ export default function TopLoader() {
   }, []);
 
   const busy = requests > 0 || (leaving !== null && leaving === pathname);
-  const centred = hold !== null || busy;
-  const overlay = ["brandOverlay", centred ? "brandOverlayOn" : "", hold === null && busy ? "brandOverlayLate" : ""]
-    .filter(Boolean)
-    .join(" ");
+  const centred = hold !== null;
   return (
     <>
       <div className={busy ? "topLoader topLoaderActive" : "topLoader"} aria-hidden="true" />
-      <div className={overlay} role="status" aria-live="polite" aria-hidden={!centred}>
+      <div className={centred ? "brandOverlay brandOverlayOn" : "brandOverlay"} role="status" aria-live="polite" aria-hidden={!centred}>
         <BrandLoaderBadge label={hold ?? "Loading…"} />
       </div>
     </>

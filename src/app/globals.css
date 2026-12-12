@@ -3376,8 +3376,9 @@ a.cellLink:hover {
 }
 
 /* Centred NEXORA loader (components/ui/BrandLoader, drawn by TopLoader inside the app shell):
-   the mark on a white tile inside a spinning ring. It shows at once for a screen hold, after
-   400 ms for requests and page changes, and never takes clicks. */
+   the mark on a white tile inside a spinning ring. It shows only for a screen hold (the workspace
+   or a screen's code loading), after 200 ms so quick page changes never flash it, and never takes
+   clicks. Requests show only the top bar. Hidden, its animations are paused. */
 .brandOverlay {
   position: fixed;
   inset: 0;
@@ -3389,17 +3390,18 @@ a.cellLink:hover {
   background: rgba(248, 250, 252, 0.45);
   opacity: 0;
   visibility: hidden;
-  transition: opacity 200ms ease, visibility 0s linear 200ms;
+  transition: opacity 120ms ease, visibility 0s linear 120ms;
+}
+
+.brandOverlay:not(.brandOverlayOn) .brandLoaderRing,
+.brandOverlay:not(.brandOverlayOn) .brandLoaderTile {
+  animation-play-state: paused;
 }
 
 .brandOverlayOn {
   opacity: 1;
   visibility: visible;
-  transition: opacity 180ms ease 100ms, visibility 0s linear 100ms;
-}
-
-.brandOverlayLate {
-  transition-delay: 400ms, 400ms;
+  transition: opacity 160ms ease 200ms, visibility 0s linear 200ms;
 }
 
 /* Screens outside the shell: the page behind is empty, so no veil and no delay. */

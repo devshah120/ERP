@@ -2,6 +2,7 @@
 // `ref`/`populate` call resolves it — import this (not individual model
 // files) from anywhere that needs guaranteed model registration.
 export * from "./Business";
+export * from "./License";
 export * from "./Branch";
 export * from "./Warehouse";
 export * from "./FinancialYear";

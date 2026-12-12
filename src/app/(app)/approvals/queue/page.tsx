@@ -15,7 +15,7 @@ import { useToast } from "@/components/ui/Toast";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
 import { formatMoney } from "@/lib/format/number";
-import { APPROVAL_DOCUMENTS, APPROVAL_STATUS_LABELS, APPROVAL_DISPLAY_STATUSES, groupedDocuments, type ApprovalDisplayStatus } from "@/lib/approvals/catalog";
+import { APPROVAL_DOCUMENTS, documentLicensed, APPROVAL_STATUS_LABELS, APPROVAL_DISPLAY_STATUSES, groupedDocuments, type ApprovalDisplayStatus } from "@/lib/approvals/catalog";
 import ApprovalDetail from "@/components/approvals/ApprovalDetail";
 import { IconCheck, IconClose, IconRefresh, IconEye, IconArrowLeft } from "@/components/icons";
 
@@ -64,7 +64,7 @@ const TABS: { scope: Scope; label: string; empty: string; hint?: string }[] = [
 const fmtDate = (v: string | null) => (v ? new Date(v).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
 
 export default function ApprovalManagementPage() {
-  const { hasPermission, hasProduct } = useAuth();
+  const { me, hasPermission, hasProduct } = useAuth();
   const toast = useToast();
   const canSeeAll = hasPermission("approvals.view");
   const [scope, setScope] = useState<Scope>("mine");
@@ -158,7 +158,7 @@ export default function ApprovalManagementPage() {
     }
   }
 
-  const documents = useMemo(() => APPROVAL_DOCUMENTS.filter((d) => hasProduct(d.product)), [hasProduct]);
+  const documents = useMemo(() => APPROVAL_DOCUMENTS.filter((d) => hasProduct(d.product) && documentLicensed(d, me?.modules)), [hasProduct, me?.modules]);
   const docGroups = useMemo(() => groupedDocuments(group ? documents.filter((d) => d.group === group) : documents), [documents, group]);
   const groups = [...new Set(documents.map((d) => d.group))];
   const tabs = TABS.filter((t) => t.scope !== "all" || canSeeAll);

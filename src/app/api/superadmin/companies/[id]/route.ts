@@ -8,6 +8,7 @@ import { AppError } from "@/lib/errors/AppError";
 import { recordAudit } from "@/lib/services/auditService";
 import { seedHrDefaults } from "@/lib/hr/setup";
 import { normalizeProducts, PRODUCTS } from "@/lib/products";
+import { effectiveLicence } from "@/lib/licence/service";
 import { Business } from "@/models/Business";
 import { Employee, WORKING_STATUSES } from "@/models/hr";
 import "@/models";
@@ -15,7 +16,7 @@ import "@/models";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyDoc = any;
 
-function view(b: AnyDoc, employeeCount: number) {
+function view(b: AnyDoc, employeeCount: number, licenceManaged = false) {
   return {
     id: b._id.toString(),
     legalName: b.legalName,
@@ -39,6 +40,7 @@ function view(b: AnyDoc, employeeCount: number) {
     provisionedBy: b.provisionedBy ?? "SELF",
     employeeCount,
     createdAt: b.createdAt,
+    licenceManaged,
   };
 }
 
@@ -53,7 +55,7 @@ export const GET = withApiHandler(async (req: NextRequest, { params }) => {
 
   const b = await Business.findById(id).lean<AnyDoc>();
   if (!b) throw AppError.notFound("Company not found");
-  return ok(view(b, await activeEmployees(b._id)));
+  return ok(view(b, await activeEmployees(b._id), (await effectiveLicence(b._id)).source === "KEY"));
 });
 
 const patchSchema = z
@@ -81,6 +83,12 @@ export const PATCH = withApiHandler(async (req: NextRequest, { params }) => {
   const input = patchSchema.parse(await req.json());
   const before = await Business.findById(id).lean<AnyDoc>();
   if (!before) throw AppError.notFound("Company not found");
+
+  // A company on a licence key gets its products, plan, limits and end date from the key; they change only by issuing a new key.
+  const managed = input.products !== undefined || input.plan !== undefined || input.maxEmployees !== undefined || input.subscriptionEndsAt !== undefined;
+  if (managed && (await effectiveLicence(id)).source === "KEY") {
+    throw AppError.conflict("This company is on a licence key. Its products, plan, limits and end date change by generating a renewal or upgrade key on the Licence tab.", "LICENCE_MANAGED");
+  }
 
   const update: Record<string, unknown> = {};
   if (input.status) update.status = input.status;

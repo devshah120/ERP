@@ -1,4 +1,6 @@
-import { NextRequest } from "next/server";
+import { NextRequest, type NextResponse } from "next/server";
+import { assertLicenceLive } from "@/lib/licence/guard";
+import { clearAuthCookies } from "@/lib/auth/cookies";
 import { ZodError } from "zod";
 import { connectToDatabase } from "@/lib/db/connect";
 import { AppError } from "@/lib/errors/AppError";
@@ -27,10 +29,14 @@ export function withApiHandler(handler: Handler): Handler {
   return async (req, ctx) => {
     try {
       await connectToDatabase();
+      await assertLicenceLive(req);
       return await handler(req, ctx);
     } catch (err) {
       if (err instanceof AppError) {
-        return fail(err.message, err.statusCode, err.code, err.errors);
+        const res = fail(err.message, err.statusCode, err.code, err.errors);
+        // An expired licence signs the user out: no session survives until it is renewed.
+        if (err.code === "LICENCE_EXPIRED") clearAuthCookies(res as NextResponse);
+        return res;
       }
 
       if (err instanceof ZodError) {

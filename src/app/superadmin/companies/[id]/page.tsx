@@ -7,6 +7,7 @@ import { IconAlertCircle, IconUsers, IconBuilding, IconRefresh } from "@/compone
 import SAHeader, { ProductTags, PLAN_OPTIONS, fmtDate } from "../../SAHeader";
 import { PRODUCTS, PRODUCT_LABELS, type Product } from "@/lib/products";
 import Select from "@/components/ui/Select";
+import LicencePanel from "./LicencePanel";
 
 interface CompanyDetail {
   id: string;
@@ -31,6 +32,8 @@ interface CompanyDetail {
   provisionedBy: string;
   employeeCount: number;
   createdAt: string;
+  /** On a licence key: products, plan, limits and end date come from the key. */
+  licenceManaged?: boolean;
 }
 
 interface UserRow {
@@ -317,46 +320,55 @@ export default function CompanyDetailPage() {
                       <span>{subMsg.text}</span>
                     </div>
                   )}
+                  {company.licenceManaged ? (
+                    <p className="saHint" style={{ marginBottom: "1rem" }}>
+                      Managed by the licence key: products, plan, employee limit and end date change only by generating a renewal or upgrade key in the Licence section below.
+                    </p>
+                  ) : (
+                    <>
                   <div className="saProductChoices" style={{ marginBottom: "1rem" }}>
-                    {PRODUCTS.map((p) => (
-                      <label key={p} className="saProductChoice" data-checked={sub.products.includes(p)}>
-                        <input type="checkbox" checked={sub.products.includes(p)} onChange={() => toggleProduct(p)} />
-                        <div>
-                          <strong>{PRODUCT_LABELS[p]}</strong>
-                          <span>
-                            {p === "HRMS" && !company.products.includes("HRMS")
-                              ? "Turning this on sets up shifts, leave types, departments and HR roles."
-                              : "Included in this workspace when ticked"}
-                          </span>
-                        </div>
-                      </label>
-                    ))}
-                  </div>
-                  <div className="saFormGrid">
-                    <div className="saField">
-                      <label htmlFor="s-plan">Plan</label>
-                      <Select id="s-plan" className="saInput" value={sub.plan} onChange={(e) => setSub({ ...sub, plan: e.target.value })}>
-                        {[...PLAN_OPTIONS, ...(PLAN_OPTIONS.some((o) => o.value === sub.plan) ? [] : [{ value: sub.plan, label: sub.plan }])].map((o) => (
-                          <option key={o.value} value={o.value}>{o.label}</option>
-                        ))}
-                      </Select>
+                      {PRODUCTS.map((p) => (
+                        <label key={p} className="saProductChoice" data-checked={sub.products.includes(p)}>
+                          <input type="checkbox" checked={sub.products.includes(p)} onChange={() => toggleProduct(p)} />
+                          <div>
+                            <strong>{PRODUCT_LABELS[p]}</strong>
+                            <span>
+                              {p === "HRMS" && !company.products.includes("HRMS")
+                                ? "Turning this on sets up shifts, leave types, departments and HR roles."
+                                : "Included in this workspace when ticked"}
+                            </span>
+                          </div>
+                        </label>
+                      ))}
                     </div>
-                    <div className="saField">
-                      <label htmlFor="s-until">Valid until</label>
-                      <input id="s-until" type="date" className="saInput" value={sub.subscriptionEndsAt} onChange={(e) => setSub({ ...sub, subscriptionEndsAt: e.target.value })} />
-                      <span className="saHint">Blank = no expiry. Extend this to renew.</span>
+                    <div className="saFormGrid">
+                      <div className="saField">
+                        <label htmlFor="s-plan">Plan</label>
+                        <Select id="s-plan" className="saInput" value={sub.plan} onChange={(e) => setSub({ ...sub, plan: e.target.value })}>
+                          {[...PLAN_OPTIONS, ...(PLAN_OPTIONS.some((o) => o.value === sub.plan) ? [] : [{ value: sub.plan, label: sub.plan }])].map((o) => (
+                            <option key={o.value} value={o.value}>{o.label}</option>
+                          ))}
+                        </Select>
+                      </div>
+                      <div className="saField">
+                        <label htmlFor="s-until">Valid until</label>
+                        <input id="s-until" type="date" className="saInput" value={sub.subscriptionEndsAt} onChange={(e) => setSub({ ...sub, subscriptionEndsAt: e.target.value })} />
+                        <span className="saHint">Blank = no expiry. Extend this to renew.</span>
+                      </div>
+                      <div className="saField">
+                        <label htmlFor="s-max">Employee limit</label>
+                        <input id="s-max" type="number" min={1} className="saInput" value={sub.maxEmployees} onChange={(e) => setSub({ ...sub, maxEmployees: e.target.value })} />
+                        <span className="saHint">Blank = unlimited. Currently {company.employeeCount} active.</span>
+                      </div>
                     </div>
-                    <div className="saField">
-                      <label htmlFor="s-max">Employee limit</label>
-                      <input id="s-max" type="number" min={1} className="saInput" value={sub.maxEmployees} onChange={(e) => setSub({ ...sub, maxEmployees: e.target.value })} />
-                      <span className="saHint">Blank = unlimited. Currently {company.employeeCount} active.</span>
+                    <div className="saFormActions">
+                      <button type="button" data-save className="saBtn saBtnPrimary saBtnSm" disabled={subBusy || sub.products.length === 0} onClick={saveSubscription}>
+                        {subBusy ? <span className="spinner" /> : "Save subscription"}
+                      </button>
                     </div>
-                  </div>
-                  <div className="saFormActions">
-                    <button type="button" data-save className="saBtn saBtnPrimary saBtnSm" disabled={subBusy || sub.products.length === 0} onClick={saveSubscription}>
-                      {subBusy ? <span className="spinner" /> : "Save subscription"}
-                    </button>
-                  </div>
+  
+                    </>
+                  )}
 
                   <div className="saActionRow" style={{ marginTop: "1.25rem", paddingTop: "1.25rem", borderTop: "1px solid #e2e8f0", alignItems: "flex-end" }}>
                     <div style={{ flex: 1 }}>
@@ -376,6 +388,8 @@ export default function CompanyDetailPage() {
                 </div>
               </section>
             )}
+
+            <LicencePanel companyId={id} onChanged={load} />
 
             {/* Users Panel */}
             <section className="saPanel" style={{ marginTop: "1.5rem" }}>

@@ -37,7 +37,7 @@ interface Dashboard {
 const TOP = 5; // cards list the top 5; as one drops off (decided, date passed) the next moves up
 
 export default function HrDashboardPage() {
-  const { hasPermission } = useAuth();
+  const { hasPermission, hasModule } = useAuth();
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
@@ -111,23 +111,31 @@ export default function HrDashboardPage() {
 
           <div className="hrKpis">
             <Kpi label="Active employees" value={data.headcount} sub={data.maxEmployees ? `of ${data.maxEmployees} on your plan` : `${data.joinersThisMonth} joined, ${data.exitsThisMonth} left this month`} href="/hr/employees" />
-            <Kpi label="Present today" value={data.attendanceToday.present} sub={`${data.attendanceToday.unmarked} not marked · ${data.attendanceToday.absent} absent`} href="/hr/attendance" />
-            <Kpi label="On leave today" value={data.attendanceToday.onLeave} sub={data.onLeaveToday.slice(0, 2).join(", ") || "Nobody"} href="/hr/leaves?status=APPROVED" />
-            <Kpi label="Leave requests waiting" value={data.pendingLeaves.count} sub="Need approval" href="/hr/leaves?status=PENDING" />
-            <Kpi label="Claims waiting" value={data.pendingClaims.count} sub={formatMoney(data.pendingClaims.amount)} href="/hr/claims?status=PENDING" />
-            {(data.pendingCorrections ?? 0) > 0 && (
+            {hasModule("ATTENDANCE") && (
+              <Kpi label="Present today" value={data.attendanceToday.present} sub={`${data.attendanceToday.unmarked} not marked · ${data.attendanceToday.absent} absent`} href="/hr/attendance" />
+            )}
+            {hasModule("LEAVE") && (
+              <>
+                <Kpi label="On leave today" value={data.attendanceToday.onLeave} sub={data.onLeaveToday.slice(0, 2).join(", ") || "Nobody"} href="/hr/leaves?status=APPROVED" />
+                <Kpi label="Leave requests waiting" value={data.pendingLeaves.count} sub="Need approval" href="/hr/leaves?status=PENDING" />
+              </>
+            )}
+            {hasModule("PAYROLL") && <Kpi label="Claims waiting" value={data.pendingClaims.count} sub={formatMoney(data.pendingClaims.amount)} href="/hr/claims?status=PENDING" />}
+            {hasModule("ATTENDANCE") && (data.pendingCorrections ?? 0) > 0 && (
               <Kpi label="Attendance corrections" value={data.pendingCorrections ?? 0} sub="Need approval" href="/hr/attendance/requests" />
             )}
-            <Kpi
-              label="Last payroll"
-              value={data.latestPayroll ? formatMoney(data.latestPayroll.totalNet) : "—"}
-              sub={data.latestPayroll ? `${data.latestPayroll.period} · ${data.latestPayroll.status.toLowerCase()}` : "No payroll run yet"}
-              href={data.latestPayroll ? `/hr/payroll/${data.latestPayroll.id}` : "/hr/payroll"}
-            />
+            {hasModule("PAYROLL") && (
+              <Kpi
+                label="Last payroll"
+                value={data.latestPayroll ? formatMoney(data.latestPayroll.totalNet) : "—"}
+                sub={data.latestPayroll ? `${data.latestPayroll.period} · ${data.latestPayroll.status.toLowerCase()}` : "No payroll run yet"}
+                href={data.latestPayroll ? `/hr/payroll/${data.latestPayroll.id}` : "/hr/payroll"}
+              />
+            )}
           </div>
 
           <div className="hrGrid">
-            <Card title="Leave requests waiting" action={<Link href="/hr/leaves?status=PENDING">All requests</Link>}>
+            {hasModule("LEAVE") && <Card title="Leave requests waiting" action={<Link href="/hr/leaves?status=PENDING">All requests</Link>}>
               {data.pendingLeaves.items.length === 0 ? (
                 <EmptyState compact title="Nothing waiting" description="New leave requests appear here for approval." />
               ) : (
@@ -148,11 +156,11 @@ export default function HrDashboardPage() {
                   ))}
                 </ul>
               )}
-            </Card>
+            </Card>}
 
-            <LeaveCalendarCard today={data.today} reloadKey={refreshes} />
+            {hasModule("LEAVE") && <LeaveCalendarCard today={data.today} reloadKey={refreshes} />}
 
-            <Card title="Payroll cost" action={<Link href="/hr/payroll">Payroll runs</Link>}>
+            {hasModule("PAYROLL") && <Card title="Payroll cost" action={<Link href="/hr/payroll">Payroll runs</Link>}>
               {data.payrollTrend.length === 0 ? (
                 <EmptyState compact title="No payroll yet" description="Run your first payroll from Payroll → Payroll Runs." />
               ) : (
@@ -166,7 +174,7 @@ export default function HrDashboardPage() {
                   </div>
                 ))
               )}
-            </Card>
+            </Card>}
           </div>
 
           <div className="hrGrid">
@@ -190,7 +198,7 @@ export default function HrDashboardPage() {
               )}
             </Card>
 
-            <Card title="Upcoming holidays" action={<Link href="/hr-holidays">Calendar</Link>}>
+            {hasModule("ATTENDANCE") && <Card title="Upcoming holidays" action={<Link href="/hr-holidays">Calendar</Link>}>
               {data.holidays.length === 0 ? (
                 <EmptyState compact title="No holidays listed" description="Add your holiday list under Time & Leave → Holiday Calendar." />
               ) : (
@@ -204,7 +212,7 @@ export default function HrDashboardPage() {
                   ))}
                 </ul>
               )}
-            </Card>
+            </Card>}
 
             <Card title="Announcements" action={<Link href="/hr-announcements">Manage</Link>}>
               {data.announcements.length === 0 ? (

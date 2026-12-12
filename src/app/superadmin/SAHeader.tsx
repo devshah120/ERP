@@ -10,6 +10,8 @@ const LINKS = [
   { href: "/superadmin/dashboard", label: "Dashboard" },
   { href: "/superadmin/companies", label: "Companies" },
   { href: "/superadmin/companies/new", label: "+ New account" },
+  { href: "/superadmin/trials/new", label: "+ Free trial" },
+  { href: "/superadmin/licences/new", label: "On-premise key" },
 ];
 
 /** Top bar shared by every admin-portal page. */

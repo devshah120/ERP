@@ -362,6 +362,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("settings-pos", "Counter defaults", SETTING),
       m("settings-print-formats", "Print templates", SETTING),
       m("settings-notifications", "Alerts", SETTING),
+      m("settings-licence", "Licence", ["view", "activate"]),
     ],
   },
   {
@@ -417,7 +418,7 @@ export function isSelfServiceKey(key: string): boolean {
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 15;
+export const PERMISSIONS_VERSION = 16;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
 export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
@@ -670,7 +671,13 @@ export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<s
   13: legacyGrantsV13(),
   14: legacyGrantsV14(),
   15: legacyGrantsV15(),
+  16: legacyGrantsV16(),
 };
+
+/** Version 16: the Licence screen (Settings) shows to whoever opens Business Profile; entering a key stays with the Owner unless granted. */
+function legacyGrantsV16(): Record<string, string[]> {
+  return { "settings-licence.view": ["settings.view"] };
+}
 
 /** Every legacy grant of every version (new key → old keys). */
 export const LEGACY_GRANTS: Readonly<Record<string, string[]>> = Object.assign({}, ...Object.values(LEGACY_GRANTS_BY_VERSION));

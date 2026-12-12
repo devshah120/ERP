@@ -38,6 +38,14 @@ const envSchema = z.object({
   SUPERADMIN_PASSWORD: z.string().min(1).optional(),
   /** Separate signing secret for the SA JWT cookie. */
   SA_JWT_SECRET: z.string().min(32).optional(),
+
+  // ── Licensing ────────────────────────────────────────────────────────────
+  /** 32 random bytes, base64: encrypts every licence record at rest. Required once a licence is stored. */
+  LICENCE_ENCRYPTION_KEY: z.string().min(1).optional(),
+  /** Ed25519 private key (PEM, base64). Only the product owner's Super Admin server has it: it signs licence keys. */
+  LICENCE_PRIVATE_KEY: z.string().min(1).optional(),
+  /** Ed25519 public key (PEM, base64). Every install verifies licence keys with it. */
+  LICENCE_PUBLIC_KEY: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

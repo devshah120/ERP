@@ -52,6 +52,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     employeeCount: employeeMap.get(b._id.toString()) ?? 0,
     products: normalizeProducts(b.products),
     plan: b.plan ?? null,
+    isTrial: b.plan === "TRIAL",
     maxEmployees: b.maxEmployees ?? null,
     subscriptionEndsAt: b.subscriptionEndsAt ?? null,
     expired: Boolean(b.subscriptionEndsAt && new Date(b.subscriptionEndsAt).getTime() < now),
@@ -68,6 +69,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     erp: items.filter((i) => i.products.includes("ERP")).length,
     hrms: items.filter((i) => i.products.includes("HRMS")).length,
     expired: items.filter((i) => i.expired).length,
+    trials: items.filter((i) => i.isTrial).length,
     employees: items.reduce((t, i) => t + i.employeeCount, 0),
   };
 

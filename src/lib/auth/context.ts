@@ -4,6 +4,7 @@ import { AppError } from "@/lib/errors/AppError";
 import { verifyAccessToken, type AccessTokenPayload } from "@/lib/auth/tokens";
 import { ACCESS_TOKEN_COOKIE } from "@/lib/auth/cookies";
 import { normalizeProducts, productForPermission, PRODUCT_SHORT_LABELS, type Product } from "@/lib/products";
+import { LICENCE_MODULE_LABELS, modulesForPermission, normalizeModules, type LicenceModule } from "@/lib/licence/modules";
 
 export interface AuthContext {
   userId: Types.ObjectId;
@@ -14,6 +15,8 @@ export interface AuthContext {
   warehouseIds: Types.ObjectId[];
   /** Products the workspace has bought; gates whole modules regardless of role. */
   products: Product[];
+  /** HRMS modules the licence includes; absent means all of them. */
+  modules?: LicenceModule[];
   /** True only on routes that opted in with `allowPasswordChangePending`. */
   mustChangePassword?: boolean;
 }
@@ -30,6 +33,7 @@ export function contextFromPayload(payload: AccessTokenPayload): AuthContext {
     branchIds: payload.branchIds.map((id) => new Types.ObjectId(id)),
     warehouseIds: payload.warehouseIds.map((id) => new Types.ObjectId(id)),
     products: normalizeProducts(payload.products),
+    modules: normalizeModules(payload.modules),
     mustChangePassword: payload.mustChangePassword === true,
   };
 }
@@ -85,11 +89,22 @@ export function requireProductFor(ctx: AuthContext, permission: string): void {
   if (product && !ctx.products.includes(product)) {
     throw AppError.forbidden(`Your subscription does not include ${PRODUCT_SHORT_LABELS[product]}`, "PRODUCT_NOT_ENABLED");
   }
+  const missing = unlicensedModules(ctx, permission);
+  if (missing.length > 0) {
+    throw AppError.forbidden(`Your licence does not include ${missing.map((m) => LICENCE_MODULE_LABELS[m]).join(" and ")}`, "MODULE_NOT_LICENSED");
+  }
+}
+
+/** The licence modules a permission needs that this workspace has not bought. */
+function unlicensedModules(ctx: AuthContext, permission: string): LicenceModule[] {
+  if (!ctx.modules) return [];
+  return modulesForPermission(permission).filter((m) => !ctx.modules!.includes(m));
 }
 
 /** True when the context holds the permission, without throwing. */
 export function hasPermission(ctx: AuthContext, permission: string): boolean {
   const product = productForPermission(permission);
   if (product && !ctx.products.includes(product)) return false;
+  if (unlicensedModules(ctx, permission).length > 0) return false;
   return ctx.permissions.includes("*") || ctx.permissions.includes(permission);
 }

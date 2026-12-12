@@ -547,6 +547,7 @@ export const NAV_SECTIONS: NavSection[] = [
           { href: "/settings/pos", label: "Counter Defaults", enabled: true, keywords: "counter receipt pos settings" },
           { href: "/settings/print-formats", label: "Print Templates", enabled: true, keywords: "receipt invoice layout template thermal a4 a5 print print formats" },
           { href: "/settings/notifications", label: "Alerts", enabled: true, keywords: "alerts email low stock notifications" },
+          { href: "/settings/licence", label: "Licence", enabled: true, keywords: "licence license key renew renewal expiry modules employee limit subscription" },
         ],
       },
       // Not built yet: hidden from the menu, search and breadcrumbs until it is.
@@ -723,6 +724,7 @@ const ROUTE_PERMISSIONS: Record<string, string> = {
   "/settings/pos": "settings-pos.view",
   "/settings/print-formats": "settings-print-formats.view",
   "/settings/notifications": "settings-notifications.view",
+  "/settings/licence": "settings-licence.view",
   "/logs": "audit-logs.view",
   "/recover": "recover.view",
   "/approvals/schemes": "approvals.view",

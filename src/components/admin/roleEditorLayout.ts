@@ -38,8 +38,8 @@ function moduleOf(permission: string | null): string | null {
  *
  * Only what the workspace's products include is listed.
  */
-export function buildRoleEditorLayout(products: readonly Product[]): RoleEditorSection[] {
-  const inPlan = (mod: PermissionModule) => permissionInProducts(`${mod.key}.${mod.actions[0]}`, products);
+export function buildRoleEditorLayout(products: readonly Product[], modules?: readonly string[]): RoleEditorSection[] {
+  const inPlan = (mod: PermissionModule) => permissionInProducts(`${mod.key}.${mod.actions[0]}`, products, modules);
   const placed = new Set<string>();
 
   const sections: RoleEditorSection[] = NAV_SECTIONS.map((section) => {

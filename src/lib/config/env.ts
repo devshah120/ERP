@@ -38,6 +38,8 @@ const envSchema = z.object({
   SUPERADMIN_PASSWORD: z.string().min(1).optional(),
   /** Separate signing secret for the SA JWT cookie. */
   SA_JWT_SECRET: z.string().min(32).optional(),
+  /** Encrypts secrets the platform console stores (MFA seeds). Derived from the console secret when unset. */
+  PLATFORM_ENCRYPTION_KEY: z.string().min(32).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

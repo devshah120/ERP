@@ -12,6 +12,7 @@ It is built with Next.js 16 (App Router), React 19, TypeScript and MongoDB.
 | **README.md** (this file) | What the application does and how to run it |
 | [DEVELOPMENT_GUIDE.md](DEVELOPMENT_GUIDE.md) | Architecture, rules and step-by-step playbooks for changing the code |
 | [HRMS_README.md](HRMS_README.md) | The HRMS product in detail: selling accounts, setup, payroll rules, self-service |
+| [USER_AND_SUPERADMIN_README.md](USER_AND_SUPERADMIN_README.md) | What the super admin portal does, and what each kind of user (owner, HR, staff, employee) gets in a workspace |
 
 ---
 
@@ -35,7 +36,7 @@ It is built with Next.js 16 (App Router), React 19, TypeScript and MongoDB.
 ### Workspaces, products and access
 
 - **Sign-up and sign-in**: businesses sign up for ERP themselves, with an email OTP. People sign in with their email and password. Sessions use a 15-minute access token and a rotating 30-day refresh token in secure cookies, and accounts lock after repeated failed sign-ins.
-- **Admin portal** (`/superadmin`): the product owner creates workspaces, chooses ERP, HRMS or both, and sets the plan, employee limit and subscription end date. From here they can also suspend a workspace or reset its owner's password.
+- **Admin portal** (`/superadmin`): the product owner creates workspaces, chooses ERP, HRMS or both, and sets the plan, employee limit and subscription end date. From here they can also suspend a workspace or reset its owner's password. The console has its own administrators and roles, two-step verification, session control, an IP allowlist and an audit log that can't be edited.
 - **Roles and permissions**: every menu and sub-menu has its own permission. Roles are granted menu by menu in the role editor, and every API checks permissions on the server. Users can also be limited to certain branches and warehouses.
 - **Approvals**: you can set up approval schemes with up to 3 stages for documents (sales, purchase, leave, claims, payroll and more). You can also require approval for direct changes to masters, settings and salaries, so one person makes a change and another checks it. Approvers decide from one queue, and a bell shows new notices.
 - **Audit trail and Recover**: every change is logged with its before and after values. Deleted masters and edited records can be restored from `/recover`.
@@ -148,7 +149,8 @@ Copy `.env.example` to `.env.local`. **Never commit `.env.local`.**
 | `LOGIN_MAX_FAILED_ATTEMPTS`, `LOGIN_LOCKOUT_MINUTES` | Account lockout |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Email for OTPs and password resets. If unset in development, codes are printed to the console. In production they are required |
 | `COOKIE_SECURE` | Set to `false` only when serving over plain HTTP (no domain or certificate) |
-| `SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD_HASH`, `SA_JWT_SECRET` | Admin portal sign-in. The bcrypt hash is required in production |
+| `SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD_HASH`, `SA_JWT_SECRET` | Admin portal sign-in (the Platform Owner). The bcrypt hash is required in production |
+| `PLATFORM_ENCRYPTION_KEY` | Optional, 32+ characters: encrypts console secrets such as two-step keys. Without it, a key derived from the console signing secret is used. Changing it (or, without it, changing the signing secret) makes existing two-step setups stop working; recover with `scripts/superadmin-reset.mjs` |
 
 ---
 

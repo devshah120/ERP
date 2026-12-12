@@ -3,75 +3,40 @@ import { z } from "zod";
 import { optionalPhoneSchema } from "@/lib/validation/phone";
 import { withApiHandler } from "@/lib/http/withApiHandler";
 import { ok, created } from "@/lib/http/response";
-import { getSAContext } from "@/lib/auth/superAdminContext";
 import { isPasswordStrongEnough } from "@/lib/auth/password";
 import { gstinSchema } from "@/lib/validation/gstin";
 import { provisionWorkspace } from "@/lib/services/provisioningService";
-import { normalizeProducts, PRODUCTS } from "@/lib/products";
+import { PRODUCTS } from "@/lib/products";
+import { requirePlatform } from "@/lib/platform/auth";
+import { recordPlatformAudit } from "@/lib/platform/audit";
+import { pageParams } from "@/lib/platform/query";
+import { orgListFilter, orgSort, orgCounts, decorateOrgs, endOfDay } from "@/lib/platform/orgs";
 import { Business } from "@/models/Business";
-import { User } from "@/models/User";
-import { Employee, WORKING_STATUSES } from "@/models/hr";
+import { PlatformOrgProfile } from "@/models/platform";
 import "@/models";
 
+/** Organizations, paged and filtered on the server, with the counts behind the filter chips. */
 export const GET = withApiHandler(async (req: NextRequest) => {
-  getSAContext(req);
-
-  const { searchParams } = new URL(req.url);
-  const status = searchParams.get("status"); // "ACTIVE" | "SUSPENDED" | "PENDING_VERIFICATION" | null = all
-
-  const filter = status ? { status } : {};
-  const businesses = await Business.find(filter)
-    .sort({ createdAt: -1 })
-    .select("legalName tradeName domain email phone status createdAt gstin country products plan maxEmployees subscriptionEndsAt provisionedBy")
-    .lean();
-
-  // Attach user and active-employee counts per business
-  const ids = businesses.map((b) => b._id);
-  const [counts, employeeCounts] = await Promise.all([
-    User.aggregate([{ $match: { businessId: { $in: ids } } }, { $group: { _id: "$businessId", count: { $sum: 1 } } }]),
-    Employee.aggregate([
-      { $match: { businessId: { $in: ids }, deletedAt: null, employmentStatus: { $in: [...WORKING_STATUSES] } } },
-      { $group: { _id: "$businessId", count: { $sum: 1 } } },
-    ]),
+  await requirePlatform(req, "orgs.view");
+  const sp = new URL(req.url).searchParams;
+  const { page, limit, skip } = pageParams(sp, 25);
+  const filter = await orgListFilter(sp);
+  const [rows, total, counts, plans, countries, tags] = await Promise.all([
+    Business.find(filter).sort(orgSort(sp)).skip(skip).limit(limit).lean(),
+    Business.countDocuments(filter),
+    orgCounts(),
+    Business.distinct("plan"),
+    Business.distinct("country"),
+    PlatformOrgProfile.distinct("tags"),
   ]);
-  const countMap = new Map(counts.map((c) => [c._id.toString(), c.count as number]));
-  const employeeMap = new Map(employeeCounts.map((c) => [c._id.toString(), c.count as number]));
-  const now = Date.now();
-
-  const items = businesses.map((b) => ({
-    id: b._id.toString(),
-    legalName: b.legalName,
-    tradeName: b.tradeName,
-    domain: b.domain,
-    email: b.email,
-    phone: b.phone,
-    status: b.status,
-    country: b.country,
-    gstin: b.gstin ?? null,
-    userCount: countMap.get(b._id.toString()) ?? 0,
-    employeeCount: employeeMap.get(b._id.toString()) ?? 0,
-    products: normalizeProducts(b.products),
-    plan: b.plan ?? null,
-    maxEmployees: b.maxEmployees ?? null,
-    subscriptionEndsAt: b.subscriptionEndsAt ?? null,
-    expired: Boolean(b.subscriptionEndsAt && new Date(b.subscriptionEndsAt).getTime() < now),
-    provisionedBy: b.provisionedBy ?? "SELF",
-    createdAt: b.createdAt,
-  }));
-
-  // Summary counts for dashboard cards
-  const summary = {
-    total: items.length,
-    active: items.filter((i) => i.status === "ACTIVE").length,
-    suspended: items.filter((i) => i.status === "SUSPENDED").length,
-    pending: items.filter((i) => i.status === "PENDING_VERIFICATION").length,
-    erp: items.filter((i) => i.products.includes("ERP")).length,
-    hrms: items.filter((i) => i.products.includes("HRMS")).length,
-    expired: items.filter((i) => i.expired).length,
-    employees: items.reduce((t, i) => t + i.employeeCount, 0),
-  };
-
-  return ok({ items, summary });
+  return ok({
+    items: await decorateOrgs(rows),
+    total,
+    page,
+    limit,
+    counts,
+    facets: { plans: plans.filter(Boolean).sort(), countries: countries.filter(Boolean).sort(), tags: tags.sort() },
+  });
 });
 
 const createSchema = z.object({
@@ -100,7 +65,7 @@ const createSchema = z.object({
 
 /** The product owner creates and sells a workspace: active at once, owner login ready to hand over. */
 export const POST = withApiHandler(async (req: NextRequest) => {
-  getSAContext(req);
+  const ctx = await requirePlatform(req, "orgs.create");
   const input = createSchema.parse(await req.json());
   const result = await provisionWorkspace({
     legalName: input.legalName,
@@ -120,7 +85,15 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     products: [...new Set(input.products)],
     plan: input.plan,
     maxEmployees: input.maxEmployees ?? null,
-    subscriptionEndsAt: input.subscriptionEndsAt ? new Date(`${input.subscriptionEndsAt.slice(0, 10)}T23:59:59.999Z`) : null,
+    subscriptionEndsAt: input.subscriptionEndsAt ? endOfDay(input.subscriptionEndsAt) : null,
+  });
+  await recordPlatformAudit(ctx, {
+    action: "org.created",
+    targetType: "Business",
+    targetId: result.businessId,
+    targetLabel: input.legalName,
+    businessId: result.businessId,
+    after: { email: input.email, products: [...new Set(input.products)], plan: input.plan, maxEmployees: input.maxEmployees ?? null, subscriptionEndsAt: input.subscriptionEndsAt || null },
   });
   return created({ ...result, loginEmail: input.email }, "Workspace created");
 });

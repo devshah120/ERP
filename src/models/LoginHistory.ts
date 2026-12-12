@@ -33,5 +33,7 @@ const loginHistorySchema = new Schema<ILoginHistory>(
 );
 
 loginHistorySchema.index({ businessId: 1, userId: 1, createdAt: -1 });
+// Platform console: monthly active users across workspaces.
+loginHistorySchema.index({ event: 1, createdAt: -1 });
 
 export const LoginHistory = models.LoginHistory ?? model<ILoginHistory>("LoginHistory", loginHistorySchema);

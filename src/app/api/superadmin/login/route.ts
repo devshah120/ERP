@@ -1,36 +1,29 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { z } from "zod";
-import { signSAToken } from "@/lib/auth/superAdminTokens";
-import { setSACookie } from "@/lib/auth/superAdminContext";
-import { verifySuperAdminCredentials } from "@/lib/auth/superAdminCredentials";
+import { withApiHandler } from "@/lib/http/withApiHandler";
+import { ok } from "@/lib/http/response";
 import { getRequestMeta } from "@/lib/http/requestMeta";
 import { enforceRateLimit } from "@/lib/http/rateLimit";
+import { applySignIn } from "@/lib/auth/superAdminContext";
+import { signIn } from "@/lib/platform/auth";
 import { AppError } from "@/lib/errors/AppError";
-import { fail } from "@/lib/http/response";
 
 const schema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
+  email: z.string().trim().email(),
+  password: z.string().min(1).max(200),
 });
 
-export async function POST(req: NextRequest) {
+/** Console sign-in, step one. Answers `mfaRequired` when an authenticator code must follow. */
+export const POST = withApiHandler(async (req: NextRequest) => {
+  const meta = getRequestMeta(req);
   try {
-    const meta = getRequestMeta(req);
     enforceRateLimit(`sa-login:${meta.ip ?? "unknown"}`, 10, 60_000);
-
-    const { email, password } = schema.parse(await req.json());
-    if (!(await verifySuperAdminCredentials(email, password))) {
-      return fail("Invalid email or password.", 401, "SA_INVALID_CREDENTIALS");
-    }
-
-    const token = signSAToken();
-    const res = NextResponse.json({ success: true, data: { email: email.trim().toLowerCase() } }, { status: 200 });
-    setSACookie(res, token);
-    return res;
-  } catch (err) {
-    if (err instanceof AppError && err.statusCode === 429) {
-      return fail("Too many sign-in attempts. Try again in a minute.", 429, "RATE_LIMITED");
-    }
-    return fail("Invalid request.", 400, "BAD_REQUEST");
+  } catch {
+    throw AppError.tooManyRequests("Too many sign-in attempts. Try again in a minute.");
   }
-}
+  const { email, password } = schema.parse(await req.json());
+  const result = await signIn(email, password, meta);
+  const res = ok(result.kind === "mfa" ? { mfaRequired: true } : { mfaRequired: false, email: email.trim().toLowerCase() });
+  applySignIn(res, result);
+  return res;
+});

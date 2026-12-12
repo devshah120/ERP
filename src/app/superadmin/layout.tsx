@@ -1,15 +1,13 @@
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
+import ConsoleFrame from "./_components/Shell";
+import "./console.css";
 
 export const metadata: Metadata = {
-  title: { template: "%s — Nexora Admin", default: "Nexora Admin Portal" },
+  title: { template: "%s · NEXORA Console", default: "NEXORA Console" },
+  robots: { index: false, follow: false },
 };
 
 export default function SuperAdminLayout({ children }: { children: ReactNode }) {
-  return (
-    <div className="saRoot">
-      {children}
-    </div>
-  );
+  return <ConsoleFrame>{children}</ConsoleFrame>;
 }
-

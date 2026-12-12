@@ -3,10 +3,9 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import SAHeader, { PLAN_OPTIONS } from "../../SAHeader";
+import { PageHead } from "../../_components/ui";
 import { IconAlertCircle, IconCheckCircle } from "@/components/icons";
-import { PRODUCTS, PRODUCT_LABELS, type Product } from "@/lib/products";
-import Select from "@/components/ui/Select";
+import { PRODUCTS, PRODUCT_LABELS, PLANS, type Product } from "@/lib/products";
 import { phoneProblem, PHONE_MAX_LENGTH } from "@/lib/validation/phone";
 
 const PRODUCT_BLURB: Record<Product, string> = {
@@ -128,48 +127,42 @@ export default function NewAccountPage() {
     }
   }
 
-  const err = (k: string) => (errors[k] ? <span className="saFieldError">{errors[k]}</span> : null);
+  const err = (k: string) => (errors[k] ? <span className="paError">{errors[k]}</span> : null);
   const hasHr = form.products.includes("HRMS");
 
   return (
-    <div className="saPage">
-      <SAHeader />
-      <main className="saMain" style={{ maxWidth: "56rem" }}>
-        <div className="saBreadcrumb">
-          <Link href="/superadmin/companies" className="saTextLink">← All Companies</Link>
-        </div>
-        <div className="saPageHead">
-          <div>
-            <h1 className="saPageTitle">New customer account</h1>
-            <p className="saPageSub">Create a ready-to-use workspace and hand the owner their sign-in. It is active immediately.</p>
-          </div>
-        </div>
-
+    <>
+      <PageHead
+        crumbs={[{ href: "/superadmin/companies", label: "Organizations" }, { label: "New organization" }]}
+        title="New organization"
+        description="Create a ready-to-use workspace and hand the owner their sign-in. It is active immediately."
+      />
+      <div style={{ maxWidth: 880 }}>
         {created ? (
-          <section className="saPanel">
-            <div className="saPanelHead">
-              <h2 className="saPanelTitle">
-                <IconCheckCircle style={{ verticalAlign: "middle", marginRight: "0.4rem", color: "#047857" }} />
+          <section className="paCard">
+            <div className="paCardHead">
+              <h2>
+                <IconCheckCircle style={{ verticalAlign: "middle", marginRight: "0.4rem", color: "var(--pa-ok)" }} />
                 Account created
               </h2>
             </div>
-            <div className="saPanelBody">
+            <div className="paCardBody">
               <p style={{ marginTop: 0 }}>Share these details with the customer securely. They can set their own password any time with &ldquo;Forgot password&rdquo; on the sign-in page.</p>
-              <div className="saCredentials">
+              <div className="paCodes">
                 <div>Workspace: <strong>{form.tradeName || form.legalName}</strong></div>
                 <div>Products: {form.products.join(" + ")}</div>
                 <div>Sign-in page: <code>/login</code></div>
                 <div>Email: <code>{created.loginEmail}</code></div>
                 <div>Temporary password: <code>{form.password}</code></div>
               </div>
-              <div className="saFormActions" style={{ justifyContent: "flex-start" }}>
-                <button type="button" className="saBtn saBtnSecondary saBtnSm" onClick={copyCredentials}>
+              <div className="paRow paFormActions" style={{ justifyContent: "flex-start" }}>
+                <button type="button" className="paBtn paBtnSm" onClick={copyCredentials}>
                   {copied ? "Copied" : "Copy details"}
                 </button>
-                <Link href={`/superadmin/companies/${created.businessId}`} className="saBtn saBtnPrimary saBtnSm">
+                <Link href={`/superadmin/companies/${created.businessId}`} className="paBtn paBtnPrimary paBtnSm">
                   Open company →
                 </Link>
-                <button type="button" className="saBtn saBtnGhost saBtnSm" onClick={() => window.location.reload()}>
+                <button type="button" className="paBtn paBtnGhost paBtnSm" onClick={() => window.location.reload()}>
                   Create another
                 </button>
               </div>
@@ -178,20 +171,20 @@ export default function NewAccountPage() {
         ) : (
           <form onSubmit={submit} noValidate>
             {error && (
-              <div className="saBanner saBannerError" style={{ marginBottom: "1rem" }} role="alert">
+              <div className="paAlert paAlertBad" style={{ marginBottom: "1rem" }} role="alert">
                 <IconAlertCircle />
                 <span>{error}</span>
               </div>
             )}
 
-            <section className="saPanel" style={{ marginBottom: "1.25rem" }}>
-              <div className="saPanelHead">
-                <h2 className="saPanelTitle">What are they buying?</h2>
+            <section className="paCard" style={{ marginBottom: 16 }}>
+              <div className="paCardHead">
+                <h2>What are they buying?</h2>
               </div>
-              <div className="saPanelBody">
-                <div className="saProductChoices">
+              <div className="paCardBody">
+                <div className="paGrid paGrid2">
                   {PRODUCTS.map((p) => (
-                    <label key={p} className="saProductChoice" data-checked={form.products.includes(p)}>
+                    <label key={p} className="paCheck paPermGroup" data-checked={form.products.includes(p)}>
                       <input type="checkbox" checked={form.products.includes(p)} onChange={() => toggleProduct(p)} />
                       <div>
                         <strong>{PRODUCT_LABELS[p]}</strong>
@@ -201,25 +194,25 @@ export default function NewAccountPage() {
                   ))}
                 </div>
                 {err("products")}
-                <div className="saFormGrid" style={{ marginTop: "1.25rem" }}>
-                  <div className="saField">
+                <div className="paFormGrid" style={{ marginTop: "1.25rem" }}>
+                  <div className="paField">
                     <label htmlFor="n-plan">Plan</label>
-                    <Select id="n-plan" className="saInput" value={form.plan} onChange={(e) => set("plan", e.target.value)}>
-                      {PLAN_OPTIONS.map((o) => (
-                        <option key={o.value} value={o.value}>{o.label}</option>
+                    <select id="n-plan" className="paInput" value={form.plan} onChange={(e) => set("plan", e.target.value)}>
+                      {PLANS.map((p) => (
+                        <option key={p} value={p}>{p.charAt(0) + p.slice(1).toLowerCase()}</option>
                       ))}
-                    </Select>
+                    </select>
                   </div>
-                  <div className="saField">
+                  <div className="paField">
                     <label htmlFor="n-until">Valid until</label>
-                    <input id="n-until" type="date" className="saInput" value={form.subscriptionEndsAt} onChange={(e) => set("subscriptionEndsAt", e.target.value)} />
-                    <span className="saHint">Sign-in stops after this date. Leave blank for no expiry.</span>
+                    <input id="n-until" type="date" className="paInput" value={form.subscriptionEndsAt} onChange={(e) => set("subscriptionEndsAt", e.target.value)} />
+                    <span className="paHelp">Sign-in stops after this date. Leave blank for no expiry.</span>
                   </div>
                   {hasHr && (
-                    <div className="saField">
+                    <div className="paField">
                       <label htmlFor="n-max">Employee limit</label>
-                      <input id="n-max" type="number" min={1} className="saInput" value={form.maxEmployees} onChange={(e) => set("maxEmployees", e.target.value)} />
-                      <span className="saHint">Most active employees they can add. Blank = unlimited.</span>
+                      <input id="n-max" type="number" min={1} className="paInput" value={form.maxEmployees} onChange={(e) => set("maxEmployees", e.target.value)} />
+                      <span className="paHelp">Most active employees they can add. Blank = unlimited.</span>
                       {err("maxEmployees")}
                     </div>
                   )}
@@ -227,66 +220,66 @@ export default function NewAccountPage() {
               </div>
             </section>
 
-            <section className="saPanel" style={{ marginBottom: "1.25rem" }}>
-              <div className="saPanelHead">
-                <h2 className="saPanelTitle">Company</h2>
+            <section className="paCard" style={{ marginBottom: 16 }}>
+              <div className="paCardHead">
+                <h2>Company</h2>
               </div>
-              <div className="saPanelBody">
-                <div className="saFormGrid">
-                  <div className="saField">
+              <div className="paCardBody">
+                <div className="paFormGrid">
+                  <div className="paField">
                     <label htmlFor="n-legal">Legal name *</label>
-                    <input id="n-legal" className="saInput" value={form.legalName} onChange={(e) => set("legalName", e.target.value)} placeholder="Rangoli Textiles Pvt Ltd" />
+                    <input id="n-legal" className="paInput" value={form.legalName} onChange={(e) => set("legalName", e.target.value)} placeholder="Rangoli Textiles Pvt Ltd" />
                     {err("legalName")}
                   </div>
-                  <div className="saField">
+                  <div className="paField">
                     <label htmlFor="n-trade">Trade name</label>
-                    <input id="n-trade" className="saInput" value={form.tradeName} onChange={(e) => set("tradeName", e.target.value)} placeholder="Rangoli" />
+                    <input id="n-trade" className="paInput" value={form.tradeName} onChange={(e) => set("tradeName", e.target.value)} placeholder="Rangoli" />
                   </div>
-                  <div className="saField">
+                  <div className="paField">
                     <label htmlFor="n-state">State</label>
-                    <input id="n-state" className="saInput" value={form.state} onChange={(e) => set("state", e.target.value)} placeholder="Gujarat" />
+                    <input id="n-state" className="paInput" value={form.state} onChange={(e) => set("state", e.target.value)} placeholder="Gujarat" />
                   </div>
-                  <div className="saField">
+                  <div className="paField">
                     <label htmlFor="n-city">City</label>
-                    <input id="n-city" className="saInput" value={form.city} onChange={(e) => set("city", e.target.value)} />
+                    <input id="n-city" className="paInput" value={form.city} onChange={(e) => set("city", e.target.value)} />
                   </div>
-                  <div className="saField">
+                  <div className="paField">
                     <label htmlFor="n-gstin">GSTIN</label>
-                    <input id="n-gstin" className="saInput" value={form.gstin} onChange={(e) => set("gstin", e.target.value.toUpperCase())} placeholder="Optional" />
+                    <input id="n-gstin" className="paInput" value={form.gstin} onChange={(e) => set("gstin", e.target.value.toUpperCase())} placeholder="Optional" />
                     {err("gstin")}
                   </div>
-                  <div className="saField">
+                  <div className="paField">
                     <label htmlFor="n-fy">Financial year starts</label>
-                    <Select id="n-fy" className="saInput" value={form.financialYearStartMonth} onChange={(e) => set("financialYearStartMonth", e.target.value)}>
+                    <select id="n-fy" className="paInput" value={form.financialYearStartMonth} onChange={(e) => set("financialYearStartMonth", e.target.value)}>
                       <option value="4">April</option>
                       <option value="1">January</option>
-                    </Select>
+                    </select>
                   </div>
                 </div>
               </div>
             </section>
 
-            <section className="saPanel">
-              <div className="saPanelHead">
-                <h2 className="saPanelTitle">Owner login</h2>
+            <section className="paCard">
+              <div className="paCardHead">
+                <h2>Owner login</h2>
               </div>
-              <div className="saPanelBody">
-                <div className="saFormGrid">
-                  <div className="saField">
+              <div className="paCardBody">
+                <div className="paFormGrid">
+                  <div className="paField">
                     <label htmlFor="n-owner">Owner name *</label>
-                    <input id="n-owner" className="saInput" value={form.ownerName} onChange={(e) => set("ownerName", e.target.value)} />
+                    <input id="n-owner" className="paInput" value={form.ownerName} onChange={(e) => set("ownerName", e.target.value)} />
                     {err("ownerName")}
                   </div>
-                  <div className="saField">
+                  <div className="paField">
                     <label htmlFor="n-email">Sign-in email *</label>
-                    <input id="n-email" type="email" className="saInput" value={form.email} onChange={(e) => set("email", e.target.value)} autoComplete="off" />
+                    <input id="n-email" type="email" className="paInput" value={form.email} onChange={(e) => set("email", e.target.value)} autoComplete="off" />
                     {err("email")}
                   </div>
-                  <div className="saField">
+                  <div className="paField">
                     <label htmlFor="n-phone">Phone</label>
                     <input
                       id="n-phone"
-                      className="saInput"
+                      className="paInput"
                       type="tel"
                       inputMode="tel"
                       maxLength={PHONE_MAX_LENGTH}
@@ -296,31 +289,31 @@ export default function NewAccountPage() {
                     />
                     {err("phone")}
                   </div>
-                  <div className="saField">
+                  <div className="paField">
                     <label htmlFor="n-pass">Temporary password *</label>
                     <div style={{ display: "flex", gap: "0.5rem" }}>
-                      <input id="n-pass" className="saInput" value={form.password} onChange={(e) => set("password", e.target.value)} autoComplete="new-password" />
-                      <button type="button" className="saBtn saBtnSecondary saBtnSm" onClick={() => set("password", generatePassword())}>
+                      <input id="n-pass" className="paInput" value={form.password} onChange={(e) => set("password", e.target.value)} autoComplete="new-password" />
+                      <button type="button" className="paBtn paBtnSm" onClick={() => set("password", generatePassword())}>
                         New
                       </button>
                     </div>
-                    <span className="saHint">Hand it over securely; they can change it with &ldquo;Forgot password&rdquo;.</span>
+                    <span className="paHelp">Hand it over securely; they can change it with &ldquo;Forgot password&rdquo;.</span>
                     {err("password")}
                   </div>
                 </div>
               </div>
             </section>
 
-            <div className="saFormActions">
-              <Link href="/superadmin/companies" className="saBtn saBtnGhost">Cancel</Link>
-              <button type="submit" data-save className="saBtn saBtnPrimary" disabled={saving || form.products.length === 0}>
-                {saving && <span className="spinner" />}
+            <div className="paRow paFormActions">
+              <Link href="/superadmin/companies" className="paBtn paBtnGhost">Cancel</Link>
+              <button type="submit" data-save className="paBtn paBtnPrimary" disabled={saving || form.products.length === 0}>
+                {saving && <span className="paSpin" />}
                 {saving ? "Creating…" : "Create account"}
               </button>
             </div>
           </form>
         )}
-      </main>
-    </div>
+      </div>
+    </>
   );
 }

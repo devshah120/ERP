@@ -1,0 +1,1426 @@
+/* ==================================================================
+   NEXORA Platform Console
+   Light only. Slate neutrals, the product's blue as the one accent,
+   semantic colours only for state. 4px grid. Data-dense, quiet chrome.
+   ================================================================== */
+
+.pa {
+  --pa-bg: #f6f7f9;
+  --pa-surface: #ffffff;
+  --pa-subtle: #f9fafb;
+  --pa-muted: #f1f3f6;
+  --pa-hover: #f3f5f8;
+  --pa-border: #e4e7ec;
+  --pa-border-strong: #cfd4dc;
+  --pa-text: #101828;
+  --pa-text-2: #475467;
+  --pa-text-3: #667085;
+  --pa-accent: #0a6fb0;
+  --pa-accent-hover: #085a8f;
+  --pa-accent-soft: #eaf3fa;
+  --pa-ring: rgba(10, 111, 176, 0.28);
+  --pa-ok: #067647;
+  --pa-ok-soft: #ecfdf3;
+  --pa-warn: #b54708;
+  --pa-warn-soft: #fffaeb;
+  --pa-bad: #b42318;
+  --pa-bad-soft: #fef3f2;
+  --pa-info: #175cd3;
+  --pa-info-soft: #eff8ff;
+  --pa-radius: 8px;
+  --pa-radius-sm: 6px;
+  --pa-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --pa-shadow-pop: 0 12px 32px -8px rgba(16, 24, 40, 0.18), 0 4px 8px -4px rgba(16, 24, 40, 0.08);
+  --pa-ease: cubic-bezier(0.2, 0, 0, 1);
+  --pa-side: 240px;
+  --pa-side-collapsed: 64px;
+
+  min-height: 100dvh;
+  background: var(--pa-bg);
+  color: var(--pa-text);
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+.pa *,
+.pa *::before,
+.pa *::after {
+  box-sizing: border-box;
+}
+.pa :focus-visible {
+  outline: 2px solid var(--pa-accent);
+  outline-offset: 2px;
+}
+.pa .num {
+  font-variant-numeric: tabular-nums;
+}
+.pa a {
+  color: var(--pa-accent);
+  text-decoration: none;
+}
+.pa a:hover {
+  text-decoration: underline;
+}
+
+/* ---------- shell ---------- */
+.paShell {
+  display: grid;
+  grid-template-columns: var(--pa-side) 1fr;
+  min-height: 100dvh;
+  transition: grid-template-columns 200ms var(--pa-ease);
+}
+.paShell[data-collapsed="true"] {
+  grid-template-columns: var(--pa-side-collapsed) 1fr;
+}
+.paSide {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--pa-surface);
+  border-right: 1px solid var(--pa-border);
+  overflow: hidden;
+  z-index: 30;
+}
+.paSideBrand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 56px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--pa-border);
+  white-space: nowrap;
+}
+.paSideBrand small {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--pa-text-3);
+}
+.paSideNav {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.paSideGroup {
+  margin: 14px 10px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--pa-text-3);
+  white-space: nowrap;
+}
+.paSideLink {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--pa-radius-sm);
+  color: var(--pa-text-2);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 150ms var(--pa-ease), color 150ms var(--pa-ease);
+}
+.pa .paSideLink:hover {
+  background: var(--pa-hover);
+  color: var(--pa-text);
+  text-decoration: none;
+}
+.pa .paSideLink[aria-current="page"] {
+  background: var(--pa-accent-soft);
+  color: var(--pa-accent);
+}
+.paSideLink svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.paShell[data-collapsed="true"] .paSideLabel,
+.paShell[data-collapsed="true"] .paSideGroup,
+.paShell[data-collapsed="true"] .paSideBrand small {
+  display: none;
+}
+.paShell[data-collapsed="true"] .paSideLink {
+  justify-content: center;
+  padding: 0;
+}
+.paSideFoot {
+  border-top: 1px solid var(--pa-border);
+  padding: 8px;
+}
+
+.paMainCol {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.paTop {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 56px;
+  padding: 0 20px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: saturate(1.4) blur(8px);
+  border-bottom: 1px solid var(--pa-border);
+}
+.paSearchBtn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(420px, 100%);
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--pa-border);
+  border-radius: var(--pa-radius-sm);
+  background: var(--pa-subtle);
+  color: var(--pa-text-3);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 150ms var(--pa-ease);
+}
+.paSearchBtn:hover {
+  border-color: var(--pa-border-strong);
+}
+.paSearchBtn kbd,
+.paKbd {
+  margin-left: auto;
+  padding: 1px 6px;
+  border: 1px solid var(--pa-border);
+  border-radius: 4px;
+  background: var(--pa-surface);
+  font: 500 11px/18px var(--font-geist-mono), ui-monospace, monospace;
+  color: var(--pa-text-3);
+}
+.paTopSpacer {
+  flex: 1;
+}
+.paContent {
+  padding: 24px;
+  max-width: 1440px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* ---------- menus, popovers ---------- */
+.paMenuWrap {
+  position: relative;
+}
+.paMenu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  min-width: 220px;
+  padding: 6px;
+  background: var(--pa-surface);
+  border: 1px solid var(--pa-border);
+  border-radius: var(--pa-radius);
+  box-shadow: var(--pa-shadow-pop);
+  z-index: 50;
+  animation: paPop 140ms var(--pa-ease);
+}
+.paMenuHead {
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid var(--pa-border);
+  margin-bottom: 4px;
+}
+.paMenuItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--pa-radius-sm);
+  background: none;
+  color: var(--pa-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pa .paMenuItem:hover {
+  background: var(--pa-hover);
+  text-decoration: none;
+}
+.paMenuItem svg {
+  width: 16px;
+  height: 16px;
+  color: var(--pa-text-3);
+}
+.paMenuItemDanger {
+  color: var(--pa-bad);
+}
+.paAvatar {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--pa-muted);
+  color: var(--pa-text-2);
+  font-weight: 600;
+  font-size: 12px;
+  flex: none;
+}
+.paOrgMark {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--pa-radius-sm);
+  background: var(--pa-muted);
+  color: var(--pa-text-2);
+  font-weight: 600;
+  font-size: 12px;
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--pa-border);
+}
+.paOrgMark img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #fff;
+}
+.paOrgMarkLg {
+  width: 48px;
+  height: 48px;
+  font-size: 16px;
+}
+
+/* ---------- page head ---------- */
+.paCrumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--pa-text-3);
+}
+.paCrumbs a {
+  color: var(--pa-text-3);
+}
+.paHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.paHead h1 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 30px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.paHead p {
+  margin: 4px 0 0;
+  color: var(--pa-text-2);
+}
+.paHeadActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ---------- buttons ---------- */
+.paBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--pa-border-strong);
+  border-radius: var(--pa-radius-sm);
+  background: var(--pa-surface);
+  color: var(--pa-text);
+  font: 500 14px/1 inherit;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--pa-shadow);
+  transition: background 150ms var(--pa-ease), border-color 150ms var(--pa-ease), color 150ms var(--pa-ease);
+}
+.pa .paBtn:hover {
+  background: var(--pa-hover);
+  text-decoration: none;
+}
+.paBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.paBtn svg {
+  width: 16px;
+  height: 16px;
+}
+.paBtnPrimary {
+  background: var(--pa-accent);
+  border-color: var(--pa-accent);
+  color: #fff;
+}
+.pa .paBtnPrimary:hover {
+  background: var(--pa-accent-hover);
+}
+.paBtnDanger {
+  background: var(--pa-bad);
+  border-color: var(--pa-bad);
+  color: #fff;
+}
+.pa .paBtnDanger:hover {
+  background: #912018;
+}
+.paBtnGhost {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.paBtnSm {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.paIconBtn {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--pa-radius-sm);
+  background: transparent;
+  color: var(--pa-text-2);
+  cursor: pointer;
+}
+.paIconBtn:hover {
+  background: var(--pa-hover);
+  color: var(--pa-text);
+}
+.paIconBtn svg {
+  width: 18px;
+  height: 18px;
+}
+.paSpin {
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: paSpin 700ms linear infinite;
+}
+
+/* ---------- cards, KPIs ---------- */
+.paCard {
+  background: var(--pa-surface);
+  border: 1px solid var(--pa-border);
+  border-radius: var(--pa-radius);
+  box-shadow: var(--pa-shadow);
+  min-width: 0;
+}
+.paCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--pa-border);
+}
+.paCardHead h2,
+.paCardHead h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.paCardHead p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--pa-text-3);
+}
+.paCardBody {
+  padding: 16px;
+}
+.paGrid {
+  display: grid;
+  gap: 16px;
+}
+.paGrid2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.paGrid3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.paGridMain {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+.paKpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  border: 1px solid var(--pa-border);
+  border-radius: var(--pa-radius);
+  background: var(--pa-surface);
+  box-shadow: var(--pa-shadow);
+  overflow: hidden;
+}
+.paKpi {
+  padding: 14px 16px;
+  border-right: 1px solid var(--pa-border);
+  border-bottom: 1px solid var(--pa-border);
+  margin: 0 -1px -1px 0;
+  min-width: 0;
+}
+.pa a.paKpi {
+  color: inherit;
+  display: block;
+  transition: background 150ms var(--pa-ease);
+}
+.pa a.paKpi:hover {
+  background: var(--pa-subtle);
+  text-decoration: none;
+}
+.paKpiLabel {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--pa-text-3);
+}
+.paKpiValue {
+  margin-top: 4px;
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.paKpiNote {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--pa-text-3);
+}
+.paDelta {
+  font-weight: 600;
+}
+.paDeltaUp {
+  color: var(--pa-ok);
+}
+.paDeltaDown {
+  color: var(--pa-bad);
+}
+
+/* ---------- badges ---------- */
+.paBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--pa-border);
+  background: var(--pa-subtle);
+  color: var(--pa-text-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.paBadge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.85;
+}
+.paBadgePlain::before {
+  display: none;
+}
+.paBadgeOk {
+  color: var(--pa-ok);
+  background: var(--pa-ok-soft);
+  border-color: #abefc6;
+}
+.paBadgeWarn {
+  color: var(--pa-warn);
+  background: var(--pa-warn-soft);
+  border-color: #fedf89;
+}
+.paBadgeBad {
+  color: var(--pa-bad);
+  background: var(--pa-bad-soft);
+  border-color: #fecdca;
+}
+.paBadgeInfo {
+  color: var(--pa-info);
+  background: var(--pa-info-soft);
+  border-color: #b2ddff;
+}
+.paTag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 4px;
+  border: 1px solid var(--pa-border);
+  background: var(--pa-surface);
+  color: var(--pa-text-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.paTags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* ---------- tables ---------- */
+.paTableWrap {
+  overflow-x: auto;
+}
+.paTable {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+.paTable th {
+  position: sticky;
+  top: 0;
+  padding: 0 12px;
+  height: 38px;
+  background: var(--pa-subtle);
+  border-bottom: 1px solid var(--pa-border);
+  color: var(--pa-text-3);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+.paTable td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--pa-border);
+  vertical-align: middle;
+}
+.paTable tbody tr:last-child td {
+  border-bottom: 0;
+}
+.paTable tbody tr {
+  transition: background 120ms var(--pa-ease);
+}
+.paTable tbody tr:hover {
+  background: var(--pa-subtle);
+}
+.paTable tr[data-href] {
+  cursor: pointer;
+}
+.paTable .r {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.paCellMain {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.paCellTitle {
+  font-weight: 500;
+  color: var(--pa-text);
+}
+.paCellSub {
+  font-size: 12px;
+  color: var(--pa-text-3);
+}
+.paMuted {
+  color: var(--pa-text-3);
+}
+.paMono {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 12px;
+}
+
+/* ---------- toolbars, filters, forms ---------- */
+.paToolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 12px;
+  border-bottom: 1px solid var(--pa-border);
+}
+.paChips {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.paChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--pa-border);
+  border-radius: 999px;
+  background: var(--pa-surface);
+  color: var(--pa-text-2);
+  font: 500 13px/1 inherit;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 150ms var(--pa-ease), border-color 150ms var(--pa-ease);
+}
+.paChip:hover {
+  border-color: var(--pa-border-strong);
+}
+.paChip[aria-pressed="true"] {
+  background: var(--pa-text);
+  border-color: var(--pa-text);
+  color: #fff;
+}
+.paChip .num {
+  opacity: 0.7;
+}
+.paSegment {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--pa-border);
+  border-radius: var(--pa-radius-sm);
+  background: var(--pa-muted);
+}
+.paSegment button {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--pa-text-2);
+  font: 500 13px/1 inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.paSegment button[aria-pressed="true"] {
+  background: var(--pa-surface);
+  color: var(--pa-text);
+  box-shadow: var(--pa-shadow);
+}
+.paInput,
+.paSelect,
+.paTextarea {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--pa-border-strong);
+  border-radius: var(--pa-radius-sm);
+  background: var(--pa-surface);
+  color: var(--pa-text);
+  font: inherit;
+  transition: border-color 150ms var(--pa-ease), box-shadow 150ms var(--pa-ease);
+}
+.paTextarea {
+  padding: 8px 10px;
+  min-height: 84px;
+  resize: vertical;
+}
+.paInput:focus,
+.paSelect:focus,
+.paTextarea:focus {
+  outline: none;
+  border-color: var(--pa-accent);
+  box-shadow: 0 0 0 3px var(--pa-ring);
+}
+.paInput[aria-invalid="true"] {
+  border-color: var(--pa-bad);
+}
+.paSearchField {
+  position: relative;
+  flex: 1 1 260px;
+  max-width: 360px;
+}
+.paSearchField svg {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  transform: translateY(-50%);
+  color: var(--pa-text-3);
+}
+.paSearchField .paInput {
+  padding-left: 32px;
+}
+.paField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.paField > label,
+.paLabel {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--pa-text);
+}
+.paHelp {
+  font-size: 12px;
+  color: var(--pa-text-3);
+}
+.paError {
+  font-size: 12px;
+  color: var(--pa-bad);
+}
+.paFormGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+}
+.paFormGrid .span2 {
+  grid-column: 1 / -1;
+}
+.paCheck {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+.paCheck input {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  accent-color: var(--pa-accent);
+}
+.paAlert {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--pa-border);
+  border-radius: var(--pa-radius-sm);
+  background: var(--pa-subtle);
+  color: var(--pa-text-2);
+  font-size: 13px;
+}
+.paAlert svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+.paAlertWarn {
+  border-color: #fedf89;
+  background: var(--pa-warn-soft);
+  color: #7a2e0e;
+}
+.paAlertBad {
+  border-color: #fecdca;
+  background: var(--pa-bad-soft);
+  color: #7a271a;
+}
+.paAlertInfo {
+  border-color: #b2ddff;
+  background: var(--pa-info-soft);
+  color: #194185;
+}
+
+/* ---------- tabs ---------- */
+.paTabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--pa-border);
+  margin-bottom: 20px;
+  overflow-x: auto;
+}
+.paTab {
+  position: relative;
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--pa-text-3);
+  font: 500 14px/1 inherit;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.paTab:hover {
+  color: var(--pa-text);
+}
+.paTab[aria-selected="true"] {
+  color: var(--pa-text);
+}
+.paTab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--pa-accent);
+}
+
+/* ---------- description lists ---------- */
+.paDl {
+  display: grid;
+  grid-template-columns: minmax(140px, 200px) 1fr;
+  margin: 0;
+}
+.paDl dt,
+.paDl dd {
+  margin: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--pa-border);
+}
+.paDl dt {
+  color: var(--pa-text-3);
+}
+.paDl dd {
+  color: var(--pa-text);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.paDl > :nth-last-child(-n + 2) {
+  border-bottom: 0;
+}
+
+/* ---------- lists, timeline ---------- */
+.paList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.paListItem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--pa-border);
+}
+.paListItem:last-child {
+  border-bottom: 0;
+}
+.pa a.paListItem {
+  color: inherit;
+}
+.pa a.paListItem:hover {
+  background: var(--pa-subtle);
+  text-decoration: none;
+}
+.paListGrow {
+  flex: 1;
+  min-width: 0;
+}
+.paTruncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.paTimeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.paTimeline li {
+  position: relative;
+  padding: 0 0 16px 22px;
+}
+.paTimeline li::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pa-surface);
+  border: 2px solid var(--pa-accent);
+}
+.paTimeline li::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 19px;
+  bottom: 0;
+  width: 1px;
+  background: var(--pa-border);
+}
+.paTimeline li:last-child::after {
+  display: none;
+}
+.paTimeline li[data-failed="true"]::before {
+  border-color: var(--pa-bad);
+}
+
+/* ---------- meters ---------- */
+.paMeter {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--pa-muted);
+  overflow: hidden;
+}
+.paMeter > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--pa-accent);
+  transition: width 300ms var(--pa-ease);
+}
+.paMeter[data-level="warn"] > span {
+  background: #dc6803;
+}
+.paMeter[data-level="bad"] > span {
+  background: var(--pa-bad);
+}
+
+/* ---------- states ---------- */
+.paSkel {
+  display: block;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--pa-muted) 0%, #e9ecf1 50%, var(--pa-muted) 100%);
+  background-size: 200% 100%;
+  animation: paShimmer 1.4s ease-in-out infinite;
+}
+.paEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--pa-text-3);
+}
+.paEmpty svg {
+  width: 28px;
+  height: 28px;
+  margin-bottom: 4px;
+  color: var(--pa-text-3);
+}
+.paEmpty strong {
+  color: var(--pa-text);
+  font-weight: 600;
+}
+
+/* ---------- pagination ---------- */
+.paPager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--pa-border);
+  font-size: 13px;
+  color: var(--pa-text-3);
+}
+
+/* ---------- overlays ---------- */
+.paOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(16, 24, 40, 0.45);
+  animation: paFade 150ms var(--pa-ease);
+}
+.paDialog {
+  position: fixed;
+  left: 50%;
+  top: 12vh;
+  z-index: 101;
+  width: min(var(--w, 520px), calc(100vw - 32px));
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  transform: translateX(-50%);
+  background: var(--pa-surface);
+  border: 1px solid var(--pa-border);
+  border-radius: 12px;
+  box-shadow: var(--pa-shadow-pop);
+  animation: paPopIn 180ms var(--pa-ease);
+}
+.paDialogHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px 12px;
+}
+.paDialogHead h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.paDialogHead p {
+  margin: 4px 0 0;
+  color: var(--pa-text-2);
+  font-size: 13px;
+}
+.paDialogBody {
+  padding: 4px 20px 16px;
+  overflow-y: auto;
+}
+.paDialogFoot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--pa-border);
+  background: var(--pa-subtle);
+  border-radius: 0 0 12px 12px;
+}
+.paDrawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 101;
+  width: min(var(--w, 560px), 100vw);
+  display: flex;
+  flex-direction: column;
+  background: var(--pa-surface);
+  border-left: 1px solid var(--pa-border);
+  box-shadow: var(--pa-shadow-pop);
+  animation: paSlideIn 220ms var(--pa-ease);
+}
+.paDrawer .paDialogBody {
+  flex: 1;
+}
+.paDrawer .paDialogFoot {
+  border-radius: 0;
+}
+
+/* ---------- command palette ---------- */
+.paCmd {
+  top: 10vh;
+  --w: 620px;
+  padding: 0;
+}
+.paCmdInput {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--pa-border);
+}
+.paCmdInput svg {
+  width: 18px;
+  height: 18px;
+  color: var(--pa-text-3);
+}
+.paCmdInput input {
+  flex: 1;
+  height: 52px;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  color: var(--pa-text);
+}
+.paCmdList {
+  max-height: 56vh;
+  overflow-y: auto;
+  padding: 6px;
+}
+.paCmdGroup {
+  padding: 8px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--pa-text-3);
+}
+.paCmdItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--pa-radius-sm);
+  background: none;
+  color: var(--pa-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.paCmdItem[data-active="true"] {
+  background: var(--pa-accent-soft);
+}
+.paCmdItem svg {
+  width: 16px;
+  height: 16px;
+  color: var(--pa-text-3);
+  flex: none;
+}
+.paCmdFoot {
+  display: flex;
+  gap: 16px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--pa-border);
+  font-size: 12px;
+  color: var(--pa-text-3);
+}
+
+/* ---------- toasts ---------- */
+.paToasts {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.paToast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 280px;
+  max-width: 420px;
+  padding: 12px 14px;
+  border: 1px solid var(--pa-border);
+  border-left: 3px solid var(--pa-ok);
+  border-radius: var(--pa-radius);
+  background: var(--pa-surface);
+  box-shadow: var(--pa-shadow-pop);
+  font-size: 13px;
+  animation: paPopIn 180ms var(--pa-ease);
+}
+.paToast[data-kind="error"] {
+  border-left-color: var(--pa-bad);
+}
+.paToast svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+
+/* ---------- sign-in ---------- */
+.paAuth {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--pa-bg);
+}
+.paAuthCard {
+  width: min(400px, 100%);
+  padding: 28px;
+  background: var(--pa-surface);
+  border: 1px solid var(--pa-border);
+  border-radius: 12px;
+  box-shadow: var(--pa-shadow);
+}
+.paAuthCard h1 {
+  margin: 20px 0 4px;
+  font-size: 20px;
+  font-weight: 600;
+}
+.paAuthCard > p {
+  margin: 0 0 20px;
+  color: var(--pa-text-2);
+}
+.paAuthFoot {
+  margin-top: 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--pa-text-3);
+}
+
+/* ---------- utilities ---------- */
+.paStack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.paRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.paSpread {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.paSr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.paCodes {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  padding: 12px;
+  border: 1px dashed var(--pa-border-strong);
+  border-radius: var(--pa-radius-sm);
+  background: var(--pa-subtle);
+  font: 500 14px/1.6 var(--font-geist-mono), ui-monospace, monospace;
+}
+.paPermGroup {
+  border: 1px solid var(--pa-border);
+  border-radius: var(--pa-radius-sm);
+  padding: 10px 12px;
+}
+.paPermGroup h4 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pa-text-2);
+}
+.paMobileOnly {
+  display: none;
+}
+
+@keyframes paSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes paShimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+@keyframes paFade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes paPop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes paPopIn {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(6px) scale(0.98);
+  }
+}
+.paToast {
+  animation-name: paFade;
+}
+@keyframes paSlideIn {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+/* ---------- responsive ---------- */
+@media (max-width: 1200px) {
+  .paGrid3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 1024px) {
+  .paGridMain,
+  .paGrid2,
+  .paGrid3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 860px) {
+  .paShell,
+  .paShell[data-collapsed="true"] {
+    grid-template-columns: 1fr;
+  }
+  .paSide {
+    position: fixed;
+    left: 0;
+    width: 260px;
+    transform: translateX(-100%);
+    transition: transform 200ms var(--pa-ease);
+    box-shadow: var(--pa-shadow-pop);
+  }
+  .paShell[data-mobile-open="true"] .paSide {
+    transform: none;
+  }
+  .paShell[data-collapsed="true"] .paSideLabel,
+  .paShell[data-collapsed="true"] .paSideGroup {
+    display: initial;
+  }
+  .paShell[data-collapsed="true"] .paSideLink {
+    justify-content: flex-start;
+    padding: 0 10px;
+  }
+  .paMobileOnly {
+    display: inline-grid;
+  }
+  .paDesktopOnly {
+    display: none;
+  }
+  .paContent {
+    padding: 16px;
+  }
+  .paFormGrid {
+    grid-template-columns: 1fr;
+  }
+  .paDl {
+    grid-template-columns: 1fr;
+  }
+  .paDl dt {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+  .paSearchBtn kbd {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pa *,
+  .pa *::before,
+  .pa *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* New organization form (kept from the earlier portal, restyled) */
+.paFormActions {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.paCodes > div {
+  grid-column: 1 / -1;
+}
+.paCodes code {
+  font: inherit;
+  font-weight: 600;
+}
+.pa .paPermGroup[data-checked="true"] {
+  border-color: var(--pa-accent);
+  background: var(--pa-accent-soft);
+}
+.paPermGroup strong {
+  display: block;
+  font-weight: 500;
+}
+.paPermGroup span span,
+.paPermGroup div > span {
+  display: block;
+  font-size: 12px;
+  color: var(--pa-text-3);
+}

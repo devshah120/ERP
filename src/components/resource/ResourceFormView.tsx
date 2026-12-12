@@ -12,7 +12,8 @@ import { getPath, setPath } from "@/lib/resources/ui/paths";
 import type { ResourceUi, FieldConfig } from "@/lib/resources/ui/types";
 import { COMPUTED_FIELDS } from "@/lib/resources/ui/computed";
 import { phoneProblem, PHONE_MAX_LENGTH } from "@/lib/validation/phone";
-import { SALARY_HEADS, amountFromHeads, previewSalary, sameHeads, type FormStructure, type SalaryBasis } from "@/lib/hr/salaryForm";
+import { SALARY_HEADS, amountFromHeads, previewPayslip, previewSalary, sameHeads, type FormStructure, type PreviewRules, type SalaryBasis } from "@/lib/hr/salaryForm";
+import SalaryBreakdown from "@/components/hr/SalaryBreakdown";
 import VariantsEditor, { type VariantRow } from "./VariantsEditor";
 import LinesEditor, { type LineRow, type ReferenceOption } from "./LinesEditor";
 import SearchSelect from "./SearchSelect";
@@ -221,6 +222,10 @@ export default function ResourceFormView({
   const salary = useMemo(() => (structure && salaryBasis ? previewSalary(structure, formState.salaryAmount, salaryBasis) : null), [structure, salaryBasis, formState.salaryAmount]);
   /** What the form shows and sends: the typed values, with the salary heads worked out from the structure. */
   const state = useMemo<FormState>(() => (salary && resplit ? { ...formState, ...salary.heads } : formState), [formState, salary, resplit]);
+  /** PF / ESI / PT rules, for the month's deductions and net pay under the earnings. */
+  const [payRules, setPayRules] = useState<PreviewRules | null>(null);
+  const [payRulesError, setPayRulesError] = useState<string | null>(null);
+  const payslip = useMemo(() => (salary && payRules ? previewPayslip(state, payRules, new Date().getMonth() + 1) : null), [salary, payRules, state]);
 
   useEffect(() => {
     if (!config.salarySplit) return;
@@ -231,6 +236,13 @@ export default function ResourceFormView({
       })
       .catch(() => {
         /* no live split; the server still works the heads out on save */
+      });
+    apiFetch<PreviewRules>("/api/hr/employees/salary-rules")
+      .then((r) => {
+        if (!cancelled) setPayRules(r);
+      })
+      .catch((err) => {
+        if (!cancelled) setPayRulesError(err instanceof ApiError ? err.message : "could not load PF / ESI / PT rules");
       });
     return () => {
       cancelled = true;
@@ -556,6 +568,22 @@ export default function ResourceFormView({
 
   function renderField(field: FieldConfig) {
     if (!isShown(field, state)) return null;
+    // With a structure chosen the heads are worked out, not typed: one earnings / deductions sheet stands in for them.
+    if (salary && (SALARY_HEADS.some((f) => f === field.name) || field.name === "extraHeads")) {
+      if (field.name !== SALARY_HEADS[0]) return null;
+      const headOptions = referenceOptions["extraHeads.code"] ?? [];
+      return (
+        <SalaryBreakdown
+          key="salaryBreakdown"
+          state={state}
+          salary={salary}
+          rules={payRules}
+          rulesError={payRulesError}
+          payslip={payslip}
+          headName={(code) => payRules?.heads.find((h) => h.code === code)?.name ?? headOptions.find((o) => o.value === code)?.label ?? code}
+        />
+      );
+    }
     const value = getPath(state, field.name);
     const error = fieldErrors[field.name];
     const salaryHead = salary ? SALARY_HEADS.find((f) => f === field.name) : undefined;

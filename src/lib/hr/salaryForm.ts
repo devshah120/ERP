@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import { CALC_TYPE_LABELS, COMPONENT_FIELD, HEAD_FIELDS, extraHeadsKey, isBuiltInHead, monthlyGrossFrom, normalizeExtraHeads, splitSalary, type HeadField, type StructureLine } from "./salaryStructureMath";
+import { computePayslip, type PayslipResult, type StatutoryRules } from "./payrollMath";
 
 /*
  * The employee form's live salary split: the same maths the server runs on
@@ -74,6 +75,59 @@ export function previewSalary(structure: FormStructure, salaryAmount: unknown, b
   } catch (err) {
     return { heads, rules, extraRules, monthlyGross, problem: err instanceof Error ? err.message : "This amount can't be split" };
   }
+}
+
+/** An added head's name and PF / ESI treatment (HR Settings → Salary Heads). */
+export interface PreviewHead {
+  code: string;
+  name: string;
+  esiApplicable: boolean;
+  pfApplicable: boolean;
+  sortOrder: number;
+}
+
+/** The workspace's payroll rules as `/api/hr/employees/salary-rules` returns them. */
+export interface PreviewRules {
+  rules: StatutoryRules;
+  heads: PreviewHead[];
+}
+
+/**
+ * A full month of the salary on the form, paid by the payroll's own maths
+ * (computePayslip) with no loss of pay, loans or one-off pay: the earnings,
+ * deductions, employer's share and net pay the employee's payslip will show.
+ * `month` (1–12) picks a PT slab's February amount.
+ */
+export function previewPayslip(state: Record<string, unknown>, preview: PreviewRules, month: number): PayslipResult {
+  const known = new Map(preview.heads.map((h) => [h.code, h]));
+  // In payslip order, with names and PF / ESI flags, as payroll's payslipHeads() does.
+  const extraHeads = normalizeExtraHeads(state.extraHeads)
+    .map((h) => {
+      const info = known.get(h.code);
+      return { code: h.code, label: info?.name ?? h.code, amount: h.amount, esiApplicable: info?.esiApplicable ?? true, pfApplicable: info?.pfApplicable ?? false, sortOrder: info?.sortOrder ?? 0 };
+    })
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label));
+  return computePayslip({
+    structure: {
+      basic: amountOf(state.basic),
+      hra: amountOf(state.hra),
+      conveyance: amountOf(state.conveyance),
+      specialAllowance: amountOf(state.specialAllowance),
+      otherAllowance: amountOf(state.otherAllowance),
+      extraHeads,
+      pfApplicable: Boolean(state.pfApplicable),
+      esiApplicable: Boolean(state.esiApplicable),
+      ptApplicable: Boolean(state.ptApplicable),
+      professionalTax: amountOf(state.professionalTax),
+      monthlyTds: amountOf(state.monthlyTds),
+    },
+    daysInMonth: 30,
+    lopDays: 0,
+    loans: [],
+    reimbursements: "0",
+    rules: preview.rules,
+    month,
+  });
 }
 
 /** The amount to start from when a structure is chosen for someone whose heads were typed by hand: their present gross. */

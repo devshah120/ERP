@@ -628,7 +628,7 @@ const employees = master("hr-employees", "Employee Records", "Employee", {
     },
     {
       label: "Salary structure (monthly)",
-      description: "Choose a salary structure and type the salary amount: basic, HRA and the other heads fill in as you type.",
+      description: "Choose a salary structure and type the salary amount: the earnings split as you type, and the deductions and net payable follow the PF, ESI, PT and TDS settings below.",
       fields: [
         {
           name: "salaryStructureId",

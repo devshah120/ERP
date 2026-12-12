@@ -7,7 +7,7 @@ import { SalaryStructure, SalaryHead, PtSlab } from "@/models/hr";
 import type { AuthContext } from "@/lib/auth/context";
 import type { StatutoryRules } from "./payrollMath";
 import { splitSalary, monthlyGrossFrom, structureProblems, normalizeExtraHeads, builtInHeadRules, BUILT_IN_HEADS, type BuiltInHead, type BuiltInHeadRule, type StructureLine } from "./salaryStructureMath";
-import { SALARY_HEADS, sameHeads } from "./salaryForm";
+import { SALARY_HEADS, sameHeads, type PreviewRules } from "./salaryForm";
 import type { AnyDoc } from "./common";
 
 /*
@@ -40,6 +40,31 @@ export async function statutoryRules(businessId: Types.ObjectId): Promise<Statut
     esiEmployerRate: pct(esi.employerRate),
     ptSlabs: slabs.map((s) => ({ minGross: str(s.minGross), maxGross: str(s.maxGross), amount: str(s.amount), februaryAmount: str(s.februaryAmount) })),
     heads,
+  };
+}
+
+/**
+ * What the employee form needs to show a full month's deductions and net pay
+ * as payroll will work them out: the statutory rules (rates as plain strings)
+ * and the added heads' names and PF / ESI treatment.
+ */
+export async function salaryPreviewRules(businessId: Types.ObjectId): Promise<PreviewRules> {
+  const [rules, added] = await Promise.all([
+    statutoryRules(businessId),
+    SalaryHead.find({ businessId, deletedAt: null }, { code: 1, name: 1, esiApplicable: 1, pfApplicable: 1, sortOrder: 1 }).lean<AnyDoc[]>(),
+  ]);
+  const s = (v: Decimal.Value) => new Decimal(v || 0).toString();
+  return {
+    rules: {
+      ...rules,
+      pfEmployeeRate: s(rules.pfEmployeeRate),
+      pfEmployerRate: s(rules.pfEmployerRate),
+      pfWageCeiling: s(rules.pfWageCeiling),
+      esiGrossLimit: s(rules.esiGrossLimit),
+      esiEmployeeRate: s(rules.esiEmployeeRate),
+      esiEmployerRate: s(rules.esiEmployerRate),
+    },
+    heads: added.map((h) => ({ code: String(h.code), name: String(h.name ?? h.code), esiApplicable: h.esiApplicable !== false, pfApplicable: Boolean(h.pfApplicable), sortOrder: Number(h.sortOrder ?? 0) })),
   };
 }
 

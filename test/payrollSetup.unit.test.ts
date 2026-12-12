@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import Decimal from "decimal.js";
 import { splitSalary, structureProblems, monthlyGrossFrom, structureGross, normalizeExtraHeads, extraHeadsKey, builtInHeadRules, DEFAULT_BUILT_IN_HEAD_RULES, HEAD_FIELDS, type StructureLine } from "@/lib/hr/salaryStructureMath";
-import { previewSalary, amountFromHeads, sameHeads } from "@/lib/hr/salaryForm";
+import { previewSalary, previewPayslip, amountFromHeads, sameHeads } from "@/lib/hr/salaryForm";
 import { computePayslip, ptFromSlabs, DEFAULT_RULES, type SalaryStructure, type StatutoryRules } from "@/lib/hr/payrollMath";
 import { hrPfSettingsSchema, hrEsicSettingsSchema, hrPayrollSettingsSchema, hrBuiltInHeadsSchema } from "@/lib/settings/definitions";
 
@@ -235,5 +235,38 @@ describe("live salary split on the employee form", () => {
     expect(p.heads.extraHeads).toEqual([{ code: "DA", amount: "1500" }]);
     expect(p.extraRules).toEqual({ DA: "10% of basic" });
     expect(previewSalary(withDa, "", "MONTHLY").heads.extraHeads).toEqual([{ code: "DA", amount: "0" }]);
+  });
+});
+
+describe("deductions and net pay on the employee form", () => {
+  // The salary sheet: ₹10,000 = basic 5,000 + HRA 2,000 + Advance Bonus 417 + other 2,583.
+  const form = {
+    basic: "5000",
+    hra: "2000",
+    conveyance: "0",
+    specialAllowance: "0",
+    otherAllowance: "2583",
+    extraHeads: [{ code: "ADVBONUS", amount: "417" }],
+    pfApplicable: true,
+    esiApplicable: true,
+    ptApplicable: true,
+    professionalTax: "200",
+    monthlyTds: "",
+  };
+  const preview = { rules: DEFAULT_RULES, heads: [{ code: "ADVBONUS", name: "Advance Bonus", esiApplicable: true, pfApplicable: false, sortOrder: 0 }] };
+
+  it("takes PF, ESI and PT as payroll does; the employer's share is not deducted", () => {
+    const p = previewPayslip(form, preview, 6);
+    expect(p.grossEarnings.toFixed(2)).toBe("10000.00");
+    expect(p.earnings.find((l) => l.code === "ADVBONUS")?.label).toBe("Advance Bonus");
+    expect(Object.fromEntries(p.deductions.map((l) => [l.code, l.amount.toFixed(2)]))).toEqual({ PF: "600.00", ESI: "75.00", PT: "200.00" });
+    expect(Object.fromEntries(p.employerContributions.map((l) => [l.code, l.amount.toFixed(2)]))).toEqual({ PF_ER: "600.00", ESI_ER: "325.00" });
+    expect(p.netPay.toFixed(2)).toBe("9125.00");
+  });
+
+  it("follows the ticks and ignores a TDS that is not a number", () => {
+    const p = previewPayslip({ ...form, esiApplicable: false, ptApplicable: false, monthlyTds: "abc" }, preview, 6);
+    expect(p.deductions.map((l) => l.code)).toEqual(["PF"]);
+    expect(p.netPay.toFixed(2)).toBe("9400.00");
   });
 });

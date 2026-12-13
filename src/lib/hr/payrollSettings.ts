@@ -38,6 +38,7 @@ export async function statutoryRules(businessId: Types.ObjectId): Promise<Statut
     esiGrossLimit: new Decimal(esi.grossLimit || 0),
     esiEmployeeRate: pct(esi.employeeRate),
     esiEmployerRate: pct(esi.employerRate),
+    esiOn: esi.esiOn === "BASIC" ? "BASIC" : "GROSS",
     ptSlabs: slabs.map((s) => ({ minGross: str(s.minGross), maxGross: str(s.maxGross), amount: str(s.amount), februaryAmount: str(s.februaryAmount) })),
     heads,
   };

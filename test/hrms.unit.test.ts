@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import Decimal from "decimal.js";
 import { productForPermission, productForHref, normalizeProducts, grants, homePathFor } from "@/lib/products";
-import { computePayslip, type SalaryStructure } from "@/lib/hr/payrollMath";
+import { computePayslip, DEFAULT_RULES, type SalaryStructure } from "@/lib/hr/payrollMath";
 import { computeTimes, statusFromHours, summarizeMonth } from "@/lib/hr/attendance";
 import { eachDay, monthRange, toDay, dayKey, dayKind, shiftFor, type HrCalendar, type ShiftRule } from "@/lib/hr/calendar";
 import { toForest } from "@/lib/hr/orgTree";
@@ -99,6 +99,28 @@ describe("payslip arithmetic", () => {
     expect(low.employerContributions.find((d) => d.code === "ESI_ER")?.amount.toFixed(2)).toBe("488.00");
 
     const high = computePayslip({ structure: structure({ esiApplicable: true }), daysInMonth: 30, lopDays: 0, loans: [], reimbursements: "0" });
+    expect(high.deductions.find((d) => d.code === "ESI")).toBeUndefined();
+  });
+
+  it("takes ESI on basic alone when ESIC Settings say so, the limit included", () => {
+    const rules = { ...DEFAULT_RULES, esiOn: "BASIC" as const };
+    // Gross 25,000 is above the limit, but basic 15,000 is within it: ESI on 27 days' basic 13,500.
+    const r = computePayslip({
+      structure: structure({ esiApplicable: true }),
+      daysInMonth: 30,
+      lopDays: 3,
+      loans: [],
+      reimbursements: "0",
+      rules,
+      variables: [{ code: "OT", label: "Overtime pay", kind: "EARNING", amount: "1000", esiApplicable: true }],
+    });
+    expect(r.esiWages.toFixed(2)).toBe("13500.00");
+    // 13,500 × 0.75% = 101.25 → 102; employer 3.25% = 438.75 → 439.
+    expect(r.deductions.find((d) => d.code === "ESI")?.amount.toFixed(2)).toBe("102.00");
+    expect(r.employerContributions.find((d) => d.code === "ESI_ER")?.amount.toFixed(2)).toBe("439.00");
+
+    // Basic above the limit: no ESI, whatever the gross.
+    const high = computePayslip({ structure: structure({ basic: "22000", hra: "0", conveyance: "0", specialAllowance: "0", esiApplicable: true }), daysInMonth: 30, lopDays: 0, loans: [], reimbursements: "0", rules });
     expect(high.deductions.find((d) => d.code === "ESI")).toBeUndefined();
   });
 

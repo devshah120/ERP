@@ -56,6 +56,7 @@ export const PAYROLL_HELP: Record<string, HelpTopic> = {
       "ESI applies in a month only when the employee's full-month gross is at or under the gross limit (₹21,000 by law).",
       "Employee share = earned gross × employee rate; employer share = earned gross × employer rate. Both round up to the rupee.",
       "Bonus kept out of ESI (Pay Components → untick “Counts towards ESI wages”) is excluded from ESI wages.",
+      "ESI calculated on “Basic salary”: the limit is checked on the full-month basic and both shares are taken on the earned basic alone; allowances, overtime and other variable pay are left out.",
     ],
     example: {
       title: "Gross ₹18,000, full month, defaults (0.75% / 3.25%)",

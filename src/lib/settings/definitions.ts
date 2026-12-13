@@ -208,6 +208,8 @@ export const hrPfSettingsSchema = z.object({
 /** ESIC Settings: read by payroll. Defaults are 0.75% / 3.25% for a gross up to ₹21,000. */
 export const hrEsicSettingsSchema = z.object({
   esicApplicable: flag(true),
+  /** GROSS: limit and ESI on gross (the law); BASIC: both on basic alone. */
+  esiOn: z.enum(["GROSS", "BASIC"]).default("GROSS"),
   grossLimit: rupees(21000),
   employeeRate: percent(0.75),
   employerRate: percent(3.25),
@@ -689,7 +691,18 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSection> = {
     help: "hr-esic-settings",
     fields: [
       { name: "esicApplicable", label: "ESIC applicable", type: "checkbox", fullWidth: true, hint: "Off: no ESI for anyone" },
-      { name: "grossLimit", label: "Gross limit (₹)", type: "number", hint: "ESI applies when the full-month gross is at or under this" },
+      {
+        name: "esiOn",
+        label: "ESI calculated on",
+        type: "select",
+        defaultValue: "GROSS",
+        options: [
+          { value: "GROSS", label: "Gross salary" },
+          { value: "BASIC", label: "Basic salary" },
+        ],
+        hint: "Basic: the limit below is checked on the full-month basic, and ESI is taken on the earned basic only",
+      },
+      { name: "grossLimit", label: "Gross limit (₹)", type: "number", hint: "ESI applies when the full-month gross (or basic, if ESI is calculated on basic) is at or under this" },
       { name: "employeeRate", label: "Employee contribution (%)", type: "number" },
       { name: "employerRate", label: "Employer contribution (%)", type: "number" },
     ],

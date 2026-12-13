@@ -4,15 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import type * as Leaflet from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { haversine } from "@/lib/geofence/geo";
+import { GOOGLE_MAPS_KEY, addGoogleLayers } from "./googleTiles";
 
 /*
- * The one map of the Geofencing screens: Leaflet over OpenStreetMap tiles.
- * Leaflet only draws; whether someone is inside is decided on the server.
+ * The one map of the Geofencing screens, drawn by Leaflet. Leaflet only
+ * draws; whether someone is inside is decided on the server.
  *
- * Tiles come from NEXT_PUBLIC_MAP_TILE_URL (default: the OpenStreetMap
- * tile servers, which allow light use with attribution; point it at your
- * own tile server or a provider you have an agreement with for production
- * load). The attribution is always shown.
+ * Base map: Google Maps (Map / Satellite) when NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+ * is set (see googleTiles.ts), else, or when Google refuses the key,
+ * NEXT_PUBLIC_MAP_TILE_URL (default: the OpenStreetMap tile servers, which
+ * allow light use with attribution). The attribution is always shown.
  */
 
 const TILE_URL = process.env.NEXT_PUBLIC_MAP_TILE_URL || "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
@@ -122,7 +123,13 @@ export default function GeoMap({ fences = [], people = [], trail = null, editor 
       if (cancelled || !el.current || map.current) return;
       L.current = lib;
       const m = lib.map(el.current, { zoomControl: true, attributionControl: true, worldCopyJump: true }).setView([DEFAULT_VIEW[0], DEFAULT_VIEW[1]], DEFAULT_VIEW[2]);
-      lib.tileLayer(TILE_URL, { maxZoom: TILE_MAX_ZOOM, attribution: TILE_ATTRIBUTION, crossOrigin: true }).addTo(m);
+      const osm = () => lib.tileLayer(TILE_URL, { maxZoom: TILE_MAX_ZOOM, attribution: TILE_ATTRIBUTION, crossOrigin: true }).addTo(m);
+      if (GOOGLE_MAPS_KEY)
+        addGoogleLayers(lib, m, () => map.current === m).catch((err) => {
+          console.warn("Google Maps unavailable, showing OpenStreetMap instead.", err);
+          if (map.current === m) osm();
+        });
+      else osm();
       lib.control.scale({ imperial: false }).addTo(m);
       layers.current = { fences: lib.layerGroup().addTo(m), trail: lib.layerGroup().addTo(m), people: lib.layerGroup().addTo(m), editor: lib.layerGroup().addTo(m) };
       m.on("click", (e: Leaflet.LeafletMouseEvent) => {

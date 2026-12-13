@@ -67,6 +67,7 @@ const CATEGORIES: HubGroup[] = [
       { href: "/hr-contractors", title: "Contractors", description: "Labour agencies, wage and overtime terms.", tab: "Masters" },
       { href: "/hr-contract-workers", title: "Workers", description: "Daily-wage workers and their contractors.", tab: "Masters" },
       { href: "/hr/shifts/assign/contractors", title: "Assign Shift to Contractors", description: "Shift timings that decide overtime.", tab: "Rules" },
+      { href: "/hr/contract-labour/salary-structure", title: "Assign Salary Structure", description: "Split contractors' day wages into heads (basic, DA…) on the wage sheet.", tab: "Rules" },
       { href: "/hr-labour-incentive-matrices", title: "Labour Incentive Matrix", description: "Extra days' wages for days worked, e.g. 30 days → 1 day.", tab: "Rules" },
     ],
   },

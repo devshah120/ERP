@@ -116,7 +116,7 @@ export default function LabourIncentivePage() {
       const body = { ...params, payYear: result.payout.year, payMonth: result.payout.month, remove: confirming === "remove" };
       const res = await apiFetch<{ added: number; removed: number; payout: string }>("/api/hr/contract-labour/incentive", { method: "POST", body: JSON.stringify(body) });
       if (!notifyHeld(toast, res)) {
-        if (res.added > 0) toast.success(`Incentive added to ${res.payout} wages for ${res.added} worker${res.added === 1 ? "" : "s"}`, "It shows on Labour Payroll and Overtime Calculation for that month.");
+        if (res.added > 0) toast.success(`Incentive added to ${res.payout} wages for ${res.added} worker${res.added === 1 ? "" : "s"}`, "It shows on Labour Payroll and Labour Overtime Calculation for that month.");
         else toast.success(`Incentive removed for ${res.removed} worker${res.removed === 1 ? "" : "s"}`);
       }
       setConfirming(null);

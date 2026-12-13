@@ -56,7 +56,7 @@ interface Result {
 const hours = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
 const today = new Date();
 
-/** Overtime Calculation: each OT-applicable employee's overtime for a month, what it pays, and adding it to that month's payroll. */
+/** Employee Overtime Calculation: each OT-applicable employee's overtime for a month, what it pays, and adding it to that month's payroll. */
 export default function OvertimeCalculationPage() {
   const { hasPermission } = useAuth();
   const toast = useToast();
@@ -162,7 +162,7 @@ export default function OvertimeCalculationPage() {
   return (
     <>
       <PageHeader
-        title="Overtime calculation"
+        title="Employee overtime calculation"
         description={
           result
             ? `${result.label} · ${result.method === "SUMMARY" ? "Summary method: the month's worked time against the shift hours" : "Daily method: each day's time past the shift hours"}. Pay = hours × hourly rate (monthly gross ÷ days ÷ shift hours) × the OT setting's rate; with an OT day matrix, OT days × day rate × rate. OT applicable as Leave is credited as leave instead.`

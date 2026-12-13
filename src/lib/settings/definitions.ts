@@ -494,7 +494,7 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSection> = {
           { value: "DAILY", label: "Daily (each day's time past the shift hours)" },
           { value: "SUMMARY", label: "Summary (the month's total set against the shift hours)" },
         ],
-        hint: "Used by Payroll → Overtime Calculation",
+        hint: "Used by Payroll → Employee Overtime Calculation",
       },
       {
         name: "importBlankAsAbsent",

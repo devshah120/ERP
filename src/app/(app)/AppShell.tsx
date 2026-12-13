@@ -51,7 +51,7 @@ function isActive(pathname: string, href: string) {
 /**
  * The child whose href is the longest prefix of the path, across every group
  * (the same match the breadcrumbs use) — so /reports/x doesn't also light up
- * /reports, and /hr/payroll/incentive belongs to Incentive Reports rather than
+ * /reports, and /hr/payroll/incentive belongs to Labour Incentive rather than
  * also lighting up Payroll's /hr/payroll.
  */
 function activeChildHref(pathname: string, group: NavGroup): string | null {

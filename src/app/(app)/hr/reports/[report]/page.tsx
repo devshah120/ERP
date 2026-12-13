@@ -37,7 +37,7 @@ function cell(v: unknown, type?: string) {
   return String(v);
 }
 
-/** One HR report (each has its own entry under HR Reports, Statutory Forms or Incentive Reports in the sidebar). */
+/** One HR report (each has its own entry under HR Reports, Statutory Forms or Labour Incentive in the sidebar). */
 export default function HrReportPage() {
   const { report: key } = useParams<{ report: string }>();
   if (!hrReport(key)) notFound();

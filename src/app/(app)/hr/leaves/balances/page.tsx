@@ -232,7 +232,7 @@ export default function LeaveBalancesPage() {
                       <span className="hrMuted"> / {b.allocated + b.carriedForward + (b.otCredit ?? 0)}</span>
                       {b.prorated && <div className="hrMuted">pro-rated</div>}
                       {b.carriedForward > 0 && <div className="hrMuted">+{b.carriedForward} carried</div>}
-                      {(b.otCredit ?? 0) > 0 && <div className="hrMuted" title="OT days credited as leave (Overtime calculation)">+{b.otCredit} from OT</div>}
+                      {(b.otCredit ?? 0) > 0 && <div className="hrMuted" title="OT days credited as leave (Employee Overtime Calculation)">+{b.otCredit} from OT</div>}
                       {b.pending > 0 && <div className="hrMuted">{b.pending} pending</div>}
                     </>
                   );

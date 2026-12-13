@@ -159,7 +159,7 @@ export const HR_REPORTS = [
 
 export type HrReportKey = (typeof HR_REPORTS)[number]["key"];
 
-/** Reports listed under "Incentive Reports" in the sidebar instead of "HR Reports". */
+/** Reports listed under "Labour Incentive" in the sidebar instead of "HR Reports". */
 export const INCENTIVE_REPORT_KEYS: ReadonlySet<string> = new Set(["yearly-attendance", "weekoff-working", "attendance-incentive"]);
 
 export function hrReport(key: string) {

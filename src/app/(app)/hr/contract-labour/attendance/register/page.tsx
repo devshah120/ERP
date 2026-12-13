@@ -101,7 +101,7 @@ export default function LabourRegisterPage() {
     <>
       <PageHeader
         title="Labour attendance register"
-        description={`Contract workers' muster roll for ${MONTH_NAMES[period.month - 1]} ${period.year}. Payable days here are what Overtime Calculation pays wages on.`}
+        description={`Contract workers' muster roll for ${MONTH_NAMES[period.month - 1]} ${period.year}. Payable days here are what Labour Overtime Calculation pays wages on.`}
         actions={
           <>
             {canMark && (

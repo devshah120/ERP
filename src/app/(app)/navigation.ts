@@ -159,7 +159,7 @@ export const NAV_SECTIONS: NavSection[] = [
         children: [
           { href: "/hr/payroll", label: "Generate Payroll", enabled: true, keywords: "salary process payslip pf esi pt tds monthly payroll run" },
           { href: "/hr/payroll/variables", label: "Variable Pay", enabled: true, keywords: "variable others bonus incentive overtime arrears canteen deduction monthly" },
-          { href: "/hr/payroll/overtime", label: "Overtime Calculation", enabled: true, isNew: true, keywords: "overtime ot calculation hours employee extra pay add to payroll weekly off holiday" },
+          { href: "/hr/payroll/overtime", label: "Employee Overtime Calculation", enabled: true, isNew: true, keywords: "overtime ot calculation hours employee extra pay add to payroll weekly off holiday" },
           { href: "/hr/payroll/variables/import", label: "Import Variable Pay", enabled: true, keywords: "import variable others excel upload bonus incentive" },
           { href: "/hr/payroll/approve", label: "Approve / Reject Payroll", enabled: true, keywords: "approve reject draft payroll review" },
           { href: "/hr/payroll/disburse", label: "Disburse Payroll", enabled: true, keywords: "disburse pay salary bank transfer mark paid" },
@@ -193,15 +193,13 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: IconTool,
         children: [
           { href: "/hr-contractors", label: "Contractors", enabled: true, createHref: "/hr-contractors/new", keywords: "contractor thekedar labour agency sub contractor licence bulk import" },
-          { href: "/hr/contract-labour/salary-structure", label: "Assign Salary Structure", enabled: true, keywords: "assign salary structure contractor wages basic da hra heads split wage sheet" },
           { href: "/hr-contract-workers", label: "Workers", enabled: true, createHref: "/hr-contract-workers/new", keywords: "contract worker labour mazdoor bulk upload import excel" },
           { href: "/hr/contract-labour/attendance", label: "Labour Attendance", enabled: true, keywords: "contract worker attendance daily muster present absent in out overtime" },
           { href: "/hr/contract-labour/attendance/monthly", label: "Monthly Attendance", enabled: true, keywords: "contract worker contractor monthly attendance whole month worker wise bulk mark" },
           { href: "/hr/contract-labour/attendance/register", label: "Attendance Register", enabled: true, keywords: "contract worker contractor attendance register monthly muster roll sheet" },
           { href: "/hr/contract-labour/tree", label: "Contractor Tree", enabled: true, keywords: "contractor tree hierarchy sub contractor workers under" },
-          { href: "/hr/contract-labour/overtime", label: "Overtime Calculation", enabled: true, keywords: "overtime ot calculation hours rate wages contractor bill monthly labour payroll" },
+          { href: "/hr/contract-labour/overtime", label: "Labour Overtime Calculation", enabled: true, keywords: "overtime ot calculation hours rate wages contractor bill monthly labour payroll" },
           { href: "/hr/contract-labour/incentive", label: "Labour Incentive", enabled: true, keywords: "labour contractor incentive 30 days extra day wage bonus payroll month add" },
-          { href: "/hr-labour-incentive-matrices", label: "Labour Incentive Matrix", enabled: true, createHref: "/hr-labour-incentive-matrices/new", keywords: "labour contractor incentive matrix setting slab days extra wage" },
           { href: "/hr/contract-labour/payroll", label: "Labour Payroll", enabled: true, keywords: "labour payroll wages generate contractor worker pay wage sheet bill approve paid overtime incentive" },
         ],
       },
@@ -240,7 +238,7 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       {
         key: "hr-incentive-reports",
-        label: "Incentive Reports",
+        label: "Labour Incentive",
         keywords: "incentive matrix reports yearly attendance financial year week off holiday working",
         icon: IconTrendUp,
         children: [
@@ -293,6 +291,8 @@ export const NAV_SECTIONS: NavSection[] = [
           { href: "/hr/shifts/roster", label: "Day-wise Shift Roster", enabled: true, keywords: "day wise shift roster schedule date weekly off wo location planner assign per day" },
           { href: "/hr-incentive-matrices", label: "Incentive Matrix", enabled: true, createHref: "/hr-incentive-matrices/new", keywords: "attendance incentive matrix slab days present reward" },
           { href: "/hr/shifts/assign/contractors", label: "Assign Shift to Contractors", enabled: true, keywords: "assign shift contractor contract labour workers timing overtime" },
+          { href: "/hr/contract-labour/salary-structure", label: "Assign Salary Structure to Contractors", enabled: true, keywords: "assign salary structure contractor contract labour wages basic da hra heads split wage sheet" },
+          { href: "/hr-labour-incentive-matrices", label: "Labour Incentive Matrix", enabled: true, createHref: "/hr-labour-incentive-matrices/new", keywords: "labour contractor incentive matrix setting slab days extra wage" },
         ],
       },
     ],

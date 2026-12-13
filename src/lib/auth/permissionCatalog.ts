@@ -280,7 +280,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       // One module per Payroll sub-menu.
       m("hr-payroll", "Generate payroll", ["view", "process"]),
       m("hr-variable-pay", "Variable pay", ["view", "edit"]),
-      m("hr-overtime", "Overtime calculation", ["view", "process"]),
+      m("hr-overtime", "Employee overtime calculation", ["view", "process"]),
       m("hr-variable-pay-import", "Import variable pay", ["view", "edit"]),
       m("hr-payroll-approve", "Approve / reject payroll", ["view", "approve"]),
       m("hr-payroll-disburse", "Disburse payroll", ["view", "edit"]),
@@ -325,7 +325,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-contract-attendance", "Labour attendance", ["view", "edit"]),
       m("hr-contract-attendance-monthly", "Monthly labour attendance", ["view", "edit"]),
       m("hr-contract-attendance-register", "Labour attendance register", VIEW),
-      m("hr-labour-overtime", "Overtime calculation", VIEW),
+      m("hr-labour-overtime", "Labour overtime calculation", VIEW),
       m("hr-labour-incentive", "Labour incentive", ["view", "process"], ["hr-labour-incentive-matrices.view", "hr-contractors.view"]),
       m("hr-labour-incentive-matrices", "Labour incentive matrix"),
       // process: generate and correct drafts; approve: approve, pay and cancel.

@@ -156,7 +156,7 @@ export default function LabourPayrollPage() {
           <>
             {hasPermission("hr-labour-overtime.view") && (
               <Link href="/hr/contract-labour/overtime" className="button buttonSecondary">
-                Overtime calculation
+                Labour overtime calculation
               </Link>
             )}
             {hasPermission("hr-labour-incentive.view") && (

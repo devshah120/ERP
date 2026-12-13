@@ -379,6 +379,7 @@ const otMatrices = master("hr-ot-matrices", "OT Day Matrix", "OT day matrix", {
           type: "reference",
           reference: { resource: "hr-leave-types", labelField: "name" },
           hint: "For employees whose OT is applicable as Leave, e.g. Comp Off. Not used for OT paid as overtime",
+          sendBlank: true,
         },
         statusField,
       ],
@@ -587,6 +588,8 @@ const employees = master("hr-employees", "Employee Records", "Employee", {
           reference: OT_MATRIX_REF,
           hint: "Turns each day's overtime hours into OT days. Needed for Leave; for Overtime it pays OT days instead of hours",
           showWhen: { field: "otApplicable", values: ["true"] },
+          // "— none —" is sent, so taking the matrix off an employee clears it.
+          sendBlank: true,
         },
         { name: "permanentWfh", label: "Permanent WFH", type: "checkbox" },
       ],

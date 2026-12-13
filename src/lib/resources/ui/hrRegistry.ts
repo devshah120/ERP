@@ -586,8 +586,9 @@ const employees = master("hr-employees", "Employee Records", "Employee", {
           label: "OT day matrix",
           type: "reference",
           reference: OT_MATRIX_REF,
-          hint: "Turns each day's overtime hours into OT days. Needed for Leave; for Overtime it pays OT days instead of hours",
-          showWhen: { field: "otApplicable", values: ["true"] },
+          hint: "Turns overtime hours into OT days to credit as leave",
+          required: true,
+          showWhen: { field: "otApplicableAs", values: ["LEAVE"] },
           // "— none —" is sent, so taking the matrix off an employee clears it.
           sendBlank: true,
         },

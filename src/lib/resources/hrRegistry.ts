@@ -680,7 +680,12 @@ const employees = define("hr-employees", "Employee", {
   defaultSortDir: "asc",
   beforeCreate: assertEmployeeSeats,
   // A salary structure + amount fills the salary heads; Payroll Settings' mandatory fields are checked here too.
-  prepareWrite: prepareEmployeeSalary,
+  prepareWrite: async (ctx, input, before) => {
+    // The OT day matrix is chosen only for OT taken as leave: saving the form as paid Overtime clears it,
+    // so a matrix left over from Leave doesn't go on paying OT by days instead of hours.
+    if (input.otApplicableAs === "OVERTIME") input.otMatrixId = "";
+    await prepareEmployeeSalary(ctx, input, before);
+  },
   // The "Existing user" picker: linking a team member has its own permission and checks, so it is not a plain field write.
   sideFields: ["userId"],
   validateCreate: async (ctx, side, input) => {

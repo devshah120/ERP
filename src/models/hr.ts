@@ -127,33 +127,6 @@ export const Shift = defineMasterModel("Shift", {
 });
 
 /**
- * Shift Rotation: an employee works `shift1Id`, then `shift2Id`, … (blank
- * slots skipped), changing every `rotateEveryDays` days, counted from
- * `fromDate`, until `toDate` (null = open-ended). On a day covered by a
- * rotation it replaces the employee's own shift; where rotations overlap the
- * one starting latest wins, so a new rotation takes over from an old one
- * without editing it. See `ruleOn()` in src/lib/hr/calendar.ts.
- */
-export const ShiftRotation = defineMasterModel(
-  "ShiftRotation",
-  {
-    employeeId: { type: Schema.Types.ObjectId, ref: "Employee", required: true },
-    shift1Id: { type: Schema.Types.ObjectId, ref: "Shift", required: true },
-    shift2Id: { type: Schema.Types.ObjectId, ref: "Shift", default: null },
-    shift3Id: { type: Schema.Types.ObjectId, ref: "Shift", default: null },
-    shift4Id: { type: Schema.Types.ObjectId, ref: "Shift", default: null },
-    rotateEveryDays: { type: Number, default: 7, min: 1 },
-    fromDate: { type: Date, required: true },
-    toDate: { type: Date, default: null },
-    notes: { type: String, trim: true },
-  },
-  { indexes: [{ employeeId: 1, fromDate: -1 }, { fromDate: 1, toDate: 1 }] }
-);
-
-/** The slots of a rotation in order. */
-export const ROTATION_SHIFT_FIELDS = ["shift1Id", "shift2Id", "shift3Id", "shift4Id"] as const;
-
-/**
  * A set of holidays for a group of employees, e.g. a state or a site. An
  * employee follows their own calendar (Employee.holidayCalendarId) or, with
  * none, the default one. Holidays on no calendar apply to everyone.
@@ -941,9 +914,9 @@ attendanceSchema.index({ businessId: 1, date: 1 });
 export const Attendance = defineModel("Attendance", attendanceSchema);
 
 /**
- * Day-wise Shift Roster: what one employee works on one day, set on
- * /hr/shifts/roster. It outranks shift rotations and the employee's own
- * shift for that day (`ruleOn()` in src/lib/hr/calendar.ts):
+ * Shift Rotation (day-wise): what one employee works on one day, set on the
+ * grid at /hr/shifts/roster. It replaces the employee's own shift for that
+ * day (`ruleOn()` in src/lib/hr/calendar.ts):
  * - `weeklyOff`: the day is a weekly off, whatever the shift says;
  * - `shiftId`: they work that shift, even on its usual weekly off;
  * - neither: the usual shift, only `workLocation` is recorded.

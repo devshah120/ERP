@@ -248,8 +248,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-shifts", "Shifts"),
       m("hr-shift-assign-employees", "Assign shift to employees", ["view", "edit"]),
       m("hr-shift-assign-contractors", "Assign shift to contractors", ["view", "edit"]),
-      m("hr-shift-rotations", "Shift rotation", CRUD, ["hr-employees.view", "hr-shifts.view"]),
-      m("hr-shift-roster", "Day-wise shift roster", ["view", "edit"], ["hr-departments.view"]),
+      m("hr-shift-roster", "Shift rotation (day-wise)", ["view", "edit"], ["hr-departments.view"]),
       m("hr-holidays", "Holidays"),
       m("hr-holiday-assign", "Assign holiday calendar", ["view", "edit"]),
       m("hr-holiday-calendars", "Holiday calendars"),
@@ -430,7 +429,7 @@ export function isSelfServiceKey(key: string): boolean {
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 17;
+export const PERMISSIONS_VERSION = 18;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
 export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
@@ -444,6 +443,11 @@ export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
   // v17: Upload Leave Balances folded into Leave Balances (its Import button).
   "hr-leave-balance-upload.view",
   "hr-leave-balance-upload.edit",
+  // v18: the pattern Shift Rotation master gave way to the day-wise Shift Rotation (hr-shift-roster).
+  "hr-shift-rotations.view",
+  "hr-shift-rotations.create",
+  "hr-shift-rotations.edit",
+  "hr-shift-rotations.delete",
 ]);
 
 /**
@@ -616,14 +620,9 @@ function legacyGrantsV9(): Record<string, string[]> {
   return Object.fromEntries(["view", "create", "edit", "delete"].map((a) => [`hr-salary-heads.${a}`, [`hr-salary-structures.${a}`]]));
 }
 
-/** Version 10: Shift Rotation, for whoever may assign shifts to employees (view to view, edit to add, change and delete). */
+/** Version 10 granted the pattern Shift Rotation master (hr-shift-rotations), retired in v18. */
 function legacyGrantsV10(): Record<string, string[]> {
-  return {
-    "hr-shift-rotations.view": ["hr-shift-assign-employees.view"],
-    "hr-shift-rotations.create": ["hr-shift-assign-employees.edit"],
-    "hr-shift-rotations.edit": ["hr-shift-assign-employees.edit"],
-    "hr-shift-rotations.delete": ["hr-shift-assign-employees.edit"],
-  };
+  return {};
 }
 
 /** Version 11: lists a form or screen picks from, for whoever already opens it (the employee form needs departments, designations and shifts; Incentive Calculation needs the matrix and departments). */
@@ -672,6 +671,14 @@ function legacyGrantsV17(): Record<string, string[]> {
   return { "hr-leave-balances.import": ["hr-leave-balance-upload.edit"] };
 }
 
+/** Version 18: the day-wise Shift Rotation, for whoever could see or change the old pattern rotations. */
+function legacyGrantsV18(): Record<string, string[]> {
+  return {
+    "hr-shift-roster.view": ["hr-shift-rotations.view"],
+    "hr-shift-roster.edit": ["hr-shift-rotations.edit"],
+  };
+}
+
 /**
  * Grants per catalog version. A role is given only the grants of versions
  * newer than its own, so a right revoked after an earlier upgrade is never
@@ -695,6 +702,7 @@ export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<s
   15: legacyGrantsV15(),
   16: legacyGrantsV16(),
   17: legacyGrantsV17(),
+  18: legacyGrantsV18(),
 };
 
 /** Every legacy grant of every version (new key → old keys). */

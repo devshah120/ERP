@@ -208,7 +208,7 @@ export default function EmployeeMonthAttendancePage() {
         title="Monthly attendance"
         description={
           sheet?.employee
-            ? `${sheet.employee.name} · ${sheet.employee.code}${sheet.employee.department ? ` · ${sheet.employee.department}` : ""} · ${sheet.employee.rotating ? "Shift rotation (shift shown per day)" : `${sheet.employee.shift.name} ${sheet.employee.shift.startTime}–${sheet.employee.shift.endTime}`}`
+            ? `${sheet.employee.name} · ${sheet.employee.code}${sheet.employee.department ? ` · ${sheet.employee.department}` : ""} · ${sheet.employee.rotating ? "Day-wise shift rotation (shift shown per day)" : `${sheet.employee.shift.name} ${sheet.employee.shift.startTime}–${sheet.employee.shift.endTime}`}`
             : "Mark one employee's whole month at once. Days nobody marks are paid as present."
         }
         actions={

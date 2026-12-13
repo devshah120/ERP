@@ -356,7 +356,7 @@ export async function dailySheet(ctx: AuthContext, dateStr: string) {
   const locks = await monthLocks(ctx.businessId, date.getUTCFullYear(), date.getUTCMonth() + 1);
 
   const rows = emps.map((e) => {
-    // The shift worked that day (a rotation's, else their own).
+    // The shift worked that day (set on the Shift Rotation, else their own).
     const shift = ruleOn(shiftFor(cal, e.shiftId, e.holidayCalendarId, e._id), date);
     const kind = dayKind(cal, shift, date);
     const rec = byEmp.get(String(e._id));
@@ -593,8 +593,8 @@ export async function employeeMonthSheet(ctx: AuthContext, query: z.infer<typeof
       department: label?.department ?? "",
       designation: label?.designation ?? "",
       shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime },
-      /** On a Shift Rotation in this month: each day carries the shift worked (`days[].shift`). */
-      rotating: Boolean(shift.rotations || shift.roster),
+      /** On the day-wise Shift Rotation in this month: each day carries the shift worked (`days[].shift`). */
+      rotating: Boolean(shift.roster),
     },
     locked: Boolean(locked),
     days: days.map((d) => {
@@ -605,7 +605,7 @@ export async function employeeMonthSheet(ctx: AuthContext, query: z.infer<typeof
         weekday: d.getUTCDay(),
         dayKind: kind,
         holiday: shift.holidays?.get(dayKey(d)) ?? null,
-        shift: shift.rotations || shift.roster ? shiftLabel(ruleOn(shift, d)) : null,
+        shift: shift.roster ? shiftLabel(ruleOn(shift, d)) : null,
         employed: d >= joined && (!exited || d <= exited),
         suggested: kind === "HOLIDAY" ? "HOLIDAY" : kind === "WEEKLY_OFF" ? "WEEKLY_OFF" : "PRESENT",
         record: rec

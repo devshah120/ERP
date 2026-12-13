@@ -17,7 +17,7 @@ import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
 import { MONTH_NAMES, WEEKDAY_SHORT, useMasterOptions } from "@/components/hr/HrKit";
 import { IconRefresh } from "@/components/icons";
 
-/** A roster day: a chosen shift, a weekly off, or the usual shift with only a location. */
+/** A day on the rotation: a chosen shift, a weekly off, or the own shift with only a location. */
 interface Entry {
   shiftId: string | null;
   weeklyOff: boolean;
@@ -28,7 +28,7 @@ interface Cell {
   date: string;
   employed: boolean;
   holiday: string | null;
-  usual: { shiftId: string | null; shiftName: string; timing: string; weeklyOff: boolean; rotation: boolean };
+  usual: { shiftId: string | null; shiftName: string; timing: string; weeklyOff: boolean };
   roster: Entry | null;
   /** This employee's payroll for the month is approved or paid. */
   locked: boolean;
@@ -78,9 +78,9 @@ const same = (a: Entry, b: Entry) => a.shiftId === b.shiftId && a.weeklyOff === 
 const choiceOf = (e: Entry) => (e.weeklyOff ? WO : (e.shiftId ?? ""));
 
 /**
- * Day-wise Shift Roster: one row per employee, one column per day, and in
- * each cell the shift worked (or WO) and the location. "Usual" leaves the day
- * to the employee's rotation or own shift.
+ * Shift Rotation (day-wise): one row per employee, one column per day, and in
+ * each cell the shift worked (or WO) and the location. "Own shift" leaves the
+ * day to the employee's own shift.
  */
 export default function ShiftRosterView() {
   const { hasPermission } = useAuth();
@@ -210,7 +210,7 @@ export default function ShiftRosterView() {
       setEdits(new Map());
       setOriginals(new Map());
       if (!notifyHeld(toast, res)) {
-        toast.success("Shift roster saved", `${res.saved} day(s) set${res.cleared ? `, ${res.cleared} back to the usual shift` : ""}. Attendance follows it for those days.`);
+        toast.success("Shift rotation saved", `${res.saved} day(s) set${res.cleared ? `, ${res.cleared} back to the own shift` : ""}. Attendance follows it for those days.`);
       }
       await load();
     } catch (err) {
@@ -251,24 +251,19 @@ export default function ShiftRosterView() {
   return (
     <>
       <PageHeader
-        title="Day-wise shift roster"
-        description="Pick each employee's shift, weekly off (WO) and location day by day. A roster day overrides their shift rotation and their own shift for that day; “Usual” leaves the day to them."
+        title="Shift rotation"
+        description="Pick each employee's shift, weekly off (WO) and location day by day. A day set here replaces their own shift for that day (timings, late marks and weekly offs); “own shift” leaves the day to it."
         actions={
-          <>
-            <Link href="/hr-shift-rotations" className="button buttonSecondary">
-              Shift rotation
-            </Link>
-            <Link href="/hr/shifts/assign/employees" className="button buttonSecondary">
-              Assign shift
-            </Link>
-          </>
+          <Link href="/hr/shifts/assign/employees" className="button buttonSecondary">
+            Assign shift
+          </Link>
         }
       />
 
       {data && data.shifts.length === 0 && (
         <div className="banner bannerInfo" style={{ marginBottom: "1rem" }}>
           <span>
-            No shifts yet. <Link href="/hr-shifts/new" className="textLink">Create one</Link>, then plan the roster here.
+            No shifts yet. <Link href="/hr-shifts/new" className="textLink">Create one</Link>, then plan the rotation here.
           </span>
         </div>
       )}
@@ -310,7 +305,7 @@ export default function ShiftRosterView() {
             <span className="hrMuted">{selected.size > 0 ? `${selected.size} selected: fill` : "Select employees to fill many days at once"}</span>
             <Select className="select" style={{ width: "auto" }} value={fill.choice} onChange={(e) => setFill({ ...fill, choice: e.target.value })} aria-label="Fill with shift" disabled={selected.size === 0}>
               <option value="keep">Shift: keep as is</option>
-              <option value="">Usual shift</option>
+              <option value="">Own shift</option>
               <option value={WO}>WO (weekly off)</option>
               {activeShifts.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -362,7 +357,7 @@ export default function ShiftRosterView() {
       </datalist>
 
       {!data && !error && <SkeletonBlock height="20rem" />}
-      {error !== null && <ErrorState message={error instanceof ApiError ? error.message : "Could not load the roster."} onRetry={load} />}
+      {error !== null && <ErrorState message={error instanceof ApiError ? error.message : "Could not load the shift rotation."} onRetry={load} />}
       {data && data.rows.length === 0 && <EmptyState variant={applied || departmentId ? "search" : undefined} title={applied || departmentId ? "Nobody matches these filters" : "No employees on the rolls in these days"} />}
 
       {data && data.rows.length > 0 && (
@@ -441,8 +436,8 @@ export default function ShiftRosterView() {
                       const can = editable(cell);
                       const tip = [
                         cell.holiday ? `Holiday: ${cell.holiday}` : "",
-                        `Usual: ${cell.usual.weeklyOff ? "weekly off" : `${cell.usual.shiftName} ${cell.usual.timing}`}${cell.usual.rotation ? " (rotation)" : ""}`,
-                        shift ? `Roster: ${shift.name} ${shift.timing}` : e.weeklyOff ? "Roster: weekly off" : "",
+                        `Own shift: ${cell.usual.weeklyOff ? "weekly off" : `${cell.usual.shiftName} ${cell.usual.timing}`}`,
+                        shift ? `This day: ${shift.name} ${shift.timing}` : e.weeklyOff ? "This day: weekly off" : "",
                         originals.has(key) && changed ? "Unsaved" : "",
                       ]
                         .filter(Boolean)
@@ -457,7 +452,7 @@ export default function ShiftRosterView() {
                       return (
                         <td key={cell.date} className="rosterCell" data-set={set || undefined} data-changed={changed || undefined} data-wo={(set ? e.weeklyOff : cell.usual.weeklyOff) || undefined} data-holiday={cell.holiday ? true : undefined} title={tip}>
                           <select className="rosterSelect" value={choiceOf(e)} onChange={(ev) => setChoice(row.id, cell, ev.target.value)} disabled={!can} aria-label={`${row.name} ${cell.date} shift`}>
-                            <option value="">{cell.holiday ? `Holiday` : usualLabel} · usual</option>
+                            <option value="">{cell.holiday ? `Holiday` : usualLabel} · own</option>
                             <option value={WO}>WO</option>
                             {(data?.shifts ?? [])
                               .filter((s) => s.active || s.id === e.shiftId)

@@ -5,17 +5,17 @@ import { recordAudit } from "@/lib/services/auditService";
 import { Employee, Shift, ShiftRosterDay } from "@/models/hr";
 import type { AuthContext } from "@/lib/auth/context";
 import { holdForApproval, approvalFingerprint } from "@/lib/approvals/service";
-import { addDays, dayKey, dayKind, eachDay, employedDuringFilter, loadCalendar, ruleOn, shiftFor, toDay, type ShiftRule } from "./calendar";
+import { addDays, dayKey, dayKind, eachDay, employedDuringFilter, loadCalendar, shiftFor, toDay, type ShiftRule } from "./calendar";
 import type { ApprovedRun } from "./attendance";
 import { monthLocks, monthsOf, type MonthLocks } from "./payrollLocks";
 import { employeeLabels, escapeRegex, objectId, pageQuery, type AnyDoc } from "./common";
 
 /*
- * Day-wise Shift Roster (/hr/shifts/roster): for each employee and day, the
- * shift worked or WO (weekly off), and where they work. A roster day outranks
- * shift rotations and the employee's own shift (ruleOn() in calendar.ts), so
- * attendance, late marks, leave days and payroll all follow it. Days in a
- * month whose payroll is approved or paid can't be changed.
+ * Shift Rotation, day-wise (/hr/shifts/roster): for each employee and day, the
+ * shift worked or WO (weekly off), and where they work. A day set here
+ * replaces the employee's own shift (ruleOn() in calendar.ts), so attendance,
+ * late marks, leave days and payroll all follow it. Days in a month whose
+ * payroll is approved or paid can't be changed.
  */
 
 /** The longest span the grid shows at once. */
@@ -35,7 +35,7 @@ const rosterChange = z
   .object({
     employeeId: objectId,
     date: dateString,
-    /** null = the usual shift (rotation or the employee's own). */
+    /** null = the employee's own shift. */
     shiftId: objectId.nullable().default(null),
     weeklyOff: z.boolean().default(false),
     workLocation: z.string().trim().max(100).default(""),
@@ -50,12 +50,11 @@ export type RosterChange = z.infer<typeof rosterChange>;
 
 const timing = (s: { startTime: string; endTime: string }) => `${s.startTime}–${s.endTime}`;
 
-/** What a day would be without the roster: the rotation's or own shift, and whether it's off. */
+/** What a day would be without the rotation: the employee's own shift, and whether it's off. */
 function usualDay(rule: ShiftRule, cal: Awaited<ReturnType<typeof loadCalendar>>, d: Date) {
   const plain: ShiftRule = { ...rule, roster: undefined };
   const kind = dayKind(cal, plain, d);
-  const s = ruleOn(plain, d);
-  return { shiftId: s.id || null, shiftName: s.name, timing: timing(s), weeklyOff: kind === "WEEKLY_OFF", rotation: Boolean(rule.rotations?.some((r) => r.from <= d && (!r.to || d <= r.to))) };
+  return { shiftId: plain.id || null, shiftName: plain.name, timing: timing(plain), weeklyOff: kind === "WEEKLY_OFF" };
 }
 
 /** The grid: employees on the rolls in the span, each day's usual shift and its roster entry. */
@@ -176,7 +175,7 @@ export async function saveShiftRoster(ctx: AuthContext, input: z.infer<typeof ro
   const hit = changes.find((c) => locks.get(monthOf(c.day))?.isLocked(c.employeeId));
   if (hit) {
     const emp = empById.get(hit.employeeId);
-    throw AppError.badRequest(`Payroll for ${monthOf(hit.day)} is already approved for ${emp?.employeeCode ?? ""} ${emp?.name ?? ""}, so their roster for that month is locked.`, "PAYROLL_LOCKED");
+    throw AppError.badRequest(`Payroll for ${monthOf(hit.day)} is already approved for ${emp?.employeeCode ?? ""} ${emp?.name ?? ""}, so their shift rotation for that month is locked.`, "PAYROLL_LOCKED");
   }
 
   const sorted = changes.map((c) => c.day).sort((a, b) => a.getTime() - b.getTime());
@@ -188,13 +187,13 @@ export async function saveShiftRoster(ctx: AuthContext, input: z.infer<typeof ro
     const held = await holdForApproval(ctx, {
       document: "hr-shift-roster",
       targetKey: `shift-roster:${approvalFingerprint(changes.map((c) => `${c.employeeId}:${c.date}`).sort())}`,
-      summary: `Shift roster: ${changes.length} day(s) for ${emps.length} employee(s), ${span}`,
+      summary: `Shift rotation: ${changes.length} day(s) for ${emps.length} employee(s), ${span}`,
       details: [
         { label: "Days", value: span },
         { label: "Employees", value: who },
         { label: "On a chosen shift", value: String(onShift) },
         { label: "Weekly off", value: String(offs) },
-        { label: "Back to usual shift", value: String(changes.length - onShift - offs) },
+        { label: "Back to own shift", value: String(changes.length - onShift - offs) },
       ],
       employeeId: emps.length === 1 ? emps[0]._id : null,
       payload: input,
@@ -226,7 +225,7 @@ export async function saveShiftRoster(ctx: AuthContext, input: z.infer<typeof ro
     module: "hr.shift-roster",
     documentType: "ShiftRosterDay",
     newValue: { days: span, employees: emps.length, saved: changes.length - cleared, cleared },
-    reason: "Day-wise shift roster saved",
+    reason: "Shift rotation saved",
   });
   return { saved: changes.length - cleared, cleared };
 }

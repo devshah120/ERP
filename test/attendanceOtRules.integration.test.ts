@@ -87,6 +87,19 @@ describe("OT day matrix", () => {
     expect(monthOtDays([300, 480, 60, 0], 840, 540, null)).toBe(1.5); // 840 / 540 = 1.55… → 1.5
     expect(monthOtDays([200], 200, 540, null)).toBe(0);
   });
+  it("a matrix read on the month's total reads the month's overtime once", () => {
+    const monthly = [
+      { minHours: 5, otDays: 1 },
+      { minHours: 10, otDays: 2 },
+      { minHours: 15, otDays: 3 },
+      { minHours: 20, otDays: 4 },
+    ];
+    const hourADay = Array.from({ length: 20 }, () => 60); // 1 h a day: no day reaches 5 h
+    expect(monthOtDays(hourADay, 1200, 300, monthly, "DAY")).toBe(0);
+    expect(monthOtDays(hourADay, 1200, 300, monthly, "MONTH")).toBe(4);
+    expect(monthOtDays(hourADay, 1199, 300, monthly, "MONTH")).toBe(3);
+    expect(monthOtDays([], 0, 300, monthly, "MONTH")).toBe(0);
+  });
   it("prices OT days × day rate × multiplier, to the paisa", () => {
     expect(overtimeDayPay(1, new Decimal(30000).dividedBy(31), new Decimal(2)).toFixed(2)).toBe("1935.48");
   });

@@ -355,10 +355,13 @@ const otSettings = master("hr-ot-settings", "OT Settings", "OT setting", {
   ],
 });
 
+const OT_MATRIX_PERIOD_LABELS = { DAY: "Each day's overtime (days added up)", MONTH: "The month's total overtime" };
+
 const otMatrices = master("hr-ot-matrices", "OT Day Matrix", "OT day matrix", {
   columns: [
     { key: "code", label: "Code", filterParam: "code", sortField: "code" },
     { key: "name", label: "Matrix", filterParam: "name", sortField: "name" },
+    { key: "period", label: "Slabs read on", type: "label", labels: OT_MATRIX_PERIOD_LABELS },
     { key: "slabs", label: "Slabs", type: "count" },
     { key: "leaveTypeId", label: "Credited to", type: "reference", reference: { resource: "hr-leave-types", labelField: "name" } },
     statusColumn,
@@ -382,8 +385,19 @@ const otMatrices = master("hr-ot-matrices", "OT Day Matrix", "OT day matrix", {
     },
     {
       label: "Slabs",
-      description: "The highest slab a day's overtime reaches gives that day's OT days, e.g. 4 hours → 0.5 day, 8 hours → 1 day. Less than the lowest slab gives none. The month's OT days are the days added up.",
+      description:
+        "The highest slab the overtime reaches gives the OT days; less than the lowest slab gives none. Each day: every day's overtime is read on its own (e.g. 4 hours → 0.5 day, 8 hours → 1 day) and the month's OT days are the days added up. Month's total: the month's overtime is read once (e.g. 20 hours → 4 days).",
       fields: [
+        {
+          name: "period",
+          label: "Slabs are read on",
+          type: "select",
+          defaultValue: "DAY",
+          options: [
+            { value: "DAY", label: OT_MATRIX_PERIOD_LABELS.DAY },
+            { value: "MONTH", label: OT_MATRIX_PERIOD_LABELS.MONTH },
+          ],
+        },
         {
           name: "slabs",
           label: "Slabs",

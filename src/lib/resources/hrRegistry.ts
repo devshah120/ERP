@@ -32,6 +32,7 @@ import {
   OvertimeSetting,
   OtDayMatrix,
   OT_APPLICABLE_AS,
+  OT_MATRIX_PERIODS,
   JobOpening,
   Candidate,
   HrAsset,
@@ -427,11 +428,26 @@ const otSettings: ResourceDefinition = {
   permissions: permissionsFor("hr-ot-settings"),
 };
 
-/** A slab of an OT day matrix: at least `minHours` of overtime in a day earns `otDays`. */
+/**
+ * A slab of an OT day matrix: at least `minHours` of overtime earns `otDays`. The bounds here fit a
+ * month; a matrix read per day is held to a day's (24 h, 3 days) by `assertOtMatrixSlabs`.
+ */
 const otDaySlab = z.object({
-  minHours: z.coerce.number().min(0, "Can't be negative").max(24, "A day has 24 hours"),
-  otDays: z.coerce.number().min(0, "Can't be negative").max(3, "At most 3 days for one day's overtime"),
+  minHours: z.coerce.number().min(0, "Can't be negative").max(744, "A month has at most 744 hours"),
+  otDays: z.coerce.number().min(0, "Can't be negative").max(31, "At most 31 days in a month"),
 });
+
+/** A matrix read per day: slabs within one day (24 hours, at most 3 OT days). Checked on create and on edit. */
+function assertOtMatrixSlabs(period: unknown, slabs: unknown): void {
+  if (period === "MONTH" || !Array.isArray(slabs)) return;
+  const rows = slabs as { minHours: number; otDays: number }[];
+  if (rows.some((r) => Number(r.minHours) > 24)) {
+    throw AppError.badRequest("A day has 24 hours. For slabs on the month's overtime, set \"Slabs are read on\" to the month's total.", "OT_MATRIX_SLAB_INVALID");
+  }
+  if (rows.some((r) => Number(r.otDays) > 3)) {
+    throw AppError.badRequest("At most 3 OT days for one day's overtime. For slabs on the month's overtime, set \"Slabs are read on\" to the month's total.", "OT_MATRIX_SLAB_INVALID");
+  }
+}
 
 /** OT Day Matrix (overtime hours in a day → OT days), with its own permissions. */
 const otMatrices: ResourceDefinition = {
@@ -441,6 +457,7 @@ const otMatrices: ResourceDefinition = {
     fields: {
       code: optionalCode,
       name: z.string().trim().min(2).max(100),
+      period: z.enum(OT_MATRIX_PERIODS).default("DAY"),
       // Checked on the array itself so edits are held to it too (refine runs on create only).
       slabs: z
         .array(otDaySlab)
@@ -462,8 +479,15 @@ const otMatrices: ResourceDefinition = {
     sortableFields: ["code", "name", "createdAt"],
     defaultSort: "name",
     defaultSortDir: "asc",
-    validateCreate: async (ctx, _side, input) => assertOtMatrixLeaveType(ctx, input),
-    validateUpdate: async (ctx, _side, _before, input) => assertOtMatrixLeaveType(ctx, input),
+    validateCreate: async (ctx, _side, input) => {
+      assertOtMatrixSlabs(input.period ?? "DAY", input.slabs);
+      await assertOtMatrixLeaveType(ctx, input);
+    },
+    validateUpdate: async (ctx, _side, before, input) => {
+      const was = before as Record<string, unknown> | null;
+      assertOtMatrixSlabs(input.period ?? was?.period ?? "DAY", input.slabs ?? was?.slabs);
+      await assertOtMatrixLeaveType(ctx, input);
+    },
     toDocument: documentConverter({ refs: ["leaveTypeId"] }),
   }),
   permissions: permissionsFor("hr-ot-matrices"),

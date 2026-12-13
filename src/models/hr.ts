@@ -245,9 +245,13 @@ export const OvertimeSetting = defineMasterModel(
 /** How an OT-applicable employee is rewarded for overtime: paid with salary, or credited as leave (comp-off). */
 export const OT_APPLICABLE_AS = ["OVERTIME", "LEAVE"] as const;
 
+/** What an OT Day Matrix's slabs are read against: each day's overtime, or the month's total. */
+export const OT_MATRIX_PERIODS = ["DAY", "MONTH"] as const;
+
 /**
- * OT Day Matrix: turns a day's overtime hours into OT days (e.g. 4 h → ½ day, 8 h → 1 day), the
- * highest slab reached counting. Assigned on the employee form; OT days are paid (OT applicable as
+ * OT Day Matrix: turns overtime hours into OT days (e.g. 4 h → ½ day, 8 h → 1 day), the highest
+ * slab reached counting. `period` DAY reads each day's overtime and adds the days up; MONTH reads
+ * the month's overtime once. Assigned on the employee form; OT days are paid (OT applicable as
  * Overtime) or credited to `leaveTypeId` (as Leave). See src/lib/hr/overtime.ts.
  */
 export const OtDayMatrix = defineMasterModel(
@@ -255,11 +259,12 @@ export const OtDayMatrix = defineMasterModel(
   {
     code: { type: String, required: true, trim: true, uppercase: true },
     name: { type: String, required: true, trim: true },
+    period: { type: String, enum: OT_MATRIX_PERIODS, default: "DAY" },
     slabs: {
       type: [
         new Schema(
           {
-            /** At least this many overtime hours in a day… */
+            /** At least this many overtime hours in a day (period MONTH: in the month)… */
             minHours: { type: Number, required: true, min: 0 },
             /** …earn this many OT days. */
             otDays: { type: Number, required: true, min: 0 },

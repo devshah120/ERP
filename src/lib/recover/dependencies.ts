@@ -117,12 +117,18 @@ const account: DeleteRule = {
 const payComponent: DeleteRule = {
   advice: "Clear it from Variable Pay for months not yet paid, or mark the component inactive.",
   check: async (businessId, doc) => {
-    const rows = await PayrollVariable.find({ businessId, componentId: doc._id }, { year: 1, month: 1 }).lean<Doc[]>();
+    const rows = await PayrollVariable.find({ businessId, componentId: doc._id }, { year: 1, month: 1, employeeId: 1 }).lean<Doc[]>();
     if (rows.length === 0) return [];
-    // Months whose payroll is approved or paid already carry the amount in their payslips.
-    const closed = await PayrollRun.find({ businessId, status: { $in: ["APPROVED", "PAID"] } }, { year: 1, month: 1 }).lean<Doc[]>();
-    const done = new Set(closed.map((r) => `${r.year}-${r.month}`));
-    return found([{ label: "variable pay amount(s) in months not yet approved", count: rows.filter((r) => !done.has(`${r.year}-${r.month}`)).length }]);
+    // Amounts whose payroll is approved or paid are already in the payslips: the employee's own payslip
+    // (payroll may be approved department by department), or a month closed by a run for all departments.
+    const [closedSlips, closedRuns] = await Promise.all([
+      Payslip.find({ businessId, status: { $in: ["APPROVED", "PAID"] }, employeeId: { $in: rows.map((r) => r.employeeId) } }, { employeeId: 1, year: 1, month: 1 }).lean<Doc[]>(),
+      PayrollRun.find({ businessId, status: { $in: ["APPROVED", "PAID"] } }, { year: 1, month: 1, departmentIds: 1 }).lean<Doc[]>(),
+    ]);
+    const done = new Set(closedSlips.map((r) => `${r.employeeId}:${r.year}-${r.month}`));
+    const wholeMonths = new Set(closedRuns.filter((r) => ((r.departmentIds as unknown[] | undefined) ?? []).length === 0).map((r) => `${r.year}-${r.month}`));
+    const open = rows.filter((r) => !done.has(`${r.employeeId}:${r.year}-${r.month}`) && !wholeMonths.has(`${r.year}-${r.month}`));
+    return found([{ label: "variable pay amount(s) in months not yet approved", count: open.length }]);
   },
 };
 

@@ -30,6 +30,8 @@ interface Cell {
   holiday: string | null;
   usual: { shiftId: string | null; shiftName: string; timing: string; weeklyOff: boolean; rotation: boolean };
   roster: Entry | null;
+  /** This employee's payroll for the month is approved or paid. */
+  locked: boolean;
 }
 
 interface Data {
@@ -131,7 +133,6 @@ export default function ShiftRosterView() {
   }, [load]);
 
   const shiftById = useMemo(() => new Map((data?.shifts ?? []).map((s) => [s.id, s])), [data]);
-  const lockedDays = useMemo(() => new Set((data?.days ?? []).filter((d) => d.locked).map((d) => d.date)), [data]);
   const dirty = edits.size > 0;
   useUnsavedChangesWarning(dirty && !saving);
 
@@ -144,7 +145,7 @@ export default function ShiftRosterView() {
   }
 
   function editable(cell: Cell): boolean {
-    return canEdit && cell.employed && !lockedDays.has(cell.date);
+    return canEdit && cell.employed && !cell.locked;
   }
 
   /** Sets cells, dropping any that end up as they were loaded. */
@@ -245,7 +246,7 @@ export default function ShiftRosterView() {
   const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
   const activeShifts = (data?.shifts ?? []).filter((s) => s.active);
   const title = data ? (span === "month" ? `${MONTH_NAMES[Number(from.slice(5, 7)) - 1]} ${from.slice(0, 4)}` : `${ddmm(data.from)}/${data.from.slice(0, 4)} – ${ddmm(data.to)}/${data.to.slice(0, 4)}`) : "";
-  const anyLocked = (data?.days ?? []).some((d) => d.locked);
+  const anyLocked = (data?.rows ?? []).some((r) => r.cells.some((c) => c.locked));
 
   return (
     <>
@@ -273,7 +274,7 @@ export default function ShiftRosterView() {
       )}
       {anyLocked && (
         <div className="banner bannerWarning" style={{ marginBottom: "1rem" }}>
-          <span>Payroll is approved for some of these days, so they are locked.</span>
+          <span>Payroll is approved for some of these employees and days, so those cells are locked.</span>
         </div>
       )}
 

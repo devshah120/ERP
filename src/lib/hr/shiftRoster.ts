@@ -2,11 +2,12 @@ import { Types } from "mongoose";
 import { z } from "zod";
 import { AppError } from "@/lib/errors/AppError";
 import { recordAudit } from "@/lib/services/auditService";
-import { Employee, PayrollRun, Shift, ShiftRosterDay } from "@/models/hr";
+import { Employee, Shift, ShiftRosterDay } from "@/models/hr";
 import type { AuthContext } from "@/lib/auth/context";
 import { holdForApproval, approvalFingerprint } from "@/lib/approvals/service";
 import { addDays, dayKey, dayKind, eachDay, employedDuringFilter, loadCalendar, ruleOn, shiftFor, toDay, type ShiftRule } from "./calendar";
-import { assertPayrollOpen, type ApprovedRun } from "./attendance";
+import type { ApprovedRun } from "./attendance";
+import { monthLocks, monthsOf, type MonthLocks } from "./payrollLocks";
 import { employeeLabels, escapeRegex, objectId, pageQuery, type AnyDoc } from "./common";
 
 /*
@@ -70,7 +71,7 @@ export async function shiftRoster(ctx: AuthContext, params: z.infer<typeof roste
     filter.$and = [{ $or: [{ name: rx }, { employeeCode: rx }, { workLocation: rx }] }];
   }
 
-  const [emps, total, shifts, cal, locations, lockedRuns] = await Promise.all([
+  const [emps, total, shifts, cal, locations, locks] = await Promise.all([
     Employee.find(filter, { employeeCode: 1, name: 1, shiftId: 1, holidayCalendarId: 1, workLocation: 1, dateOfJoining: 1, dateOfExit: 1 })
       .sort({ employeeCode: 1 })
       .skip((params.page - 1) * params.pageSize)
@@ -80,15 +81,17 @@ export async function shiftRoster(ctx: AuthContext, params: z.infer<typeof roste
     Shift.find({ businessId: ctx.businessId, deletedAt: null }, { name: 1, startTime: 1, endTime: 1, status: 1, isDefault: 1 }).sort({ name: 1 }).lean<AnyDoc[]>(),
     loadCalendar(ctx.businessId, start, end),
     Employee.distinct("workLocation", { businessId: ctx.businessId, deletedAt: null }),
-    lockedMonths(ctx.businessId, days),
+    locksByMonth(ctx.businessId, days),
   ]);
   const labels = await employeeLabels(ctx.businessId, emps.map((e) => e._id));
+  // Employees whose payroll for a month is approved (department-wise payroll locks some only).
+  const cellLocked = (empId: unknown, d: Date) => Boolean(locks.get(monthOf(d))?.isLocked(empId));
   const rosterLocations = await ShiftRosterDay.distinct("workLocation", { businessId: ctx.businessId });
 
   return {
     from: dayKey(start),
     to: dayKey(end),
-    days: days.map((d) => ({ date: dayKey(d), weekday: d.getUTCDay(), locked: lockedRuns.has(monthOf(d)) })),
+    days: days.map((d) => ({ date: dayKey(d), weekday: d.getUTCDay(), locked: wholeMonthLocked(locks.get(monthOf(d))) })),
     shifts: shifts.map((s) => ({ id: String(s._id), name: s.name as string, timing: timing(s), active: s.status === "ACTIVE", isDefault: Boolean(s.isDefault) })),
     locations: [...new Set([...locations, ...rosterLocations].map((l) => String(l ?? "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
     total,
@@ -109,6 +112,7 @@ export async function shiftRoster(ctx: AuthContext, params: z.infer<typeof roste
           return {
             date: key,
             employed: d >= joined && (!exited || d <= exited),
+            locked: cellLocked(e._id, d),
             holiday: (rule.holidays ?? cal.holidays).get(key) ?? null,
             usual: usualDay(rule, cal, d),
             roster: r ? { shiftId: r.shiftId, weeklyOff: r.weeklyOff, workLocation: r.workLocation } : null,
@@ -121,14 +125,15 @@ export async function shiftRoster(ctx: AuthContext, params: z.infer<typeof roste
 
 const monthOf = (d: Date) => `${d.getUTCFullYear()}-${d.getUTCMonth() + 1}`;
 
-/** "2026-12" style keys of the span's months whose payroll is approved or paid (their days can't change). */
-async function lockedMonths(businessId: Types.ObjectId, days: Date[]): Promise<Set<string>> {
-  const months = [...new Set(days.map(monthOf))].map((k) => {
-    const [year, month] = k.split("-").map(Number);
-    return { year, month };
-  });
-  const runs = await PayrollRun.find({ businessId, status: { $in: ["APPROVED", "PAID"] }, $or: months }, { year: 1, month: 1 }).lean<AnyDoc[]>();
-  return new Set(runs.map((r) => `${r.year}-${r.month}`));
+/** The payroll locks of the days' months, by "2026-12" style key. */
+async function locksByMonth(businessId: Types.ObjectId, days: Date[]): Promise<Map<string, MonthLocks>> {
+  const all = await Promise.all(monthsOf(days).map((m) => monthLocks(businessId, m.year, m.month)));
+  return new Map(all.map((l) => [`${l.year}-${l.month}`, l]));
+}
+
+/** Months locked for everyone: an approved run for all departments and no draft run left. */
+function wholeMonthLocked(locks: MonthLocks | undefined): boolean {
+  return Boolean(locks?.wholeRun) && !locks!.runs.some((r) => r.status === "DRAFT");
 }
 
 /**
@@ -166,7 +171,13 @@ export async function saveShiftRoster(ctx: AuthContext, input: z.infer<typeof ro
       if (s.status !== "ACTIVE") throw AppError.badRequest(`The shift "${s.name}" is inactive`, "SHIFT_INACTIVE");
     }
   }
-  await assertPayrollOpen(ctx.businessId, changes.map((c) => c.day));
+  // Locked per employee and month: payroll can be approved department by department.
+  const locks = await locksByMonth(ctx.businessId, changes.map((c) => c.day));
+  const hit = changes.find((c) => locks.get(monthOf(c.day))?.isLocked(c.employeeId));
+  if (hit) {
+    const emp = empById.get(hit.employeeId);
+    throw AppError.badRequest(`Payroll for ${monthOf(hit.day)} is already approved for ${emp?.employeeCode ?? ""} ${emp?.name ?? ""}, so their roster for that month is locked.`, "PAYROLL_LOCKED");
+  }
 
   const sorted = changes.map((c) => c.day).sort((a, b) => a.getTime() - b.getTime());
   const span = `${dayKey(sorted[0])} to ${dayKey(sorted[sorted.length - 1])}`;

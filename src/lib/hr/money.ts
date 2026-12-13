@@ -3,7 +3,7 @@ import { addColumnFilters } from "@/lib/table/serverFilters";
 import Decimal from "decimal.js";
 import { z } from "zod";
 import { AppError } from "@/lib/errors/AppError";
-import { EmployeeLoan, ExpenseClaim, Employee, Payslip, PayrollRun, CLAIM_CATEGORIES, CLAIM_SETTLEMENT_MODES } from "@/models/hr";
+import { EmployeeLoan, ExpenseClaim, Employee, Payslip, CLAIM_CATEGORIES, CLAIM_SETTLEMENT_MODES } from "@/models/hr";
 import { moneyStringSchema } from "@/lib/validation/money";
 import { toDecimal128 } from "@/lib/documents/decimal128";
 import { recordAudit } from "@/lib/services/auditService";
@@ -24,6 +24,7 @@ export const CLAIM_DOCUMENTS = ["hr-claim", "hr-claim-travel", "hr-claim-medical
 import type { AuthContext } from "@/lib/auth/context";
 import { toDay, dayKey } from "./calendar";
 import { nextHrNumber, findEmployee, selfEmployee, employeeLabels, employeeWhere, objectId, escapeRegex, pageQuery, type AnyDoc } from "./common";
+import { monthPayrollState } from "./payrollLocks";
 
 /**
  * Money owed between the business and an employee outside the salary
@@ -601,7 +602,7 @@ export const claimSettlementSchema = z.discriminatedUnion("mode", [
 /** Pays approved claims directly (cash, bank transfer or cheque) instead of with the next payroll. */
 export async function settleClaims(ctx: AuthContext, input: z.infer<typeof claimSettlementSchema>, opts: ApprovedRun = {}) {
   const ids = [...new Set(input.claimIds)].map((id) => new Types.ObjectId(id));
-  const claims = await ExpenseClaim.find({ businessId: ctx.businessId, _id: { $in: ids } }, { status: 1, claimNumber: 1, amount: 1 }).lean<AnyDoc[]>();
+  const claims = await ExpenseClaim.find({ businessId: ctx.businessId, _id: { $in: ids } }, { status: 1, claimNumber: 1, amount: 1, employeeId: 1 }).lean<AnyDoc[]>();
   if (claims.length !== ids.length) throw AppError.notFound("One of the claims was not found");
   const notReady = claims.filter((c) => c.status !== "APPROVED");
   if (notReady.length > 0) throw AppError.badRequest(`Only approved, unpaid claims can be settled (${notReady.map((c) => c.claimNumber).join(", ")})`, "CLAIM_NOT_APPROVED");
@@ -626,9 +627,15 @@ export async function settleClaims(ctx: AuthContext, input: z.infer<typeof claim
   }
 
   if (input.mode === "PAYROLL") {
-    const run = await PayrollRun.findOne({ businessId: ctx.businessId, year: input.payInYear, month: input.payInMonth, status: { $ne: "CANCELLED" } }, { status: 1, runNumber: 1 }).lean<AnyDoc>();
     const label = `${MONTH_LABELS[input.payInMonth - 1]} ${input.payInYear}`;
-    if (run && run.status !== "DRAFT") throw AppError.badRequest(`${label} payroll is already ${String(run.status).toLowerCase()}. Choose a later month.`, "PAYROLL_LOCKED");
+    // Payroll may be approved department by department: refuse only claims of employees already paid for that month.
+    const state = await monthPayrollState(ctx.businessId, input.payInYear, input.payInMonth);
+    const paid = claims.filter((c) => state.isLocked(c.employeeId));
+    if (state.locked || paid.length > 0) {
+      const which = state.locked ? "" : ` for ${paid.map((c) => c.claimNumber).join(", ")}`;
+      throw AppError.badRequest(`${label} payroll is already approved${which}. Choose a later month.`, "PAYROLL_LOCKED");
+    }
+    const run = state.draftRun;
     const res = await ExpenseClaim.updateMany(
       { businessId: ctx.businessId, _id: { $in: ids }, status: "APPROVED", payrollRunId: null },
       { payInYear: input.payInYear, payInMonth: input.payInMonth, updatedBy: ctx.userId }
@@ -641,7 +648,7 @@ export async function settleClaims(ctx: AuthContext, input: z.infer<typeof claim
       documentType: "ExpenseClaim",
       newValue: { scheduled: claims.map((c) => c.claimNumber), payroll: label, amount: total.toFixed(2) },
     });
-    return { settled: 0, scheduled: res.modifiedCount, amount: total.toFixed(2), payroll: label, draftPayroll: run ? (run.runNumber as string) : null };
+    return { settled: 0, scheduled: res.modifiedCount, amount: total.toFixed(2), payroll: label, draftPayroll: run ? run.runNumber : null };
   }
 
   // The status in the filter keeps a claim from being paid twice by two people at once.

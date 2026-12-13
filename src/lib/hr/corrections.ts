@@ -65,7 +65,7 @@ export async function requestCorrection(ctx: AuthContext, raw: z.input<typeof co
   if (date < toDay(emp.dateOfJoining) || (emp.dateOfExit && date > toDay(emp.dateOfExit))) {
     throw AppError.badRequest("You were not on the rolls on that day.", "EMPLOYEE_NOT_EMPLOYED");
   }
-  await assertPayrollOpen(ctx.businessId, [date]);
+  await assertPayrollOpen(ctx.businessId, [date], [emp._id]);
 
   const current = await Attendance.findOne({ businessId: ctx.businessId, employeeId: emp._id, date }).lean<AnyDoc>();
   if (current && current.status === input.status && (current.checkIn ?? "") === input.checkIn && (current.checkOut ?? "") === input.checkOut) {
@@ -131,7 +131,7 @@ export async function approveCorrection(ctx: AuthContext, id: string, note: stri
   const gate = await approvalGate(ctx, "hr-attendance-correction", correctionApprovalRecord(req), "approve", note);
   if (!gate.proceed) return { id: String(req._id), status: "PENDING", approvalMessage: gate.message };
   const date = toDay(req.date);
-  await assertPayrollOpen(ctx.businessId, [date]);
+  await assertPayrollOpen(ctx.businessId, [date], [req.employeeId]);
 
   const emp = await findEmployee(ctx.businessId, req.employeeId);
   const current = await Attendance.findOne({ businessId: ctx.businessId, employeeId: emp._id, date }).lean<AnyDoc>();

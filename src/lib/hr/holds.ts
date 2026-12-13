@@ -6,6 +6,7 @@ import { recordAudit } from "@/lib/services/auditService";
 import type { AuthContext } from "@/lib/auth/context";
 import { monthRange, employeesDuring } from "./calendar";
 import { assertPayrollOpen, type ApprovedRun } from "./attendance";
+import { monthPayrollState } from "./payrollLocks";
 import { holdForApproval } from "@/lib/approvals/service";
 import { findEmployee, employeeLabels, monthQuery, objectId, type AnyDoc } from "./common";
 
@@ -45,26 +46,29 @@ export const holdSchema = monthQuery.extend({
   reason: z.string().trim().min(3, "Give a reason for the hold").max(300),
 });
 
-async function assertMonthOpen(businessId: Types.ObjectId, year: number, month: number) {
-  await assertPayrollOpen(businessId, [monthRange(year, month).start]).catch((err) => {
+/** A hold can't change once the employee's payroll for the month is approved (payroll may be approved department by department). */
+async function assertMonthOpen(businessId: Types.ObjectId, year: number, month: number, employeeId: unknown) {
+  await assertPayrollOpen(businessId, [monthRange(year, month).start], [employeeId]).catch((err) => {
     if (err instanceof AppError && err.code === "PAYROLL_LOCKED") {
-      throw AppError.badRequest("That month's payroll is already approved. Roll it back first to change holds.", "PAYROLL_LOCKED");
+      throw AppError.badRequest("That employee's payroll for the month is already approved. Roll it back first to change holds.", "PAYROLL_LOCKED");
     }
     throw err;
   });
 }
 
+/** A draft run of the month, which has to be recalculated to pick up a hold change. */
 async function draftRunId(businessId: Types.ObjectId, year: number, month: number): Promise<string | null> {
-  const run = await PayrollRun.findOne({ businessId, year, month, status: "DRAFT" }, { _id: 1 }).lean<AnyDoc>();
+  const run = await PayrollRun.findOne({ businessId, year, month, status: "DRAFT" }, { _id: 1 }).sort({ createdAt: 1 }).lean<AnyDoc>();
   return run ? String(run._id) : null;
 }
 
 export async function listHolds(ctx: AuthContext, year: number, month: number) {
-  const [rows, locked, draft] = await Promise.all([
+  const [rows, state] = await Promise.all([
     PayrollHold.find({ businessId: ctx.businessId, year, month }).sort({ createdAt: -1 }).lean<AnyDoc[]>(),
-    PayrollRun.exists({ businessId: ctx.businessId, year, month, status: { $in: ["APPROVED", "PAID"] } }),
-    draftRunId(ctx.businessId, year, month),
+    monthPayrollState(ctx.businessId, year, month),
   ]);
+  const locked = state.locked;
+  const draft = state.draftRun?.id ?? null;
   const labels = await employeeLabels(ctx.businessId, rows.map((r) => r.employeeId));
   const { start, end } = monthRange(year, month);
   const employees = await employeesDuring(ctx.businessId, start, end);
@@ -79,7 +83,8 @@ export async function listHolds(ctx: AuthContext, year: number, month: number) {
       return { id: String(r._id), employeeId: String(r.employeeId), employeeName: e?.name ?? "—", employeeCode: e?.code ?? "", department: e?.department ?? "", reason: r.reason, createdAt: r.createdAt };
     }),
     /** Who can still be put on hold this month. */
-    candidates: employees.filter((e) => !heldIds.has(String(e._id))).map((e) => ({ id: String(e._id), name: e.name, code: e.employeeCode })),
+    // Not those whose payroll for the month is already approved.
+    candidates: employees.filter((e) => !heldIds.has(String(e._id)) && !state.isLocked(e._id)).map((e) => ({ id: String(e._id), name: e.name, code: e.employeeCode })),
   };
 }
 
@@ -89,7 +94,7 @@ export async function blockPayroll(ctx: AuthContext, input: z.infer<typeof holdS
   const { start, end } = monthRange(input.year, input.month);
   const onRolls = (await employeesDuring(ctx.businessId, start, end)).some((e) => String(e._id) === String(emp._id));
   if (!onRolls) throw AppError.badRequest(`${emp.name} is not on the rolls that month.`, "EMPLOYEE_NOT_EMPLOYED");
-  await assertMonthOpen(ctx.businessId, input.year, input.month);
+  await assertMonthOpen(ctx.businessId, input.year, input.month, input.employeeId);
   if (await PayrollHold.exists({ businessId: ctx.businessId, employeeId: emp._id, year: input.year, month: input.month })) {
     throw AppError.conflict(`${emp.name}'s salary is already on hold for that month.`, "ALREADY_HELD");
   }
@@ -116,7 +121,7 @@ export async function unblockPayroll(ctx: AuthContext, id: string, opts: Approve
   if (!Types.ObjectId.isValid(id)) throw AppError.notFound("Hold not found");
   const hold = await PayrollHold.findOne({ _id: id, businessId: ctx.businessId }).lean<AnyDoc>();
   if (!hold) throw AppError.notFound("Hold not found");
-  await assertMonthOpen(ctx.businessId, hold.year, hold.month);
+  await assertMonthOpen(ctx.businessId, hold.year, hold.month, hold.employeeId);
   if (!opts.approved) {
     const emp = await findEmployee(ctx.businessId, String(hold.employeeId));
     const held = await holdForApproval(ctx, {

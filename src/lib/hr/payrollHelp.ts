@@ -148,10 +148,10 @@ export const PAYROLL_HELP: Record<string, HelpTopic> = {
   },
   payroll: {
     title: "Generate Payroll",
-    purpose: "One payroll run per month: a payslip per employee from their salary, attendance and the month's variable pay.",
+    purpose: "A payroll run per month, for everyone or one department at a time: a payslip per employee from their salary, attendance and the month's variable pay.",
     steps: [
       "Check the month's attendance first: unmarked working days are paid as present, so mark absences and approve leave before you run.",
-      "Run payroll for the month. Each employee gets a draft payslip: earned heads after loss-of-pay days, variable pay, then PF, ESI, PT, TDS and loan instalments.",
+      "Run payroll for the month, for all departments or just one. Each employee gets a draft payslip: earned heads after loss-of-pay days, variable pay, then PF, ESI, PT, TDS and loan instalments.",
       "Open the run and look over the payslips. Changed attendance or variable pay? Generate it again: drafts are replaced.",
       "Approve it (Approve / Reject Payroll), then pay it (Disburse Payroll).",
     ],
@@ -165,7 +165,10 @@ export const PAYROLL_HELP: Record<string, HelpTopic> = {
         ["Net pay", "₹26,060"],
       ],
     },
-    tips: ["Payroll employees are everyone on the rolls that month, less blocked salaries (Block / Unblock Payroll) and people with an approved full & final settlement."],
+    tips: [
+      "Payroll employees are everyone on the rolls that month, less blocked salaries (Block / Unblock Payroll) and people with an approved full & final settlement.",
+      "Paying department by department: run each department on its own, then \"All departments\" pays everyone not yet in a run. Approving a department's run locks only its people's attendance and pay.",
+    ],
   },
   "payroll-approve": {
     title: "Approve / Reject Payroll",

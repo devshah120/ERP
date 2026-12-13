@@ -382,7 +382,7 @@ export async function fileEnteredLeave(
   const to = toDay(input.toDate);
   const { dates, count, sandwiched } = await leaveDays(ctx.businessId, emp, from, to, false, await sandwichForType(ctx.businessId, type._id));
   if (count <= 0) throw AppError.badRequest(`${emp.employeeCode}: those dates are all weekly offs or holidays`, "NO_WORKING_DAYS");
-  await assertPayrollOpen(ctx.businessId, dates);
+  await assertPayrollOpen(ctx.businessId, dates, [emp._id]);
   const overlap = await LeaveApplication.findOne({ businessId: ctx.businessId, employeeId: emp._id, status: { $in: ["PENDING", "APPROVED"] }, fromDate: { $lte: to }, toDate: { $gte: from } }).lean<AnyDoc>();
   if (overlap) throw AppError.conflict(`${emp.employeeCode}: these dates overlap leave request ${overlap.leaveNumber}`, "LEAVE_OVERLAP");
   const balance = (await balancesFor(ctx.businessId, [emp._id], from.getUTCFullYear())).get(String(emp._id))?.find((b) => b.leaveTypeId === String(type._id));
@@ -452,7 +452,7 @@ export async function approveLeave(ctx: AuthContext, id: string, note: string, o
   if (!type) throw AppError.badRequest("The leave type no longer exists", "LEAVE_TYPE_NOT_FOUND");
 
   const { dates, sandwiched } = await leaveDays(ctx.businessId, emp, toDay(app.fromDate), toDay(app.toDate), app.halfDay, await sandwichAsFiled(ctx.businessId, app));
-  await assertPayrollOpen(ctx.businessId, dates);
+  await assertPayrollOpen(ctx.businessId, dates, [emp._id]);
 
   const balance = (await balancesFor(ctx.businessId, [emp._id], toDay(app.fromDate).getUTCFullYear())).get(String(emp._id))?.find((b) => b.leaveTypeId === String(type._id));
   if (balance && !balance.allowNegative && balance.available < app.days) {
@@ -503,7 +503,7 @@ export async function cancelLeave(ctx: AuthContext, id: string, opts: { self: bo
 
   if (app.status === "APPROVED") {
     const rows = await Attendance.find({ businessId: ctx.businessId, leaveApplicationId: app._id }, { date: 1 }).lean<AnyDoc[]>();
-    await assertPayrollOpen(ctx.businessId, rows.map((r) => toDay(r.date)));
+    await assertPayrollOpen(ctx.businessId, rows.map((r) => toDay(r.date)), [app.employeeId]);
     // Attendance Settings → Leave cancellation. A change an approver is releasing was checked when it was raised.
     const policy = await attendancePolicy(ctx.businessId);
     if (!opts.approved) assertLeaveCancellable(policy, app, todayIn(await businessTimeZone(ctx.businessId)));

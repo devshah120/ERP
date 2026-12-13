@@ -616,7 +616,7 @@ async function planLeave(
     const own = chosen.filter((c) => c.employeeId === id);
     if (own.length === 0) continue;
     try {
-      await assertPayrollOpen(ctx.businessId, own.map((c) => toDay(c.date)));
+      await assertPayrollOpen(ctx.businessId, own.map((c) => toDay(c.date)), [id]);
     } catch (err) {
       if (!(err instanceof AppError)) throw err;
       own[0].row.errors.push({ row: own[0].row.row, column: "Status", message: err.message });

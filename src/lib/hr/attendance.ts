@@ -28,6 +28,7 @@ import { holdForApproval } from "@/lib/approvals/service";
 import type { HeldResult } from "@/lib/approvals/catalog";
 import { attendancePolicy, monthRules, roundingOf, roundPunch, clockGap, assertHalfDayAllowed, assertMarkingDatesAllowed, dayStatusFromHours, type ShiftRounding } from "./attendancePolicy";
 import { monthPenalties } from "./attendancePenalties";
+import { monthsOf, payrollLockFor, monthLocks } from "./payrollLocks";
 import { offRuns, sandwichable, SANDWICH_LOOKBACK_DAYS, type SandwichKinds, type SandwichState } from "./sandwich";
 
 /** Set by the approval engine when it runs a change its scheme has approved, so it is not held again. */
@@ -309,13 +310,26 @@ export function summarizeMonth(
 /* Payroll lock                                                        */
 /* ------------------------------------------------------------------ */
 
-/** Attendance and leave in a month whose payroll is approved or paid are frozen. */
-export async function assertPayrollOpen(businessId: Types.ObjectId, dates: Date[]): Promise<void> {
-  const months = [...new Set(dates.map((d) => `${d.getUTCFullYear()}-${d.getUTCMonth() + 1}`))].map((k) => {
-    const [y, m] = k.split("-").map(Number);
-    return { year: y, month: m };
-  });
+/**
+ * Attendance and leave are frozen for an employee once their payroll for the month is approved or paid.
+ * A month can be paid department by department, so pass the employees being changed: only their own
+ * payslips lock them. Without employees, any approved payroll in the month locks it.
+ */
+export async function assertPayrollOpen(businessId: Types.ObjectId, dates: Date[], employeeIds?: unknown[]): Promise<void> {
+  const months = monthsOf(dates);
   if (months.length === 0) return;
+  if (employeeIds) {
+    const lock = await payrollLockFor(businessId, months, employeeIds);
+    if (lock) {
+      const name = employeeIds.length > 1 ? (await Employee.findOne({ businessId, _id: lock.employeeId }, { name: 1 }).lean<AnyDoc>())?.name : null;
+      const who = name ? ` for ${name}` : "";
+      throw AppError.badRequest(
+        `Payroll for ${lock.month}/${lock.year} is already ${lock.status.toLowerCase()}${who}, so ${who ? "their" : "the"} attendance and leave for that month are locked.`,
+        "PAYROLL_LOCKED"
+      );
+    }
+    return;
+  }
   const locked = await PayrollRun.findOne({ businessId, status: { $in: ["APPROVED", "PAID"] }, $or: months }).lean<AnyDoc>();
   if (locked) {
     throw AppError.badRequest(
@@ -338,7 +352,8 @@ export async function dailySheet(ctx: AuthContext, dateStr: string) {
   ]);
   const labels = await employeeLabels(ctx.businessId, emps.map((e) => e._id));
   const byEmp = new Map(records.map((r) => [String(r.employeeId), r]));
-  const locked = await PayrollRun.exists({ businessId: ctx.businessId, year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, status: { $in: ["APPROVED", "PAID"] } });
+  // Locked per employee: a month can be paid department by department.
+  const locks = await monthLocks(ctx.businessId, date.getUTCFullYear(), date.getUTCMonth() + 1);
 
   const rows = emps.map((e) => {
     // The shift worked that day (a rotation's, else their own).
@@ -355,6 +370,8 @@ export async function dailySheet(ctx: AuthContext, dateStr: string) {
       shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime },
       dayKind: kind,
       suggested: kind === "HOLIDAY" ? "HOLIDAY" : kind === "WEEKLY_OFF" ? "WEEKLY_OFF" : "PRESENT",
+      /** Their payroll for the month is approved or paid. */
+      locked: locks.isLocked(e._id),
       record: rec
         ? {
             status: rec.status,
@@ -377,7 +394,10 @@ export async function dailySheet(ctx: AuthContext, dateStr: string) {
     date: dayKey(date),
     // The holiday most people have that day (everyone's or the default calendar's); rows carry each person's own day kind.
     holiday: holidaysFor(cal).get(dayKey(date)) ?? null,
-    locked: Boolean(locked),
+    /** Everyone's payroll for the month is approved or paid. */
+    locked: rows.length > 0 && rows.every((r) => r.locked),
+    /** How many of them are locked (department-wise payroll can lock some). */
+    lockedCount: rows.filter((r) => r.locked).length,
     rows,
     counts,
     unmarked: rows.filter((r) => !r.record).length,
@@ -447,7 +467,7 @@ export const saveSheetSchema = z.object({
  */
 export async function saveDailySheet(ctx: AuthContext, input: z.infer<typeof saveSheetSchema>, opts: ApprovedRun & { dryRun?: boolean } = {}) {
   const date = toDay(input.date);
-  await assertPayrollOpen(ctx.businessId, [date]);
+  await assertPayrollOpen(ctx.businessId, [date], input.rows.map((r) => r.employeeId));
   const policy = await attendancePolicy(ctx.businessId);
   // A change an approver is releasing was checked when it was raised.
   if (!opts.approved) {
@@ -550,7 +570,7 @@ export async function employeeMonthSheet(ctx: AuthContext, query: z.infer<typeof
   const [cal, records, locked, labels, lead] = await Promise.all([
     loadCalendar(ctx.businessId, countingStart(start, rules), end),
     Attendance.find({ businessId: ctx.businessId, employeeId: emp._id, date: { $gte: start, $lte: end } }).lean<AnyDoc[]>(),
-    PayrollRun.exists({ businessId: ctx.businessId, year: query.year, month: query.month, status: { $in: ["APPROVED", "PAID"] } }),
+    payrollLockFor(ctx.businessId, [{ year: query.year, month: query.month }], [emp._id]),
     employeeLabels(ctx.businessId, [emp._id]),
     leadAttendance(ctx.businessId, [emp._id], start, rules),
   ]);
@@ -623,7 +643,7 @@ export async function saveEmployeeMonth(ctx: AuthContext, input: z.infer<typeof 
   if (dates.some((d) => d < joined || (exited && d > exited))) {
     throw AppError.badRequest(`${emp.name} was not on the rolls on some of these days`, "EMPLOYEE_NOT_EMPLOYED");
   }
-  await assertPayrollOpen(ctx.businessId, dates);
+  await assertPayrollOpen(ctx.businessId, dates, [emp._id]);
   const policy = await attendancePolicy(ctx.businessId);
   if (!opts.approved) {
     assertHalfDayAllowed(policy, input.rows.map((r) => r.status));
@@ -707,7 +727,6 @@ export async function resetMonthAttendance(
 ): Promise<ResetMonthResult | HeldResult> {
   const { start, end } = monthRange(input.year, input.month);
   const monthKey = `${input.year}-${String(input.month).padStart(2, "0")}`;
-  await assertPayrollOpen(ctx.businessId, [start]);
 
   let emps = await employeesDuring(ctx.businessId, start, end);
   if (input.scope === "EMPLOYEE") {
@@ -717,6 +736,8 @@ export async function resetMonthAttendance(
     emps = emps.filter((e) => String(e.departmentId ?? "") === input.departmentId);
   }
   const ids = emps.map((e) => e._id as Types.ObjectId);
+  // Employees whose payroll for the month is approved (department-wise payroll locks some only).
+  await assertPayrollOpen(ctx.businessId, [start], ids);
   const inMonth = { businessId: ctx.businessId, date: { $gte: start, $lte: end }, employeeId: { $in: ids } };
   const [rows, keptLeave] = await Promise.all([
     Attendance.find({ ...inMonth, leaveApplicationId: null }, { employeeId: 1, date: 1, status: 1, checkIn: 1, checkOut: 1, notes: 1, source: 1 }).lean<AnyDoc[]>(),
@@ -867,7 +888,7 @@ export async function punch(ctx: AuthContext) {
     const open = await openPunchFromYesterday(ctx.businessId, emp._id, date);
     if (open && withinCloseWindow(open.checkIn, now, policy.punchCloseWithinHours)) {
       const day = toDay(open.date);
-      await assertPayrollOpen(ctx.businessId, [day]);
+      await assertPayrollOpen(ctx.businessId, [day], [emp._id]);
       const yCal = await loadCalendar(ctx.businessId, day, day);
       const yShift = ruleOn(shiftFor(yCal, emp.shiftId, emp.holidayCalendarId, emp._id), day);
       const times = computeTimes(yShift, open.checkIn, now, rounding);
@@ -878,7 +899,7 @@ export async function punch(ctx: AuthContext) {
     }
   }
 
-  await assertPayrollOpen(ctx.businessId, [date]);
+  await assertPayrollOpen(ctx.businessId, [date], [emp._id]);
   const cal = await loadCalendar(ctx.businessId, date, date);
   const shift = ruleOn(shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id), date);
 

@@ -1110,6 +1110,13 @@ const payrollRunSchema = new Schema(
     periodStart: { type: Date, required: true },
     periodEnd: { type: Date, required: true },
     status: { type: String, enum: PAYROLL_STATUSES, default: "DRAFT" },
+    /**
+     * Departments this run pays; empty = every employee of the month not already in another live run.
+     * A month can be paid in several runs (one per department), each approved and paid on its own.
+     */
+    departmentIds: { type: [Schema.Types.ObjectId], ref: "HrDepartment", default: [] },
+    /** The departments' names when the run was made, for lists and approvals. */
+    departmentNames: { type: [String], default: [] },
     employeeCount: { type: Number, default: 0 },
     totalGross: money,
     totalReimbursements: money,
@@ -1130,11 +1137,9 @@ const payrollRunSchema = new Schema(
   { timestamps: true }
 );
 payrollRunSchema.index({ businessId: 1, runNumber: 1 }, { unique: true });
-// One live run per month: a cancelled run frees the month for a fresh one.
-payrollRunSchema.index(
-  { businessId: 1, year: 1, month: 1 },
-  { unique: true, partialFilterExpression: { status: { $in: ["DRAFT", "APPROVED", "PAID"] } } }
-);
+// A month may have several live runs (one per department); the payslip index below keeps each employee in one of them.
+// The old unique { businessId, year, month } index is dropped by migrations/20261213-payroll-runs-per-department.mjs.
+payrollRunSchema.index({ businessId: 1, year: 1, month: 1, status: 1 });
 export const PayrollRun = defineModel("PayrollRun", payrollRunSchema);
 
 const payLineSchema = new Schema(
@@ -1234,6 +1239,11 @@ const payslipSchema = new Schema(
 );
 payslipSchema.index({ businessId: 1, payrollRunId: 1, employeeId: 1 }, { unique: true });
 payslipSchema.index({ businessId: 1, employeeId: 1, year: -1, month: -1 });
+// One live payslip per employee per month, whichever run (department) it is in.
+payslipSchema.index(
+  { businessId: 1, employeeId: 1, year: 1, month: 1 },
+  { unique: true, partialFilterExpression: { status: { $in: ["DRAFT", "APPROVED", "PAID"] } }, name: "one_live_payslip_per_month" }
+);
 export const Payslip = defineModel("Payslip", payslipSchema);
 
 /** REQUESTED → (approved) ACTIVE → CLOSED, or REJECTED; a request can be withdrawn (CANCELLED). */

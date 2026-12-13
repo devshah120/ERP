@@ -34,10 +34,33 @@ export async function payrollInRange(businessId: Types.ObjectId, range: MonthRan
   return { runs, slips, missing: months.filter((m) => !has.has(monthNumber(m))) };
 }
 
-/** "PAY-000003 · approved" for one month; for several, each month's run and status and what has no payroll. */
+/** The status a month's runs come to (it may be paid department by department): DRAFT while any is a draft, PAID once all are paid, else APPROVED. */
+export function combinedStatus(runs: AnyDoc[]): string {
+  if (runs.some((r) => r.status === "DRAFT")) return "DRAFT";
+  return runs.length > 0 && runs.every((r) => r.status === "PAID") ? "PAID" : "APPROVED";
+}
+
+/** A month's live runs (one, or one per department) as one: run numbers joined, combined status. */
+export function monthRunsSummary(runs: AnyDoc[]): { runNumber: string; status: string } {
+  return { runNumber: runs.map((r) => r.runNumber).join(", "), status: combinedStatus(runs) };
+}
+
+/** A month's live runs, oldest first, and their payslips in employee-code order. Refused when the month has none. */
+export async function monthPayroll(businessId: Types.ObjectId, year: number, month: number): Promise<{ runs: AnyDoc[]; slips: AnyDoc[]; run: { runNumber: string; status: string } }> {
+  const runs = await PayrollRun.find({ businessId, year, month, status: { $ne: "CANCELLED" } }).sort({ createdAt: 1 }).lean<AnyDoc[]>();
+  if (runs.length === 0) throw AppError.notFound(`There is no payroll for ${monthName({ year, month })} yet.`, "NO_PAYROLL");
+  const slips = (await Payslip.find({ businessId, payrollRunId: { $in: runs.map((r) => r._id) } }).sort({ "employee.code": 1 }).lean<AnyDoc[]>()) as AnyDoc[];
+  return { runs, slips, run: monthRunsSummary(runs) };
+}
+
+/** "PAY-000003 · approved" for one month; for several, each month's run(s) and status and what has no payroll. */
 export function runsNote(runs: AnyDoc[], missing: YearMonth[]): string {
   const one = (r: AnyDoc) => `${r.runNumber} · ${String(r.status).toLowerCase()}`;
-  const list = runs.length === 1 && missing.length === 0 ? one(runs[0]) : runs.map((r) => `${monthName({ year: r.year, month: r.month })}: ${one(r)}`).join("; ");
+  const months = new Set(runs.map((r) => monthNumber({ year: r.year, month: r.month })));
+  const list =
+    months.size === 1 && missing.length === 0
+      ? runs.map(one).join(", ")
+      : runs.map((r) => `${monthName({ year: r.year, month: r.month })}: ${one(r)}`).join("; ");
   const gaps = missing.length ? ` No payroll for ${missing.map(monthName).join(", ")}.` : "";
   return `${list}.${gaps}`;
 }

@@ -4,12 +4,13 @@ import { z } from "zod";
 import { AppError } from "@/lib/errors/AppError";
 import { recordAudit } from "@/lib/services/auditService";
 import { toDecimal128 } from "@/lib/documents/decimal128";
-import { Attendance, LeaveType, OtDayMatrix, OtLeaveCredit, OvertimeSetting, PayComponent, PayrollRun, PayrollVariable } from "@/models/hr";
+import { Attendance, LeaveType, OtDayMatrix, OtLeaveCredit, OvertimeSetting, PayComponent, PayrollVariable } from "@/models/hr";
 import type { AuthContext } from "@/lib/auth/context";
 import { toDay, dayKey, eachDay, monthRange, loadCalendar, employeesDuring, dayKind, shiftFor, movedWeeklyOffs, type HrCalendar } from "./calendar";
 import { attendancePolicy } from "./attendancePolicy";
 import { salaryForMonth } from "./history";
 import { employeeLabels, type AnyDoc } from "./common";
+import { monthPayrollState } from "./payrollLocks";
 import { monthLabel } from "./payroll";
 import { DEFAULT_PAY_COMPONENTS } from "./variables";
 import { structureGross } from "./salaryStructureMath";
@@ -251,7 +252,7 @@ export async function overtimeCalculation(ctx: AuthContext, q: z.infer<typeof ov
     employeeLabels(ctx.businessId, ids),
     salaryForMonth(ctx.businessId, emps, start, end),
     otComponent(ctx.businessId, false),
-    PayrollRun.findOne({ businessId: ctx.businessId, year: q.year, month: q.month, status: { $ne: "CANCELLED" } }, { status: 1, runNumber: 1 }).lean<AnyDoc>(),
+    monthPayrollState(ctx.businessId, q.year, q.month),
     OtLeaveCredit.find({ businessId: ctx.businessId, year: q.year, month: q.month, employeeId: { $in: ids } }, { employeeId: 1, days: 1 }).lean<AnyDoc[]>(),
   ]);
   const posted = component
@@ -327,7 +328,9 @@ export async function overtimeCalculation(ctx: AuthContext, q: z.infer<typeof ov
     label: monthLabel(q.month, q.year),
     method,
     days: dates.map((date) => date.getUTCDate()),
-    payroll: run ? { runNumber: run.runNumber as string, status: run.status as string } : null,
+    payroll: run.payroll,
+    /** Employees whose payroll for the month is already approved (department-wise payroll): posting leaves them alone. */
+    lockedEmployeeIds: out.filter((r) => run.isLocked(r.employeeId)).map((r) => r.employeeId),
     rows: out,
     totals: {
       employees: out.length,
@@ -359,7 +362,14 @@ export async function postOvertime(ctx: AuthContext, q: z.infer<typeof overtimeQ
   const ops: AnyDoc[] = [];
   let added = 0;
   let removed = 0;
+  const locked = new Set(result.lockedEmployeeIds);
+  let skipped = 0;
   for (const r of result.rows) {
+    // Already paid in an approved department payroll: their variable pay is frozen.
+    if (locked.has(r.employeeId)) {
+      if (r.status === "PAYABLE" || r.posted) skipped += 1;
+      continue;
+    }
     const filter = { businessId: ctx.businessId, year: q.year, month: q.month, employeeId: new Types.ObjectId(r.employeeId), componentId: component!._id };
     if (r.status === "PAYABLE") {
       ops.push({
@@ -385,7 +395,7 @@ export async function postOvertime(ctx: AuthContext, q: z.infer<typeof overtimeQ
     newValue: { overtime: result.label, method: result.method, employees: added, removed, amount: result.totals.amount },
     reason: "Overtime added to payroll",
   });
-  return { added, removed, amount: result.totals.amount, label: result.label, draftPayroll: result.payroll?.status === "DRAFT" ? result.payroll.runNumber : null };
+  return { added, removed, skipped, amount: result.totals.amount, label: result.label, draftPayroll: result.payroll?.status === "DRAFT" ? result.payroll.runNumber : null };
 }
 
 /**

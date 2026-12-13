@@ -3,7 +3,7 @@ import Decimal from "decimal.js";
 import ExcelJS from "exceljs";
 import { z } from "zod";
 import { AppError } from "@/lib/errors/AppError";
-import { PayComponent, PayrollVariable, PayrollRun, Employee, HrDepartment, Designation } from "@/models/hr";
+import { PayComponent, PayrollVariable, Employee, HrDepartment, Designation } from "@/models/hr";
 import { Branch } from "@/models/Branch";
 import { recordAudit } from "@/lib/services/auditService";
 import { toDecimal128 } from "@/lib/documents/decimal128";
@@ -11,6 +11,7 @@ import type { ParsedSheet } from "@/lib/import/service";
 import type { AuthContext } from "@/lib/auth/context";
 import { monthRange, employeesDuring } from "./calendar";
 import { assertPayrollOpen, type ApprovedRun } from "./attendance";
+import { monthPayrollState } from "./payrollLocks";
 import { holdForApproval, approvalFingerprint } from "@/lib/approvals/service";
 import type { HeldResult } from "@/lib/approvals/catalog";
 import { employeeLabels, escapeRegex, monthQuery, objectId, type AnyDoc } from "./common";
@@ -82,12 +83,10 @@ export const sheetSchema = monthQuery.extend({
   components: z.string().trim().optional(),
 });
 
+/** Whether the month (or each employee in it) is locked, and the draft run to recalculate. Payroll may be approved department by department. */
 async function monthState(businessId: Types.ObjectId, year: number, month: number) {
-  const [locked, draft] = await Promise.all([
-    PayrollRun.exists({ businessId, year, month, status: { $in: ["APPROVED", "PAID"] } }),
-    PayrollRun.findOne({ businessId, year, month, status: "DRAFT" }, { _id: 1, runNumber: 1 }).lean<AnyDoc>(),
-  ]);
-  return { locked: Boolean(locked), draftRun: draft ? { id: String(draft._id), runNumber: draft.runNumber as string } : null };
+  const state = await monthPayrollState(businessId, year, month);
+  return { locked: state.locked, isLocked: state.isLocked, draftRun: state.draftRun };
 }
 
 /** Employees on the rolls in the month × chosen components, with the amounts entered so far. */
@@ -102,6 +101,7 @@ export async function variableSheet(ctx: AuthContext, params: z.infer<typeof she
     Branch.find({ businessId: ctx.businessId }, { name: 1 }).sort({ name: 1 }).lean<AnyDoc[]>(),
     monthState(ctx.businessId, params.year, params.month),
   ]);
+  const { isLocked, ...monthFlags } = state;
   const components = wanted.length > 0 ? allComponents.filter((c) => wanted.includes(String(c._id))) : allComponents;
 
   let emps = await employeesDuring(ctx.businessId, start, end);
@@ -122,7 +122,7 @@ export async function variableSheet(ctx: AuthContext, params: z.infer<typeof she
   return {
     year: params.year,
     month: params.month,
-    ...state,
+    ...monthFlags,
     components: components.map((c) => ({ id: String(c._id), code: c.code, name: c.name, kind: c.kind })),
     allComponents: allComponents.map((c) => ({ id: String(c._id), code: c.code, name: c.name, kind: c.kind })),
     options: {
@@ -139,6 +139,8 @@ export async function variableSheet(ctx: AuthContext, params: z.infer<typeof she
         department: l?.department ?? "",
         designation: l?.designation ?? "",
         amounts: Object.fromEntries(components.map((c) => [String(c._id), amount.get(`${e._id}:${c._id}`) ?? ""])),
+        /** Their payroll for the month is approved or paid. */
+        locked: isLocked(e._id),
       };
     }),
   };
@@ -161,8 +163,8 @@ export async function saveVariables(
   opts: ApprovedRun = {}
 ): Promise<HeldResult | { saved: number; cleared: number; draftRun: unknown; approvalMessage?: string }> {
   const { start, end } = monthRange(input.year, input.month);
-  await assertPayrollOpen(ctx.businessId, [start]).catch((err) => {
-    if (err instanceof AppError && err.code === "PAYROLL_LOCKED") throw AppError.badRequest("That month's payroll is already approved, so its variable pay is locked.", "PAYROLL_LOCKED");
+  await assertPayrollOpen(ctx.businessId, [start], input.rows.map((r) => r.employeeId)).catch((err) => {
+    if (err instanceof AppError && err.code === "PAYROLL_LOCKED") throw AppError.badRequest(err.message.replace("attendance and leave", "variable pay"), "PAYROLL_LOCKED");
     throw err;
   });
   const [emps, comps] = await Promise.all([
@@ -244,7 +246,7 @@ export async function saveVariables(
   }
   if (ops.length > 0) await PayrollVariable.bulkWrite(ops);
   await recordAudit({ businessId: ctx.businessId, userId: ctx.userId, action: "UPDATE", module: "hr.payroll", documentType: "PayrollVariable", newValue: { month: input.month, year: input.year, employees: input.rows.length, amounts: saved, cleared } });
-  const state = await monthState(ctx.businessId, input.year, input.month);
+  const state = await monthPayrollState(ctx.businessId, input.year, input.month);
   const approvalMessage = held.length ? `Saved ${saved} amount(s). ${held.map((h) => h.approvalMessage).join(" ")}` : undefined;
   return { saved, cleared, draftRun: state.draftRun, ...(approvalMessage ? { approvalMessage } : {}) };
 }

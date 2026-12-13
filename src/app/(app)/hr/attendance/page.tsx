@@ -26,6 +26,8 @@ interface SheetRow {
   shift: { name: string; startTime: string; endTime: string };
   dayKind: "WORKING" | "WEEKLY_OFF" | "HOLIDAY";
   suggested: string;
+  /** Their payroll for the month is approved or paid (payroll can be approved department by department). */
+  locked?: boolean;
   record: { status: string; checkIn: string; checkOut: string; workedMinutes: number; lateMinutes: number; notes: string; source: string; fromLeave: boolean } | null;
 }
 
@@ -33,6 +35,7 @@ interface Sheet {
   date: string;
   holiday: string | null;
   locked: boolean;
+  lockedCount?: number;
   rows: SheetRow[];
   counts: Record<string, number>;
   unmarked: number;
@@ -109,7 +112,7 @@ export default function DailyAttendancePage() {
     const next = new Set(dirty);
     const d = { ...drafts };
     for (const r of sheet.rows) {
-      if (!r.record) {
+      if (!r.record && !r.locked) {
         d[r.employeeId] = { ...d[r.employeeId], status: r.suggested };
         next.add(r.employeeId);
       }
@@ -222,6 +225,11 @@ export default function DailyAttendancePage() {
           <span>Payroll for this month is approved, so attendance is locked. Cancel the payroll run to make changes.</span>
         </div>
       )}
+      {sheet && !sheet.locked && (sheet.lockedCount ?? 0) > 0 && (
+        <div className="banner bannerInfo" style={{ marginBottom: "0.75rem" }}>
+          <span>Payroll for this month is approved for {sheet.lockedCount} employee(s), so their rows are locked.</span>
+        </div>
+      )}
 
       <div className="tableWrap">
         <table className="table" {...tv.tableProps}>
@@ -260,7 +268,7 @@ export default function DailyAttendancePage() {
               if (!d) return null;
               const leave = r.record?.fromLeave;
               const working = d.status === "PRESENT" || d.status === "HALF_DAY" || d.status === "ON_DUTY";
-              const locked = !canEdit || leave;
+              const locked = !canEdit || leave || r.locked;
               return (
                 <tr key={r.employeeId} style={dirty.has(r.employeeId) ? { background: "var(--accent-soft)" } : undefined}>
                   <td>

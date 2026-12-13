@@ -31,7 +31,7 @@ interface Sheet {
   components: Component[];
   allComponents: Component[];
   options: Record<"departments" | "designations" | "branches", { id: string; name: string }[]>;
-  rows: { employeeId: string; employeeCode: string; name: string; department: string; designation: string; amounts: Record<string, string> }[];
+  rows: { employeeId: string; employeeCode: string; name: string; department: string; designation: string; amounts: Record<string, string>; locked: boolean }[];
 }
 
 function thisMonth() {
@@ -212,6 +212,13 @@ export default function VariablePayPage() {
           <span>{label} payroll is approved, so its variable pay is locked. Roll the payroll back to change it.</span>
         </div>
       )}
+      {sheet && !sheet.locked && sheet.rows.some((r) => r.locked) && (
+        <div className="banner bannerInfo" style={{ marginBottom: "0.75rem" }}>
+          <span>
+            Payroll is already approved for {sheet.rows.filter((r) => r.locked).length} of these employees, so their variable pay is locked.
+          </span>
+        </div>
+      )}
       {sheet?.draftRun && !sheet.locked && (
         <div className="banner bannerWarning" style={{ marginBottom: "0.75rem" }}>
           <span>
@@ -266,7 +273,7 @@ export default function VariablePayPage() {
                 </td>
                 {sheet.components.map((c) => (
                   <td key={c.id} className="numCell">
-                    {canEdit ? (
+                    {canEdit && !r.locked ? (
                       <input
                         className="input"
                         style={{ width: "7rem", textAlign: "right", ...(draft[r.employeeId]?.[c.id] !== undefined ? { borderColor: "var(--accent)" } : {}) }}

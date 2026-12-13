@@ -424,10 +424,11 @@ export async function lastEventAt(businessId: Types.ObjectId): Promise<Date | nu
  * Place search for the geofence form, through the server so the provider's
  * usage policy is kept in one place: answers cached, search on submit only
  * (no autocomplete). With GOOGLE_MAPS_API_KEY (a server key with the
- * Geocoding API enabled) Google answers, matching the Google map; else
- * GEOCODER_URL, a Nominatim-compatible endpoint (default: the public
- * OpenStreetMap one, fine for occasional admin searches: one request a
- * second at most, an identifying User-Agent).
+ * Geocoding API enabled) Google answers first, matching the Google map; when
+ * it finds nothing, or without the key, GEOCODER_URL answers, a
+ * Nominatim-compatible endpoint (default: the public OpenStreetMap one, fine
+ * for occasional admin searches: one request a second at most, an
+ * identifying User-Agent).
  */
 const geoCache = new Map<string, { at: number; value: unknown }>();
 let lastGeocodeAt = 0;
@@ -462,12 +463,15 @@ export async function geocode(query: string) {
   const key = q.toLowerCase();
   const hit = geoCache.get(key);
   if (hit && Date.now() - hit.at < 24 * 3600_000) return hit.value;
+  // Google first; when it finds nothing or is unavailable, OpenStreetMap below.
   const googleKey = process.env.GOOGLE_MAPS_API_KEY;
   if (googleKey) {
-    const value = await googleGeocode(q, googleKey);
-    if (geoCache.size > 500) geoCache.clear();
-    geoCache.set(key, { at: Date.now(), value });
-    return value;
+    const value = await googleGeocode(q, googleKey).catch(() => []);
+    if (value.length) {
+      if (geoCache.size > 500) geoCache.clear();
+      geoCache.set(key, { at: Date.now(), value });
+      return value;
+    }
   }
   const wait = lastGeocodeAt + 1100 - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));

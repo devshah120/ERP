@@ -19,8 +19,15 @@ import { GOOGLE_MAPS_KEY, addGoogleLayers } from "./googleTiles";
 const TILE_URL = process.env.NEXT_PUBLIC_MAP_TILE_URL || "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const TILE_ATTRIBUTION = process.env.NEXT_PUBLIC_MAP_ATTRIBUTION || '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors';
 const TILE_MAX_ZOOM = Number(process.env.NEXT_PUBLIC_MAP_MAX_ZOOM || 19);
-/** India, when there is nothing to show yet. */
-const DEFAULT_VIEW: [number, number, number] = [22.5, 78.9, 5];
+/**
+ * Where the map opens when there is nothing to fit yet: NEXT_PUBLIC_MAP_CENTER
+ * as "lat,lng" or "lat,lng,zoom" (zoom 16 when left out), else all of India.
+ */
+const DEFAULT_VIEW: [number, number, number] = (() => {
+  const [lat, lng, zoom] = (process.env.NEXT_PUBLIC_MAP_CENTER || "").split(",").map((v) => Number(v.trim()));
+  if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0)) return [lat, lng, Number.isFinite(zoom) && zoom >= 1 && zoom <= 21 ? zoom : 16];
+  return [22.5, 78.9, 5];
+})();
 
 export interface LatLngLite {
   lat: number;
@@ -123,6 +130,8 @@ export default function GeoMap({ fences = [], people = [], trail = null, editor 
       if (cancelled || !el.current || map.current) return;
       L.current = lib;
       const m = lib.map(el.current, { zoomControl: true, attributionControl: true, worldCopyJump: true }).setView([DEFAULT_VIEW[0], DEFAULT_VIEW[1]], DEFAULT_VIEW[2]);
+      // Only the map data's credit is shown (Google's or OpenStreetMap's), not Leaflet's own link.
+      m.attributionControl.setPrefix(false);
       const osm = () => lib.tileLayer(TILE_URL, { maxZoom: TILE_MAX_ZOOM, attribution: TILE_ATTRIBUTION, crossOrigin: true }).addTo(m);
       if (GOOGLE_MAPS_KEY)
         addGoogleLayers(lib, m, () => map.current === m).catch((err) => {

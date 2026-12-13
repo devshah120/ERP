@@ -422,14 +422,39 @@ export async function lastEventAt(businessId: Types.ObjectId): Promise<Date | nu
 
 /*
  * Place search for the geofence form, through the server so the provider's
- * usage policy is kept in one place: one request a second at most, answers
- * cached, an identifying User-Agent, search on submit only (no autocomplete).
- * GEOCODER_URL points at a Nominatim-compatible endpoint (default: the
- * public OpenStreetMap one, fine for occasional admin searches; use your own
- * or a commercial Nominatim host for heavier use).
+ * usage policy is kept in one place: answers cached, search on submit only
+ * (no autocomplete). With GOOGLE_MAPS_API_KEY (a server key with the
+ * Geocoding API enabled) Google answers, matching the Google map; else
+ * GEOCODER_URL, a Nominatim-compatible endpoint (default: the public
+ * OpenStreetMap one, fine for occasional admin searches: one request a
+ * second at most, an identifying User-Agent).
  */
 const geoCache = new Map<string, { at: number; value: unknown }>();
 let lastGeocodeAt = 0;
+
+async function googleGeocode(q: string, apiKey: string) {
+  const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
+  url.searchParams.set("address", q);
+  url.searchParams.set("key", apiKey);
+  url.searchParams.set("language", "en");
+  url.searchParams.set("region", (process.env.GOOGLE_MAPS_REGION || "in").toLowerCase());
+  let res: Response;
+  try {
+    res = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+  } catch {
+    throw new AppError("Place search is not reachable right now. Click the map or type the coordinates instead.", 503, "GEOCODER_UNAVAILABLE");
+  }
+  const body = (res.ok ? await res.json().catch(() => null) : null) as { status?: string; error_message?: string; results?: AnyDoc[] } | null;
+  if (body?.status === "ZERO_RESULTS") return [];
+  if (body?.status !== "OK") {
+    console.warn("Google geocoding failed:", res.status, body?.status, body?.error_message);
+    throw new AppError("Place search is not available right now. Click the map or type the coordinates instead.", 503, "GEOCODER_UNAVAILABLE");
+  }
+  return (body.results ?? [])
+    .slice(0, 6)
+    .map((r) => ({ label: String(r.formatted_address ?? ""), lat: Number(r.geometry?.location?.lat), lng: Number(r.geometry?.location?.lng), kind: String(r.types?.[0] ?? "") }))
+    .filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lng));
+}
 
 export async function geocode(query: string) {
   const q = query.trim().replace(/\s+/g, " ");
@@ -437,6 +462,13 @@ export async function geocode(query: string) {
   const key = q.toLowerCase();
   const hit = geoCache.get(key);
   if (hit && Date.now() - hit.at < 24 * 3600_000) return hit.value;
+  const googleKey = process.env.GOOGLE_MAPS_API_KEY;
+  if (googleKey) {
+    const value = await googleGeocode(q, googleKey);
+    if (geoCache.size > 500) geoCache.clear();
+    geoCache.set(key, { at: Date.now(), value });
+    return value;
+  }
   const wait = lastGeocodeAt + 1100 - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastGeocodeAt = Date.now();

@@ -6,7 +6,7 @@ import "@/models";
 import { enforceRateLimit } from "@/lib/http/rateLimit";
 import { geocode } from "@/lib/geofence/service";
 
-/** Place search for the geofence form (OpenStreetMap Nominatim by default, see GEOCODER_URL). */
+/** Place search for the geofence form (Google with GOOGLE_MAPS_API_KEY, else OpenStreetMap Nominatim, see GEOCODER_URL). */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
   requireAnyPermission(ctx, ["hr-geofences.create", "hr-geofences.edit"]);

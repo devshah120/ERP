@@ -789,6 +789,26 @@ const contractors = master("hr-contractors", "Contractors", "Contractor", {
       ],
     },
     {
+      label: "Weekly offs, holidays & sandwich rule",
+      description: "Whether the workers' weekly offs and holidays are paid, and when a paid one is withheld because the days around it were not worked.",
+      fields: [
+        { name: "weeklyOffPaid", label: "Pay weekly offs", type: "checkbox", hint: "A day wage for each weekly off of the worker's shift, to workers who worked in the month. Off: only days worked are paid" },
+        { name: "holidayPaid", label: "Pay holidays", type: "checkbox", hint: "A day wage for each holiday, to workers who worked in the month" },
+        {
+          name: "sandwichRule",
+          label: "Sandwich rule",
+          type: "select",
+          defaultValue: "NONE",
+          options: [
+            { value: "NONE", label: "None: always pay them" },
+            { value: "BOTH_SIDES", label: "Not paid when absent on both sides" },
+            { value: "EITHER_SIDE", label: "Not paid when absent on either side" },
+          ],
+          hint: "Absent = not present or half day on the working day just before / after the weekly offs and holidays (an unmarked day counts as absent, as it is unpaid). The day before may be in the previous month; at the end of a month only days within it count",
+        },
+      ],
+    },
+    {
       label: "Statutory & bank",
       fields: [
         { name: "panNumber", label: "PAN", type: "text", placeholder: "ABCDE1234F" },

@@ -207,6 +207,15 @@ IMPORTS["hr-contractors"] = {
     { header: "Overtime Paid At", path: "overtimeRateType", hint: "MULTIPLIER (× hourly wage) or FIXED (rate per hour)", example: "MULTIPLIER" },
     { header: "Overtime Multiple", path: "overtimeMultiplier", type: "number", hint: "2 = double rate", example: "2" },
     { header: "Overtime Rate Per Hour", path: "overtimeRatePerHour", type: "money", hint: "Used when Overtime Paid At is FIXED", example: "" },
+    { header: "Pay Weekly Offs", path: "weeklyOffPaid", type: "boolean", options: ["Yes", "No"], hint: "Blank = No. Yes pays a day wage for each weekly off to workers who worked in the month", example: "No" },
+    { header: "Pay Holidays", path: "holidayPaid", type: "boolean", options: ["Yes", "No"], hint: "Blank = No", example: "No" },
+    {
+      header: "Sandwich Rule",
+      path: "sandwichRule",
+      options: ["NONE", "BOTH_SIDES", "EITHER_SIDE"],
+      hint: "When a paid weekly off / holiday is withheld: NONE never, BOTH_SIDES when absent on the working day before and after it, EITHER_SIDE when absent on either. Blank = NONE",
+      example: "NONE",
+    },
   ],
 };
 

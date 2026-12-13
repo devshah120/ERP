@@ -929,6 +929,8 @@ const attendanceSchema = new Schema(
     leaveApplicationId: { type: Schema.Types.ObjectId, ref: "LeaveApplication", default: null },
     /** Paid leave counts as paid; loss-of-pay leave does not. */
     leaveIsPaid: { type: Boolean, default: true },
+    /** A weekly off / holiday counted as leave by the sandwich rule: cancelling the leave puts it back to blank. */
+    leaveSandwich: { type: Boolean, default: false },
     notes: { type: String, trim: true, default: "" },
     ...audit,
   },
@@ -977,8 +979,10 @@ const leaveApplicationSchema = new Schema(
     fromDate: { type: Date, required: true },
     toDate: { type: Date, required: true },
     halfDay: { type: Boolean, default: false },
-    /** Working days the leave covers (weekly offs and holidays excluded). */
+    /** Days the leave takes: its working days, plus any weekly offs / holidays the sandwich rule counts. */
     days: { type: Number, required: true, min: 0 },
+    /** Of `days`, weekly offs and holidays between leave days (Attendance Settings → Sandwich rule). Approval marks them too. */
+    sandwichDays: { type: Number, default: 0, min: 0 },
     reason: { type: String, trim: true, default: "" },
     status: { type: String, enum: LEAVE_STATUSES, default: "PENDING" },
     appliedByUserId: { type: Schema.Types.ObjectId, ref: "User", default: null },

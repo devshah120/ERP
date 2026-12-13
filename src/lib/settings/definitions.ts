@@ -115,6 +115,16 @@ export const attendanceRegularizationSchema = z.object({
   // month's weekly offs (they become loss-of-pay days).
   weeklyOffUnpaidIfAbsentMonth: flag(false),
 
+  // Sandwich rule (src/lib/hr/sandwich.ts): weekly offs / holidays with leave or absence on both sides.
+  // sandwichLeave: inside one leave request they are leave days too (taken from the balance, marked as leave);
+  // sandwichLeaveTypes limits that to some leave types ([] = all). sandwichAbsent: between two days of absence or
+  // unpaid leave they are loss of pay (summarizeMonth). Which off days count: sandwichWeeklyOffs, sandwichHolidays.
+  sandwichLeave: flag(false),
+  sandwichLeaveTypes: z.array(z.string().trim().regex(/^[a-f\d]{24}$/i)).default([]),
+  sandwichAbsent: flag(false),
+  sandwichWeeklyOffs: flag(true),
+  sandwichHolidays: flag(true),
+
   // Punching (src/lib/hr/attendance.ts, punch): on, every day starts with an In punch even when yesterday's Out was
   // missed; off, the next punch within punchCloseWithinHours of an open In from the day before is its Out (night shifts).
   punchResetOnDayChange: flag(true),
@@ -422,6 +432,11 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSection> = {
         fields: ["importBlankAsAbsent", "weeklyOffUnpaidIfAbsentMonth"],
       },
       {
+        title: "Sandwich rule",
+        description: "Weekly offs and holidays with leave or absence on both sides (e.g. leave on Friday and Monday) count as leave or loss of pay too.",
+        fields: ["sandwichLeave", "sandwichLeaveTypes", "sandwichAbsent", "sandwichWeeklyOffs", "sandwichHolidays"],
+      },
+      {
         title: "Punching",
         description: "What happens when someone checks in and forgets to check out (web and mobile punch).",
         fields: ["punchResetOnDayChange", "punchCloseWithinHours"],
@@ -495,6 +510,31 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSection> = {
         fullWidth: true,
         hint: "On: an employee absent (or on unpaid leave) on every working day of a month is not paid that month's weekly offs; they become loss-of-pay days in the register, payroll and F&F. A day present, on duty, on paid leave or left unmarked keeps them paid",
       },
+      {
+        name: "sandwichLeave",
+        label: "Count weekly offs and holidays inside a leave request as leave",
+        type: "checkbox",
+        fullWidth: true,
+        hint: "On: leave from Friday to Monday is 4 days, not 2. The weekly offs and holidays between the request's first and last working day are taken from the balance and marked as leave (paid or unpaid like the leave type). Off days at the start or end of a request are not counted. Requests already filed keep their days",
+      },
+      {
+        name: "sandwichLeaveTypes",
+        label: "Leave types the sandwich rule applies to",
+        type: "multiReference",
+        reference: { resource: "hr-leave-types", labelField: "name" },
+        fullWidth: true,
+        hint: "None ticked = every leave type",
+        showWhen: { field: "sandwichLeave", values: ["true"] },
+      },
+      {
+        name: "sandwichAbsent",
+        label: "Weekly offs and holidays between two absences are loss of pay",
+        type: "checkbox",
+        fullWidth: true,
+        hint: "On: absent (or on unpaid leave) on the working day before and the working day after a weekly off or holiday, and the off days between are not paid either, in the register, payroll and F&F. A day present, on duty, on paid leave, on a half day or left unmarked on either side keeps them paid. The day before may be in the previous month; at the end of a month only days within it count",
+      },
+      { name: "sandwichWeeklyOffs", label: "Weekly offs count in the sandwich rule", type: "checkbox", fullWidth: true, hint: "Off: weekly offs are never sandwiched" },
+      { name: "sandwichHolidays", label: "Holidays count in the sandwich rule", type: "checkbox", fullWidth: true, hint: "Off: holidays are never sandwiched" },
       {
         name: "punchResetOnDayChange",
         label: "Start each day with a fresh In punch",

@@ -48,7 +48,7 @@ interface Sheet {
   workers: { id: string; name: string; code: string }[];
   worker: { id: string; name: string; code: string; phone: string; active: boolean; contractors: WorkerContractor[] } | null;
   days: Day[];
-  summary: { present: number; halfDays: number; absent: number; weeklyOffs: number; holidays: number; unmarked: number; payableDays: number; overtimeMinutes: number } | null;
+  summary: { present: number; halfDays: number; absent: number; weeklyOffs: number; holidays: number; unmarked: number; paidOffDays?: number; payableDays: number; overtimeMinutes: number } | null;
 }
 
 interface Draft {
@@ -299,7 +299,7 @@ export default function LabourMonthAttendancePage() {
           <Kpi label="Weekly offs" value={s.weeklyOffs} />
           <Kpi label="Holidays" value={s.holidays} />
           <Kpi label="Not marked" value={s.unmarked} sub="Not paid" />
-          <Kpi label="Payable days" value={s.payableDays} />
+          <Kpi label="Payable days" value={s.payableDays} sub={s.paidOffDays ? `Includes ${s.paidOffDays} paid weekly off / holiday day(s)` : undefined} />
           <Kpi label="Overtime" value={minutesLabel(s.overtimeMinutes)} />
         </div>
       )}

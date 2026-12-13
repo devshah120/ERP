@@ -13,7 +13,7 @@ import type { AuthContext } from "@/lib/auth/context";
 import { toDay, dayKey, eachDay, monthRange, loadCalendar } from "./calendar";
 import { payrollEmployees } from "./holds";
 import { monthVariables, variableKey } from "./variables";
-import { summarizeMonth, type AttendanceRow, type MonthSummary, type ApprovedRun } from "./attendance";
+import { summarizeMonth, countingStart, type AttendanceRow, type MonthSummary, type ApprovedRun } from "./attendance";
 import { monthPenalties } from "./attendancePenalties";
 import { monthRules } from "./attendancePolicy";
 import { computePayslip } from "./payrollMath";
@@ -69,11 +69,13 @@ async function liveSummaries(businessId: Types.ObjectId, year: number, month: nu
   const { start, end } = monthRange(year, month);
   const days = eachDay(start, end);
   const emps = await payrollEmployees(businessId, year, month);
-  const [cal, attendanceBy, penalties, rules] = await Promise.all([
-    loadCalendar(businessId, start, end),
-    monthAttendance(businessId, emps.map((e) => e._id), start, end),
+  const rules = await monthRules(businessId);
+  // The sandwich rule reads the week before the month too (only summarizeMonth uses these records).
+  const from = countingStart(start, rules);
+  const [cal, attendanceBy, penalties] = await Promise.all([
+    loadCalendar(businessId, from, end),
+    monthAttendance(businessId, emps.map((e) => e._id), from, end),
     monthPenalties(businessId, emps, year, month),
-    monthRules(businessId),
   ]);
   const out = new Map<string, { emp: AnyDoc; summary: MonthSummary }>();
   for (const e of emps) {
@@ -108,9 +110,12 @@ async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSe
     }
   }
 
+  const monthRuleSet = await monthRules(ctx.businessId);
+  // The sandwich rule reads the week before the month too (only summarizeMonth uses these records).
+  const countFrom = countingStart(start, monthRuleSet);
   const [cal, attendanceBy, loans, claims, labels, salaries, variables, penalties] = await Promise.all([
-    loadCalendar(ctx.businessId, start, end),
-    monthAttendance(ctx.businessId, ids, start, end, session),
+    loadCalendar(ctx.businessId, countFrom, end),
+    monthAttendance(ctx.businessId, ids, countFrom, end, session),
     EmployeeLoan.find({
       businessId: ctx.businessId,
       employeeId: { $in: ids },
@@ -150,7 +155,6 @@ async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSe
   let totalEmployer = new Decimal(0);
   const slips = [];
 
-  const monthRuleSet = await monthRules(ctx.businessId);
   // The leave table of every payslip, as it stands when the draft is made.
   const leaveTables = await payslipLeaveDetails(ctx.businessId, run.year, run.month, emps.map((e) => ({ employeeId: e._id })));
 

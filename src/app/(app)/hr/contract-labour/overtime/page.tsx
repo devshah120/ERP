@@ -24,6 +24,7 @@ interface Row {
   presentDays: number;
   halfDays: number;
   absentDays: number;
+  paidOffDays?: number;
   payableDays: string;
   dailyWage: string;
   wages: string;
@@ -248,7 +249,7 @@ export default function OvertimePage() {
                   <div className="hrMuted">{r.workerCode}</div>
                 </td>
                 <td>{r.contractor}</td>
-                <td className="numCell" title={`${r.presentDays} present, ${r.halfDays} half, ${r.absentDays} absent`}>
+                <td className="numCell" title={`${r.presentDays} present, ${r.halfDays} half, ${r.absentDays} absent${r.paidOffDays ? `, ${r.paidOffDays} paid weekly off / holiday` : ""}`}>
                   {r.payableDays}
                 </td>
                 <td className="numCell">{formatMoney(r.dailyWage)}</td>

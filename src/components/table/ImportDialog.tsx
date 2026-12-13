@@ -78,6 +78,8 @@ export default function ImportDialog({
   extra,
   headerSlot,
   summaryLabel = "Salary split",
+  updateSheet = false,
+  updateOnly = false,
 }: {
   resource: string;
   title: string;
@@ -91,6 +93,10 @@ export default function ImportDialog({
   headerSlot?: ReactNode;
   /** Label for a row's calculated summary. */
   summaryLabel?: string;
+  /** Offer the Update sheet: the saved records with their Record ID, to change and upload back (`/update-sheet`). */
+  updateSheet?: boolean;
+  /** The module's sheet only changes saved records (new ones are added on the form). */
+  updateOnly?: boolean;
 }) {
   const base = apiBase ?? `/api/masters/${resource}/import`;
   const extraKey = JSON.stringify(extra ?? {});
@@ -120,23 +126,23 @@ export default function ImportDialog({
 
   useEscapeHandler(onClose, busy === null);
 
-  async function downloadTemplate(format: "xlsx" | "csv") {
-    setBusy(format === "csv" ? "template-csv" : "template");
+  async function downloadTemplate(format: "xlsx" | "csv", kind: "template" | "update-sheet" = "template") {
+    setBusy(`${kind}${format === "csv" ? "-csv" : ""}`);
     setError(null);
     const endActivity = beginActivity();
     try {
       const query = new URLSearchParams(extra ?? {});
       if (format === "csv") query.set("format", "csv");
-      const res = await fetch(`${base}/template${query.size > 0 ? `?${query}` : ""}`, { credentials: "include" });
+      const res = await fetch(`${base}/${kind}${query.size > 0 ? `?${query}` : ""}`, { credentials: "include" });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body?.message ?? `Could not download template (${res.status})`);
+        throw new Error(body?.message ?? `Could not download ${kind === "update-sheet" ? "the update sheet" : "template"} (${res.status})`);
       }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? `${resource}-import-template.${format}`;
+      a.download = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? `${resource}-${kind === "update-sheet" ? "update-sheet" : "import-template"}.${format}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -279,7 +285,9 @@ export default function ImportDialog({
             Import {title}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.8125rem", mt: 0.5 }}>
-            Download the template, fill it in, then upload to preview before saving.
+            {updateSheet
+              ? "Download the template to add records, or the update sheet to change saved ones; upload it to preview before saving."
+              : "Download the template, fill it in, then upload to preview before saving."}
           </Typography>
         </Box>
         <IconButton
@@ -298,7 +306,7 @@ export default function ImportDialog({
         {headerSlot && <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", alignItems: "center" }}>{headerSlot}</Box>}
 
         <Box>
-          <StepLabel n={1}>Get the template</StepLabel>
+          <StepLabel n={1}>{updateSheet ? "Get the template or the update sheet" : "Get the template"}</StepLabel>
           <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap" }}>
             <Button
               variant="outlined"
@@ -321,6 +329,38 @@ export default function ImportDialog({
               {busy === "template-csv" ? "Preparing..." : "CSV template (.csv)"}
             </Button>
           </Box>
+          {updateSheet && (
+            <Box sx={{ mt: 1.5 }}>
+              <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 0.75 }}>
+                {updateOnly ? "This module's sheet changes saved records only: " : "To change saved records: "}
+                the update sheet lists every {title.toLowerCase()} record with its Record ID. Edit the cells and upload it below.
+              </Typography>
+              <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap" }}>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  color="secondary"
+                  onClick={() => downloadTemplate("xlsx", "update-sheet")}
+                  disabled={busy !== null}
+                  startIcon={busy === "update-sheet" ? <CircularProgress size={14} /> : <IconDownload width={16} height={16} />}
+                  sx={{ textTransform: "none", fontWeight: 600 }}
+                >
+                  {busy === "update-sheet" ? "Preparing..." : "Update sheet (.xlsx)"}
+                </Button>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  color="secondary"
+                  onClick={() => downloadTemplate("csv", "update-sheet")}
+                  disabled={busy !== null}
+                  startIcon={busy === "update-sheet-csv" ? <CircularProgress size={14} /> : <IconDownload width={16} height={16} />}
+                  sx={{ textTransform: "none", fontWeight: 600 }}
+                >
+                  {busy === "update-sheet-csv" ? "Preparing..." : "Update sheet (.csv)"}
+                </Button>
+              </Box>
+            </Box>
+          )}
         </Box>
 
         <Box>

@@ -459,6 +459,8 @@ export interface OvertimeRow {
   presentDays: number;
   halfDays: number;
   absentDays: number;
+  /** Weekly offs / holidays the contractor pays (its terms and sandwich rule, labourSandwich.ts); in payableDays. */
+  paidOffDays: number;
   payableDays: string;
   dailyWage: string;
   wages: string;
@@ -508,8 +510,8 @@ export async function overtimeReport(ctx: AuthContext, year: number, month: numb
   const def = shifts.find((s) => s.isDefault && !s.deletedAt && s.status === "ACTIVE");
   const defaultHours = def ? hoursOfShift(def) : shiftHours("09:30", "18:30").fullDayHours;
 
-  type Acc = { present: number; half: number; absent: number; otDays: number; otMinutes: number; incentiveDays: Decimal; incentive: Decimal };
-  const blank = (): Acc => ({ present: 0, half: 0, absent: 0, otDays: 0, otMinutes: 0, incentiveDays: ZERO, incentive: ZERO });
+  type Acc = { present: number; half: number; absent: number; paidOff: number; otDays: number; otMinutes: number; incentiveDays: Decimal; incentive: Decimal };
+  const blank = (): Acc => ({ present: 0, half: 0, absent: 0, paidOff: 0, otDays: 0, otMinutes: 0, incentiveDays: ZERO, incentive: ZERO });
   const groups = new Map<string, Acc>();
   for (const r of records) {
     const key = `${r.workerId}:${r.contractorId}`;
@@ -531,6 +533,16 @@ export async function overtimeReport(ctx: AuthContext, year: number, month: numb
     groups.set(key, a);
   }
 
+  // Weekly offs / holidays the contractors pay. Loaded when needed: labourSandwich.ts reads this module's shifts.
+  const { monthPaidOffDays } = await import("./labourSandwich");
+  const paidOff = await monthPaidOffDays(ctx.businessId, workers, start, end);
+  for (const [wId, per] of paidOff) {
+    for (const [cId, n] of per) {
+      const a = groups.get(`${wId}:${cId}`);
+      if (a) a.paidOff += n;
+    }
+  }
+
   const rows: OvertimeRow[] = [];
   for (const [key, a] of groups) {
     const [wId, cId] = key.split(":");
@@ -548,7 +560,7 @@ export async function overtimeReport(ctx: AuthContext, year: number, month: numb
       dailyWage,
       fullDayHours,
     });
-    const payable = new Decimal(a.present).plus(new Decimal(a.half).dividedBy(2));
+    const payable = new Decimal(a.present).plus(new Decimal(a.half).dividedBy(2)).plus(a.paidOff);
     const wages = dailyWage.times(payable).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
     const ot = overtimeAmount(a.otMinutes, rate);
     rows.push({
@@ -560,6 +572,7 @@ export async function overtimeReport(ctx: AuthContext, year: number, month: numb
       presentDays: a.present,
       halfDays: a.half,
       absentDays: a.absent,
+      paidOffDays: a.paidOff,
       payableDays: payable.toString(),
       dailyWage: dailyWage.toFixed(2),
       wages: wages.toFixed(2),

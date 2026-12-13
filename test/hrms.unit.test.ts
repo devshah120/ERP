@@ -441,7 +441,7 @@ describe("attendance incentive matrix", () => {
   });
 
   it("counts present days with the matrix's options", () => {
-    const s = { present: 240.5, absent: 3, halfDays: 1, paidLeave: 6, unpaidLeave: 0, holidays: 10, weeklyOffs: 52, onDuty: 4, unmarked: 5, lateDays: 0, notEmployed: 0, lopDays: 3.5, penaltyDays: 0, unpaidWeeklyOffs: 0 };
+    const s = { present: 240.5, absent: 3, halfDays: 1, paidLeave: 6, unpaidLeave: 0, holidays: 10, weeklyOffs: 52, onDuty: 4, unmarked: 5, lateDays: 0, notEmployed: 0, lopDays: 3.5, penaltyDays: 0, unpaidWeeklyOffs: 0, sandwichDays: 0 };
     expect(eligibleDays(s, { countOnDuty: true, countUnmarked: true, countPaidLeave: false })).toBe(249.5);
     expect(eligibleDays(s, { countOnDuty: true, countUnmarked: true, countPaidLeave: true })).toBe(255.5);
     expect(eligibleDays(s, { countOnDuty: false, countUnmarked: false, countPaidLeave: false })).toBe(240.5);
@@ -568,7 +568,7 @@ describe("labour month", () => {
     ];
     const all = summarizeLabourMonth(days);
     expect(all.codes).toEqual(["P", "HD", "A", "-", "", "WO", "P", "", "P"]);
-    expect(all.summary).toEqual({ present: 3, halfDays: 1, absent: 1, weeklyOffs: 1, holidays: 0, unmarked: 1, otherContractor: 0, payableDays: 3.5, overtimeMinutes: 90 });
+    expect(all.summary).toEqual({ present: 3, halfDays: 1, absent: 1, weeklyOffs: 1, holidays: 0, unmarked: 1, otherContractor: 0, paidOffDays: 0, payableDays: 3.5, overtimeMinutes: 90 });
     const a = summarizeLabourMonth(days, "A");
     expect(a.codes).toEqual(["P", "HD", "A", "-", "", "WO", "OC", "", "OC"]);
     expect(a.summary).toMatchObject({ present: 1, payableDays: 1.5, otherContractor: 2, overtimeMinutes: 60 });

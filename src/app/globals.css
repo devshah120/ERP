@@ -13591,7 +13591,8 @@ a.hrKpi:hover {
 }
 
 .attCode[data-code="A"],
-.attCode[data-code="LOP"] {
+.attCode[data-code="LOP"],
+.attCode[data-code="SW"] {
   background: var(--danger-soft);
   color: var(--danger);
 }

@@ -16,7 +16,7 @@ import { assertContractorParent, assertWorkerContractors, dropDeletedContractors
 import { prepareEmployeeSalary } from "@/lib/hr/payrollSettings";
 import { structureProblems, normalizeExtraHeads, HEAD_CODE_PATTERN, type StructureLine } from "@/lib/hr/salaryStructureMath";
 import { assertStructureHeads, assertHeadCode, assertNotHeadCode } from "@/lib/hr/salaryHeads";
-import { Contractor, ContractWorker, LabourIncentiveMatrix, CONTRACT_STATUSES, SKILL_CATEGORIES, OVERTIME_RATE_TYPES, LABOUR_INCENTIVE_PERIODS, LABOUR_INCENTIVE_BASES, PAYOUT_SAME_MONTH, PAYOUT_NEXT_MONTH } from "@/models/contractLabour";
+import { Contractor, ContractWorker, LabourIncentiveMatrix, CONTRACT_STATUSES, SKILL_CATEGORIES, OVERTIME_RATE_TYPES, LABOUR_SANDWICH_RULES, LABOUR_INCENTIVE_PERIODS, LABOUR_INCENTIVE_BASES, PAYOUT_SAME_MONTH, PAYOUT_NEXT_MONTH } from "@/models/contractLabour";
 import {
   HrDepartment,
   Designation,
@@ -774,6 +774,9 @@ const contractors = define("hr-contractors", "Contractor", {
     overtimeMultiplier: z.coerce.number().min(0).max(10).default(2),
     overtimeRatePerHour: money,
     minOvertimeMinutes: z.coerce.number().int().min(0).max(600).default(0),
+    weeklyOffPaid: z.coerce.boolean().default(false),
+    holidayPaid: z.coerce.boolean().default(false),
+    sandwichRule: z.enum(LABOUR_SANDWICH_RULES).default("NONE"),
     notes,
     status,
   },

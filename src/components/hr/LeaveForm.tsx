@@ -52,7 +52,7 @@ export default function LeaveForm({
   const [loaded, setLoaded] = useState<{ employeeId: string; balances: LeaveBalance[] } | null>(null);
   const [form, setForm] = useState({ leaveTypeId: "", fromDate: todayKey(), toDate: todayKey(), halfDay: false, reason: "" });
   // The preview is kept with the inputs it was computed for; anything else reads as "not known yet".
-  const [preview, setPreview] = useState<{ key: string; days: number | null } | null>(null);
+  const [preview, setPreview] = useState<{ key: string; days: number | null; sandwichDays?: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -76,8 +76,10 @@ export default function LeaveForm({
 
   const toDate = form.halfDay ? form.fromDate : form.toDate;
   const previewable = !(isHr && !employeeId) && Boolean(form.fromDate) && Boolean(toDate) && toDate >= form.fromDate;
-  const previewKey = `${employeeId}|${form.fromDate}|${toDate}|${form.halfDay}`;
+  const previewKey = `${employeeId}|${form.leaveTypeId}|${form.fromDate}|${toDate}|${form.halfDay}`;
   const days = previewable && preview?.key === previewKey ? preview.days : null;
+  // Weekly offs / holidays inside the request counted as leave (Attendance Settings → Sandwich rule).
+  const sandwichDays = previewable && preview?.key === previewKey ? (preview.sandwichDays ?? 0) : 0;
 
   // Live working-day count for the chosen dates.
   useEffect(() => {
@@ -86,9 +88,10 @@ export default function LeaveForm({
     const t = setTimeout(() => {
       const q = new URLSearchParams({ fromDate: form.fromDate, toDate, halfDay: String(form.halfDay) });
       if (isHr) q.set("employeeId", employeeId);
-      apiFetch<{ days: number }>(`/api/hr/leaves/preview?${q.toString()}`)
+      if (form.leaveTypeId) q.set("leaveTypeId", form.leaveTypeId);
+      apiFetch<{ days: number; sandwichDays?: number }>(`/api/hr/leaves/preview?${q.toString()}`)
         .then((r) => {
-          if (!cancelled) setPreview({ key: previewKey, days: r.days });
+          if (!cancelled) setPreview({ key: previewKey, days: r.days, sandwichDays: r.sandwichDays ?? 0 });
         })
         .catch(() => {
           if (!cancelled) setPreview({ key: previewKey, days: null });
@@ -98,7 +101,7 @@ export default function LeaveForm({
       cancelled = true;
       clearTimeout(t);
     };
-  }, [previewable, previewKey, isHr, employeeId, form.fromDate, toDate, form.halfDay]);
+  }, [previewable, previewKey, isHr, employeeId, form.leaveTypeId, form.fromDate, toDate, form.halfDay]);
 
   const type = balances?.find((b) => b.leaveTypeId === form.leaveTypeId);
 
@@ -181,7 +184,9 @@ export default function LeaveForm({
       </div>
       <div className="formActionsBar">
         <span className="formActionsNote">
-          {days === null ? "Weekly offs and holidays are not counted." : days === 0 ? "Those dates are all weekly offs or holidays." : `${days} working day${days === 1 ? "" : "s"}`}
+          {days === null ? "Weekly offs and holidays are not counted." : days === 0 ? "Those dates are all weekly offs or holidays." : sandwichDays > 0
+              ? `${days} day${days === 1 ? "" : "s"}: ${days - sandwichDays} working, plus ${sandwichDays} weekly off / holiday day${sandwichDays === 1 ? "" : "s"} between them (sandwich rule)`
+              : `${days} working day${days === 1 ? "" : "s"}`}
           {type && !type.isPaid && " · unpaid (deducted from salary)"}
         </span>
         {onCancel && (

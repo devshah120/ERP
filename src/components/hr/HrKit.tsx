@@ -78,6 +78,7 @@ export const ATT_LEGEND: [string, string][] = [
   ["LOP", "Unpaid leave"],
   ["H", "Holiday"],
   ["WO", "Weekly off"],
+  ["SW", "Weekly off / holiday between absences (unpaid)"],
   ["OD", "On duty"],
   ["-", "Not marked (paid)"],
 ];

@@ -7,7 +7,7 @@ import { recordAudit } from "@/lib/services/auditService";
 import { toDecimal128 } from "@/lib/documents/decimal128";
 import type { AuthContext } from "@/lib/auth/context";
 import { toDay, dayKey, eachDay, monthRange, loadCalendar, employedDuringFilter } from "./calendar";
-import { summarizeMonth, type AttendanceRow } from "./attendance";
+import { summarizeMonth, countingStart, type AttendanceRow } from "./attendance";
 import { monthPenalties } from "./attendancePenalties";
 import { monthRules } from "./attendancePolicy";
 import { computePayslip } from "./payrollMath";
@@ -183,9 +183,11 @@ async function calculate(ctx: AuthContext, emp: AnyDoc, input: FnfInput) {
   for (let y = fromY, m = fromM; ym(y, m) <= ym(lwd.getUTCFullYear(), lwd.getUTCMonth() + 1); m === 12 ? ((y += 1), (m = 1)) : (m += 1)) {
     const { start, end } = monthRange(y, m);
     const days = eachDay(start, end);
+    // The sandwich rule reads the week before the month too.
+    const from = countingStart(start, attendanceRules);
     const [cal, rows, salaries] = await Promise.all([
-      loadCalendar(ctx.businessId, start, end),
-      Attendance.find({ businessId: ctx.businessId, employeeId: emp._id, date: { $gte: start, $lte: end } }).lean<AnyDoc[]>(),
+      loadCalendar(ctx.businessId, from, end),
+      Attendance.find({ businessId: ctx.businessId, employeeId: emp._id, date: { $gte: from, $lte: end } }).lean<AnyDoc[]>(),
       salaryForMonth(ctx.businessId, [emp], start, end),
     ]);
     const records = new Map<string, AttendanceRow>(rows.map((r) => [dayKey(toDay(r.date)), r]));

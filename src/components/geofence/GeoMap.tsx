@@ -333,7 +333,7 @@ export default function GeoMap({ fences = [], people = [], trail = null, editor 
     }
   }, [ready, editor]);
 
-  // Fit to everything when asked (first data, filter change).
+  // Fit to what is shown when asked (first data, filter change).
   useEffect(() => {
     const lib = L.current;
     const m = map.current;
@@ -341,16 +341,19 @@ export default function GeoMap({ fences = [], people = [], trail = null, editor 
     const key = fitKey ?? "init";
     if (fitted.current === key) return;
     const b = lib.latLngBounds([]);
-    for (const f of fences) {
-      if (f.type === "CIRCLE") b.extend(lib.latLng(f.latitude, f.longitude).toBounds(f.radius * 2));
-      else f.polygon.forEach((p) => b.extend([p.lat, p.lng]));
-    }
-    for (const p of people) b.extend([p.lat, p.lng]);
-    for (const p of trail?.points ?? []) b.extend([p.lat, p.lng]);
     if (editor) {
+      // Drawing: follow the shape being drawn only (the other fences are just
+      // shown behind it); nothing placed yet = stay at the opening view.
       const s = editor.shape;
       if (s.type === "CIRCLE" && s.center) b.extend(lib.latLng(s.center.lat, s.center.lng).toBounds(s.radius * 2.4));
       if (s.type === "POLYGON") s.polygon.forEach((p) => b.extend([p.lat, p.lng]));
+    } else {
+      for (const f of fences) {
+        if (f.type === "CIRCLE") b.extend(lib.latLng(f.latitude, f.longitude).toBounds(f.radius * 2));
+        else f.polygon.forEach((p) => b.extend([p.lat, p.lng]));
+      }
+      for (const p of people) b.extend([p.lat, p.lng]);
+      for (const p of trail?.points ?? []) b.extend([p.lat, p.lng]);
     }
     if (!b.isValid()) return;
     fitted.current = key;

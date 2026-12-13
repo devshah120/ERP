@@ -325,7 +325,7 @@ export default function GeofenceForm({ id }: { id?: string }) {
                     ))}
                   </ul>
                 )}
-                <span className="fieldHint">Search by OpenStreetMap Nominatim.</span>
+                <span className="fieldHint">{process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ? "Search by Google Maps (OpenStreetMap when Google has no match)." : "Search by OpenStreetMap Nominatim."}</span>
               </div>
 
               {s.type === "CIRCLE" ? (

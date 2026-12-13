@@ -258,8 +258,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-grade-leave-groups", "Assign leave group to grade", CRUD, ["hr-grades.view", "hr-leave-groups.view"]),
       // approve: leave of people who report to you; approve-all: anyone's leave (HR).
       m("hr-leaves", "Leave requests", ["view", "create", "approve", "approve-all"]),
-      m("hr-leave-balances", "Leave balances", ["view", "allocate"]),
-      m("hr-leave-balance-upload", "Upload leave balances", ["view", "edit"]),
+      // import: the Import sheet on Leave Balances (granted / carried days for many employees at once).
+      m("hr-leave-balances", "Leave balances", ["view", "allocate", "import"]),
     ],
   },
   {
@@ -430,7 +430,7 @@ export function isSelfServiceKey(key: string): boolean {
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 16;
+export const PERMISSIONS_VERSION = 17;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
 export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
@@ -441,6 +441,9 @@ export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
   "pos.refund",
   "pos.cancel",
   "pos.manage-registers",
+  // v17: Upload Leave Balances folded into Leave Balances (its Import button).
+  "hr-leave-balance-upload.view",
+  "hr-leave-balance-upload.edit",
 ]);
 
 /**
@@ -633,12 +636,9 @@ function legacyGrantsV11(): Record<string, string[]> {
   };
 }
 
-/** Version 12: Upload Leave Balances, for whoever may change leave allocations one by one. */
+/** Version 12: uploading leave balances, for whoever may change leave allocations one by one (now the Import action of Leave Balances, see v17). */
 function legacyGrantsV12(): Record<string, string[]> {
-  return {
-    "hr-leave-balance-upload.view": ["hr-leave-balances.allocate"],
-    "hr-leave-balance-upload.edit": ["hr-leave-balances.allocate"],
-  };
+  return { "hr-leave-balances.import": ["hr-leave-balances.allocate"] };
 }
 
 /** Version 13: Assign Salary Structure to Contractors, opened until then by the contractor rights. */
@@ -667,6 +667,11 @@ function legacyGrantsV16(): Record<string, string[]> {
   return { "hr-self-geofence.view": ["hr-self.view"] };
 }
 
+/** Version 17: the Upload Leave Balances screen is gone; its rights are the Import action on Leave Balances. */
+function legacyGrantsV17(): Record<string, string[]> {
+  return { "hr-leave-balances.import": ["hr-leave-balance-upload.edit"] };
+}
+
 /**
  * Grants per catalog version. A role is given only the grants of versions
  * newer than its own, so a right revoked after an earlier upgrade is never
@@ -689,6 +694,7 @@ export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<s
   14: legacyGrantsV14(),
   15: legacyGrantsV15(),
   16: legacyGrantsV16(),
+  17: legacyGrantsV17(),
 };
 
 /** Every legacy grant of every version (new key → old keys). */

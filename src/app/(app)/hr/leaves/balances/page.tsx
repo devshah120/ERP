@@ -156,7 +156,7 @@ export default function LeaveBalancesPage() {
                 {carryBusy && !carry && <span className="spinner" />} Carry forward from {year - 1}
               </button>
             )}
-            {hasPermission("hr-leave-balance-upload.view") && (
+            {hasPermission("hr-leave-balances.import") && (
               <button type="button" className="button buttonSecondary" onClick={() => {
                   setImportYear(year);
                   setImporting(true);
@@ -378,7 +378,7 @@ export default function LeaveBalancesPage() {
             plain
             year={importYear}
             onYearChange={setImportYear}
-            canEdit={hasPermission("hr-leave-balance-upload.edit")}
+            canEdit={hasPermission("hr-leave-balances.import")}
             onSaved={() => {
               // Show the year just imported (changing the year reloads by itself).
               if (importYear !== year) setYear(importYear);

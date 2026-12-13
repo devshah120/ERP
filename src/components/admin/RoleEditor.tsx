@@ -40,6 +40,7 @@ const ACTION_LABELS: Record<string, string> = {
   sell: "Sell",
   refund: "Refund",
   upload: "Upload",
+  import: "Import",
   "manage-registers": "Open/close registers",
   "approve-all": "Approve anyone's (HR)",
   allocate: "Allocate",

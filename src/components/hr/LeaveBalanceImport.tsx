@@ -23,8 +23,8 @@ function Step({ plain, title, children }: { plain: boolean; title: string; child
 
 /**
  * The leave balance sheet: download it with the year's figures, upload it back
- * to check, then save (or send for approval). Used by the Import dialog on
- * Leave Balances and by the Upload Leave Balances screen.
+ * to check, then save (or send for approval). Used by
+ * the Import button on Leave Balances.
  */
 export default function LeaveBalanceImport({
   year,
@@ -35,7 +35,7 @@ export default function LeaveBalanceImport({
 }: {
   year: number;
   onYearChange: (year: number) => void;
-  /** Holds Upload Leave Balances · edit: may save, not only check. */
+  /** Holds Leave Balances · Import: may save, not only check. */
   canEdit: boolean;
   /** After the figures were saved or sent for approval. */
   onSaved?: () => void;
@@ -136,7 +136,7 @@ export default function LeaveBalanceImport({
             </button>
           )}
         </div>
-        {!canEdit && <p className="hrMuted">You can check a sheet; saving it needs the Upload Leave Balances · edit permission.</p>}
+        {!canEdit && <p className="hrMuted">You can check a sheet; saving it needs the Leave Balances · Import permission.</p>}
 
         {error && (
           <div className="banner bannerError">

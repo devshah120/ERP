@@ -14,7 +14,7 @@ const yearQuery = z.coerce.number().int().min(2000).max(2100);
 /** Upload a leave balance sheet: commit=false checks it, commit=true saves the changed figures when there are no errors. */
 export const POST = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-leave-balance-upload.edit");
+  requirePermission(ctx, "hr-leave-balances.import");
   const form = await req.formData();
   const file = form.get("file");
   if (!(file instanceof File)) throw AppError.badRequest("Attach a file to upload", "NO_FILE");

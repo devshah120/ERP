@@ -999,12 +999,14 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     // The worked half of a half-day leave: the times change, the leave stays on the day.
     await setPolicy({ applyOnHalfDayLeave: true });
     const lop = await LeaveType.findOne({ businessId, code: "LOP" }).lean<{ _id: Types.ObjectId }>();
-    const half = await applyLeave(ctx, { employeeId: String(emp.asha), leaveTypeId: String(lop!._id), fromDate: "2026-11-12", toDate: "2026-11-12", halfDay: true, reason: "" }, { self: false });
+    const half = await applyLeave(ctx, { employeeId: String(emp.asha), leaveTypeId: String(lop!._id), fromDate: "2026-11-12", toDate: "2026-11-12", halfDay: true, leaveHalf: "SECOND", reason: "" }, { self: false });
     await approveLeave(ctx, half.id, "");
+    // The 2nd half is the leave, so the day says the 1st half is worked.
+    expect(await Attendance.findOne({ businessId, employeeId: emp.asha, date: d("2026-11-12") }).lean<{ status: string; presentHalf: string }>()).toMatchObject({ status: "HALF_DAY", presentHalf: "FIRST" });
     const halfReq = await requestCorrection(self, { date: "2026-11-12", status: "HALF_DAY", checkIn: "09:30", checkOut: "13:30", reasonId: String(forgot!._id) });
     await approveCorrection(ctx, halfReq.id, "");
     const day = await Attendance.findOne({ businessId, employeeId: emp.asha, date: d("2026-11-12") }).lean<{ status: string; checkIn: string; leaveApplicationId: Types.ObjectId }>();
-    expect(day).toMatchObject({ status: "HALF_DAY", checkIn: "09:30" });
+    expect(day).toMatchObject({ status: "HALF_DAY", checkIn: "09:30", presentHalf: "FIRST" });
     expect(String(day!.leaveApplicationId)).toBe(half.id);
 
     await setPolicy({});

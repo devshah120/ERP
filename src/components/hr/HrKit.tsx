@@ -64,7 +64,7 @@ export function Card({ title, action, children, bodyStyle }: { title: ReactNode;
 export function AttCode({ code }: { code: string }) {
   if (!code) return <span className="hrMuted">·</span>;
   return (
-    <span className="attCode" data-code={code}>
+    <span className="attCode" data-code={code.startsWith("HD") ? "HD" : code} title={HALF_DAY_TITLES[code]}>
       {code}
     </span>
   );
@@ -73,7 +73,9 @@ export function AttCode({ code }: { code: string }) {
 export const ATT_LEGEND: [string, string][] = [
   ["P", "Present"],
   ["A", "Absent"],
-  ["HD", "Half day"],
+  ["HD1", "Half day: present 1st half"],
+  ["HD2", "Half day: present 2nd half"],
+  ["HD", "Half day (half not recorded)"],
   ["L", "Paid leave"],
   ["LOP", "Unpaid leave"],
   ["H", "Holiday"],
@@ -82,6 +84,38 @@ export const ATT_LEGEND: [string, string][] = [
   ["OD", "On duty"],
   ["-", "Not marked (paid)"],
 ];
+
+const HALF_DAY_TITLES: Record<string, string> = {
+  HD1: "Half day: present in the 1st half, absent / on leave in the 2nd",
+  HD2: "Half day: absent / on leave in the 1st half, present in the 2nd",
+};
+
+/** "1st half" / "2nd half" ("" when not known). */
+export function halfText(half: string | null | undefined): string {
+  return half === "FIRST" ? "1st half" : half === "SECOND" ? "2nd half" : "";
+}
+
+/** The other half of the day ("" stays ""). */
+export function otherHalfOf(half: string | null | undefined): "FIRST" | "SECOND" | "" {
+  return half === "FIRST" ? "SECOND" : half === "SECOND" ? "FIRST" : "";
+}
+
+/** Half-day choices for a status picker: the half the employee was present. */
+export const HALF_DAY_MARKS = [
+  { value: "HALF_DAY:FIRST", label: "Half day · 1st half present" },
+  { value: "HALF_DAY:SECOND", label: "Half day · 2nd half present" },
+];
+
+/** A status picker's value: a half day with its half is "HALF_DAY:FIRST" / "HALF_DAY:SECOND". */
+export function markValue(status: string, presentHalf?: string | null): string {
+  return status === "HALF_DAY" && (presentHalf === "FIRST" || presentHalf === "SECOND") ? `HALF_DAY:${presentHalf}` : status;
+}
+
+/** A status picker's value back to the status and the half worked. */
+export function readMark(value: string): { status: string; presentHalf: "" | "FIRST" | "SECOND" } {
+  const [status, half] = value.split(":");
+  return { status, presentHalf: half === "FIRST" || half === "SECOND" ? half : "" };
+}
 
 export function AttLegend({ items = ATT_LEGEND }: { items?: [string, string][] }) {
   return (

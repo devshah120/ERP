@@ -7,7 +7,7 @@ import { dmy } from "@/lib/format/excelDate";
 import type { ImportPreviewResult, ImportPreviewRow, ImportRowError } from "@/lib/import/types";
 import { Attendance, LeaveApplication, LeaveType } from "@/models/hr";
 import { dayKey, dayKind, eachDay, employeesDuring, loadCalendar, monthRange, ruleOn, shiftFor, toDay, todayIn } from "./calendar";
-import { assertPayrollOpen, computeTimes, saveDailySheet, saveEmployeeMonth, statusFromHours } from "./attendance";
+import { assertPayrollOpen, computeTimes, halfFromTimes, saveDailySheet, saveEmployeeMonth, statusFromHours } from "./attendance";
 import { attendancePolicy, dayStatusFromHours, leaveSandwich, roundingOf, type AttendancePolicy } from "./attendancePolicy";
 import { sandwichedLeaveDays } from "./sandwich";
 import { isHeld } from "@/lib/approvals/catalog";
@@ -64,7 +64,7 @@ const COLUMNS: Column[] = [
   { header: "Employee Code", required: true, hint: "Code of an employee on the rolls that day. Leave as it is." },
   { header: "Employee Name", required: false, hint: "For your reference only — ignored on import." },
   { header: "Date", required: true, hint: "DD-MM-YYYY. Can't be after today." },
-  { header: "Status", required: false, hint: "P present · A absent · HD half day · OD on duty · WO weekly off · HO holiday · L loss of pay (or a paid leave type's code, e.g. CL). Blank = worked out from In and Out against the employee's shift." },
+  { header: "Status", required: false, hint: "P present · A absent · HD half day (HD1 present in the 1st half, HD2 in the 2nd) · OD on duty · WO weekly off · HO holiday · L loss of pay (or a paid leave type's code, e.g. CL). Blank = worked out from In and Out against the employee's shift." },
   { header: "In", required: false, hint: "Check-in, HH:mm 24-hour (09:30). Needed unless a Status is given." },
   { header: "Out", required: false, hint: "Check-out, HH:mm 24-hour (18:30). Needed unless a Status is given. Earlier than In = night shift." },
   { header: "Worked", required: false, calculated: true, hint: "Calculated from In and Out — shown for reference, ignored on import." },
@@ -89,7 +89,7 @@ const GRID_COLUMNS: Column[] = [
   ...Array.from({ length: GRID_DAYS }, (_, i): Column => ({
     header: `Day${i + 1}`,
     required: false,
-    hint: i === 0 ? "Day1 … Day31: P present · A absent · HD half day · OD on duty · W weekly off · HO holiday · L loss of pay (or a paid leave type's code, e.g. CL). Grey cells are not days of the month or of the employee's time on the rolls." : "",
+    hint: i === 0 ? "Day1 … Day31: P present · A absent · HD half day (HD1 present in the 1st half, HD2 in the 2nd) · OD on duty · W weekly off · HO holiday · L loss of pay (or a paid leave type's code, e.g. CL). Grey cells are not days of the month or of the employee's time on the rolls." : "",
   })),
 ];
 
@@ -199,13 +199,26 @@ function readMonthGrid(grid: ParsedGrid, head: ParsedGrid["rows"][number], fallb
 const STATUS_WORDS: Record<string, string> = {
   P: "PRESENT", PRESENT: "PRESENT",
   A: "ABSENT", ABSENT: "ABSENT",
-  HD: "HALF_DAY", HALF: "HALF_DAY", HALFDAY: "HALF_DAY",
+  HD: "HALF_DAY", HALF: "HALF_DAY", HALFDAY: "HALF_DAY", HD1: "HALF_DAY", HD2: "HALF_DAY",
   OD: "ON_DUTY", ONDUTY: "ON_DUTY", FIELD: "ON_DUTY",
   W: "WEEKLY_OFF", WO: "WEEKLY_OFF", WEEKLYOFF: "WEEKLY_OFF", OFF: "WEEKLY_OFF",
   HO: "HOLIDAY", H: "HOLIDAY", HOLIDAY: "HOLIDAY",
 };
 const CODE_OF: Record<string, string> = { PRESENT: "P", ABSENT: "A", HALF_DAY: "HD", ON_DUTY: "OD", WEEKLY_OFF: "WO", HOLIDAY: "HO", LEAVE: "L" };
 const WORKING = new Set(["PRESENT", "HALF_DAY", "ON_DUTY"]);
+
+/** The half worked written in a status cell: HD1 = present in the 1st half, HD2 = the 2nd; "" otherwise. */
+function halfAsked(cell: string): "FIRST" | "SECOND" | "" {
+  const s = cell.trim().toUpperCase().replace(/[\s_.-]+/g, "");
+  return s === "HD1" ? "FIRST" : s === "HD2" ? "SECOND" : "";
+}
+
+/** A status as its file code; a half day with its half known is HD1 / HD2. */
+function codeOf(status: string, presentHalf?: string): string {
+  if (status === "HALF_DAY" && presentHalf === "FIRST") return "HD1";
+  if (status === "HALF_DAY" && presentHalf === "SECOND") return "HD2";
+  return CODE_OF[status] ?? status;
+}
 
 /**
  * Leave written in a status cell: "L" / "Leave" (unpaid leave, LOP), or a leave type's
@@ -289,6 +302,8 @@ interface DayEntry {
   status: string;
   checkIn: string;
   checkOut: string;
+  /** On a half day, the half worked ("" when not known). */
+  presentHalf: string;
   notes: string;
 }
 
@@ -374,7 +389,7 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
   const asks: { row: ImportPreviewRow; employeeId: string; date: string; code: string | null; was?: AnyDoc }[] = [];
   // What is already saved, to tell a row that changes a day from one that repeats it.
   const savedDays = new Map(
-    (await Attendance.find({ businessId: ctx.businessId, date: { $gte: start, $lte: end } }, { employeeId: 1, date: 1, status: 1, checkIn: 1, checkOut: 1, notes: 1, leaveApplicationId: 1 }).lean<AnyDoc[]>()).map((r) => [`${r.employeeId}:${dayKey(toDay(r.date))}`, r])
+    (await Attendance.find({ businessId: ctx.businessId, date: { $gte: start, $lte: end } }, { employeeId: 1, date: 1, status: 1, checkIn: 1, checkOut: 1, presentHalf: 1, notes: 1, leaveApplicationId: 1 }).lean<AnyDoc[]>()).map((r) => [`${r.employeeId}:${dayKey(toDay(r.date))}`, r])
   );
   const rounding = roundingOf(policy);
   const today = dayKey(todayIn(tz));
@@ -460,7 +475,7 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
       rowsOf.set(key, [...(rowsOf.get(key) ?? []), row]);
       continue;
     }
-    if (status === null) fail("Use P, A, HD, OD, W / WO or HO (or Present, Absent, Half day, On duty, Weekly off, Holiday)", "Status");
+    if (status === null) fail("Use P, A, HD (HD1 / HD2: present in the 1st / 2nd half), OD, W / WO or HO (or Present, Absent, Half day, On duty, Weekly off, Holiday)", "Status");
     if (checkIn === null) fail("Not a time — use HH:mm, e.g. 09:30", "In");
     if (checkOut === null) fail("Not a time — use HH:mm, e.g. 18:30", "Out");
     if (row.errors.length > 0) continue;
@@ -494,8 +509,10 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
     const inT = working ? (keep ? (was.checkIn ?? "") : (checkIn as string)) : "";
     const outT = working ? (keep ? (was.checkOut ?? "") : (checkOut as string)) : "";
     const times = working && inT && outT ? computeTimes(shift, inT, outT, rounding) : null;
+    // The half worked: as written (HD1 / HD2), else from In / Out, else what was saved for the day.
+    const presentHalf = st !== "HALF_DAY" ? "" : halfAsked(statusCell) || halfFromTimes(shift, inT, outT) || (was?.status === "HALF_DAY" ? String(was.presentHalf ?? "") : "");
     row.summary = [
-      `${CODE_OF[st] ?? st}${derived ? " (from the hours)" : blank ? " (blank)" : ""}`,
+      `${codeOf(st, presentHalf)}${derived ? " (from the hours)" : blank ? " (blank)" : ""}`,
       inT || outT ? `${inT || "—"}–${outT || "—"}` : "",
       times?.workedMinutes ? `worked ${span(times.workedMinutes)}` : "",
       times?.lateMinutes ? `late ${span(times.lateMinutes)}` : "",
@@ -504,23 +521,23 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
       .join(" · ");
 
     const notes = keep ? String(was?.notes ?? "") : get("Note", "Notes").slice(0, 300);
-    if (was && was.status === st && (was.checkIn ?? "") === inT && (was.checkOut ?? "") === outT && (was.notes ?? "") === notes && t.skipDuplicates !== false) {
+    if (was && was.status === st && (was.checkIn ?? "") === inT && (was.checkOut ?? "") === outT && (was.presentHalf ?? "") === presentHalf && (was.notes ?? "") === notes && t.skipDuplicates !== false) {
       // Already saved exactly like this: nothing to do (shown as a duplicate, like the Employee import).
       row.duplicate = true;
       row.summary = `Already saved the same — ${row.summary}`;
       continue;
     }
-    if (was) row.summary = `Replaces ${CODE_OF[was.status as string] ?? was.status}${was.checkIn ? ` ${was.checkIn}–${was.checkOut ?? ""}` : ""} → ${row.summary}`;
+    if (was) row.summary = `Replaces ${codeOf(was.status as string, was.presentHalf as string)}${was.checkIn ? ` ${was.checkIn}–${was.checkOut ?? ""}` : ""} → ${row.summary}`;
     const group: Plan["groups"][number] = groups.get(key) ?? { employeeId: key, code: emp.employeeCode, days: [] };
     groups.set(key, group);
     rowsOf.set(key, [...(rowsOf.get(key) ?? []), row]);
-    group.days.push({ date, status: st, checkIn: inT, checkOut: outT, notes });
+    group.days.push({ date, status: st, checkIn: inT, checkOut: outT, presentHalf, notes });
   }
 
   const leaves = await planLeave(ctx, asks, employees, cal, typeByCode, policy);
 
   // The same checks as a save (payroll lock, half days, backdating, approved leave), nothing written.
-  const asRows = (list: DayEntry[]) => list.map(({ date, status, checkIn, checkOut, notes }) => ({ date, status: status as never, checkIn, checkOut, notes }));
+  const asRows = (list: DayEntry[]) => list.map(({ date, status, checkIn, checkOut, presentHalf, notes }) => ({ date, status: status as never, checkIn, checkOut, presentHalf: presentHalf as never, notes }));
   const clean = [...groups.values()].filter((g) => g.days.length > 0 && !(rowsOf.get(g.employeeId) ?? []).some((r) => r.errors.length > 0));
   if (t.kind === "daily") {
     if (clean.length > 0) {
@@ -706,7 +723,7 @@ export async function commitAttendanceImport(ctx: AuthContext, target: ImportTar
   if (result.missingHeaders.length > 0 || result.errors.length > 0 || result.errorRows > 0) {
     throw AppError.badRequest(`Cannot import: ${result.errorRows || result.errors.length} problem(s) in the file. Fix them and upload again — nothing has been saved.`, "IMPORT_HAS_ERRORS");
   }
-  const asRows = (list: DayEntry[]) => list.map(({ date, status, checkIn, checkOut, notes }) => ({ date, status: status as never, checkIn, checkOut, notes }));
+  const asRows = (list: DayEntry[]) => list.map(({ date, status, checkIn, checkOut, presentHalf, notes }) => ({ date, status: status as never, checkIn, checkOut, presentHalf: presentHalf as never, notes }));
   let saved = 0;
   let skipped = 0;
   let held = 0;
@@ -806,7 +823,7 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
         date: d,
         key: k,
         cells: rec
-          ? { status: CODE_OF[rec.status as string] ?? "", checkIn: rec.checkIn ?? "", checkOut: rec.checkOut ?? "", worked: span(rec.workedMinutes ?? 0), late: span(rec.lateMinutes ?? 0), notes: rec.notes ?? "" }
+          ? { status: rec.status ? codeOf(rec.status as string, rec.presentHalf as string) : "", checkIn: rec.checkIn ?? "", checkOut: rec.checkOut ?? "", worked: span(rec.workedMinutes ?? 0), late: span(rec.lateMinutes ?? 0), notes: rec.notes ?? "" }
           : { status: kind === "HOLIDAY" ? "HO" : kind === "WEEKLY_OFF" ? "WO" : "P", checkIn: "", checkOut: "", worked: "", late: "", notes: "" },
       });
     }
@@ -861,7 +878,7 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
       : [
           "The Data sheet has one row per employee and a column per day: Day1 … Day31. Keep the header row exactly as it is.",
           "Every day is filled with what is already saved, or else what the calendar suggests (P working day, W weekly off, HO holiday). Change the days that differ.",
-          "Day cells take P, A, HD, OD, W (or WO), HO and L. A day already saved with In / Out times keeps them; times are typed on Daily or Monthly attendance.",
+          "Day cells take P, A, HD, OD, W (or WO), HO and L. A half day can say which half was worked: HD1 present in the 1st half (absent in the 2nd), HD2 present in the 2nd. A day already saved with In / Out times keeps them; times are typed on Daily or Monthly attendance.",
           `Grey cells are not days of the month or of the employee's time on the rolls; leave them blank. ${policy.importBlankAsAbsent ? "Any other blank day is marked A (absent), as Attendance Settings say." : "Any other blank day is left as it is."}`,
           "W on a working day makes it that week's weekly off: the usual weekly off of that week (Monday to Sunday) then counts as a working day, so mark it too.",
           LEAVE_LINE,
@@ -885,7 +902,7 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
   // Text columns, so Excel keeps a date as typed and a time as 09:30 instead of turning it into a serial number.
   columns.forEach((_c, i) => (data.getColumn(i + 1).numFmt = "@"));
   const fill = (argb: string) => ({ type: "pattern" as const, pattern: "solid" as const, fgColor: { argb } });
-  const statusList = { type: "list" as const, allowBlank: true, showErrorMessage: false, formulae: [t.kind === "daily" ? '"P,A,HD,OD,WO,HO,L"' : '"P,A,HD,OD,W,HO,L"'] };
+  const statusList = { type: "list" as const, allowBlank: true, showErrorMessage: false, formulae: [t.kind === "daily" ? '"P,A,HD,HD1,HD2,OD,WO,HO,L"' : '"P,A,HD,HD1,HD2,OD,W,HO,L"'] };
   grid.forEach((cells, i) => {
     const row = data.getRow(i + 1);
     row.values = cells;

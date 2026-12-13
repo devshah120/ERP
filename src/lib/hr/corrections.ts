@@ -5,7 +5,7 @@ import { Attendance, AttendanceRequest, CORRECTION_STATUSES, Employee } from "@/
 import { recordAudit } from "@/lib/services/auditService";
 import type { AuthContext } from "@/lib/auth/context";
 import { toDay, dayKey, todayIn, loadCalendar, shiftFor, ruleOn } from "./calendar";
-import { computeTimes, assertPayrollOpen } from "./attendance";
+import { computeTimes, assertPayrollOpen, halfFromTimes } from "./attendance";
 import { roundingOf } from "./attendancePolicy";
 import { directReports } from "./leave";
 import { approvalGate, openApproval, cancelApproval, approvalFingerprint } from "@/lib/approvals/service";
@@ -152,7 +152,10 @@ export async function approveCorrection(ctx: AuthContext, id: string, note: stri
   }
 
   const cal = await loadCalendar(ctx.businessId, date, date);
-  const times = computeTimes(ruleOn(shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id), date), req.checkIn, req.checkOut, roundingOf(policy));
+  const rule = ruleOn(shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id), date);
+  const times = computeTimes(rule, req.checkIn, req.checkOut, roundingOf(policy));
+  // A half-day leave keeps the half it leaves free; a half day asked for otherwise is the half the times fall in.
+  const presentHalf = halfDayLeave ? (current?.presentHalf ?? "") : req.requestedStatus === "HALF_DAY" ? halfFromTimes(rule, req.checkIn, req.checkOut) : "";
   const decidedAs = opts.asManager ? "MANAGER" : "HR";
   const session = await mongoose.startSession();
   try {
@@ -165,6 +168,7 @@ export async function approveCorrection(ctx: AuthContext, id: string, note: stri
             checkIn: req.checkIn,
             checkOut: req.checkOut,
             ...times,
+            presentHalf,
             source: "REQUEST",
             // A half-day leave keeps its link (and pay) on the day; anything else replaces the day.
             ...(halfDayLeave ? {} : { leaveApplicationId: null, leaveIsPaid: true }),

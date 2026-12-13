@@ -1,7 +1,7 @@
 import { Types, type ClientSession } from "mongoose";
 import { z } from "zod";
 import { AppError } from "@/lib/errors/AppError";
-import { Attendance, ATTENDANCE_STATUSES, PayrollRun, LeaveApplication, Employee } from "@/models/hr";
+import { Attendance, ATTENDANCE_STATUSES, DAY_HALVES, PayrollRun, LeaveApplication, Employee, type DayHalf } from "@/models/hr";
 import { recordAudit } from "@/lib/services/auditService";
 import type { AuthContext } from "@/lib/auth/context";
 import {
@@ -85,6 +85,39 @@ export function statusFromHours(shift: ShiftRule, workedMinutes: number): "PRESE
   return "ABSENT";
 }
 
+/** The other half of the day ("" stays ""). */
+export function otherHalf(half: string | null | undefined): DayHalf | "" {
+  return half === "FIRST" ? "SECOND" : half === "SECOND" ? "FIRST" : "";
+}
+
+/**
+ * The half of the shift someone was at work, from their punches: the half their time in overlaps
+ * most (ties go to the first), or with only a check-in, the half it falls in. "" without a check-in.
+ * Night shifts are read on their own clock (22:00–06:00: the first half ends at 02:00).
+ */
+export function halfFromTimes(shift: Pick<ShiftRule, "startTime" | "endTime">, checkIn?: string, checkOut?: string): DayHalf | "" {
+  const inMin = minutesOf(checkIn);
+  if (inMin === null) return "";
+  const start = minutesOf(shift.startTime) ?? 0;
+  const end = minutesOf(shift.endTime) ?? start;
+  const length = (end - start + 1440) % 1440 || 1440;
+  const mid = length / 2;
+  // Minutes from the shift's start, within 12 hours either side of it.
+  const from = ((((inMin - start + 720) % 1440) + 1440) % 1440) - 720;
+  const outMin = minutesOf(checkOut);
+  if (outMin === null) return from < mid ? "FIRST" : "SECOND";
+  const to = from + ((outMin - inMin + 1440) % 1440);
+  const first = Math.max(0, Math.min(to, mid) - Math.max(from, 0));
+  const second = Math.max(0, Math.min(to, length) - Math.max(from, mid));
+  if (first === 0 && second === 0) return (from + to) / 2 < mid ? "FIRST" : "SECOND";
+  return first >= second ? "FIRST" : "SECOND";
+}
+
+/** "1st half" / "2nd half" ("" when not known). */
+export function halfLabel(half: string | null | undefined): string {
+  return half === "FIRST" ? "1st half" : half === "SECOND" ? "2nd half" : "";
+}
+
 export interface MonthSummary {
   present: number;
   absent: number;
@@ -161,6 +194,8 @@ export function withLead<T extends AttendanceRow>(lead: Map<string, Map<string, 
 
 export interface AttendanceRow {
   status: string;
+  /** On a half day, the half worked: the register shows HD1 / HD2. */
+  presentHalf?: string;
   leaveApplicationId?: unknown;
   leaveIsPaid?: boolean;
   lateMinutes?: number;
@@ -221,7 +256,7 @@ export function summarizeMonth(
             if (rec.leaveApplicationId) s.unpaidLeave += 0.5;
             s.lopDays += 0.5;
           }
-          codes.push("HD");
+          codes.push(rec.presentHalf === "FIRST" ? "HD1" : rec.presentHalf === "SECOND" ? "HD2" : "HD");
           break;
         case "LEAVE":
           if (rec.leaveIsPaid === false) {
@@ -382,6 +417,7 @@ export async function dailySheet(ctx: AuthContext, dateStr: string) {
             notes: rec.notes ?? "",
             source: rec.source,
             fromLeave: Boolean(rec.leaveApplicationId),
+            presentHalf: (rec.presentHalf as string) ?? "",
           }
         : null,
     };
@@ -406,6 +442,8 @@ export async function dailySheet(ctx: AuthContext, dateStr: string) {
 
 const hhmm = z.string().trim().regex(/^(([01]\d|2[0-3]):[0-5]\d)?$/, "Use HH:mm").optional().default("");
 const WORKING_MARKS = new Set(["PRESENT", "HALF_DAY", "ON_DUTY"]);
+/** The half worked on a half day: as chosen, else from In / Out. */
+const presentHalfInput = z.enum(["", ...DAY_HALVES]).optional();
 
 /**
  * The write for one marked day (a bulkWrite op): times are worked out from the
@@ -417,11 +455,13 @@ function markDayOp(
   emp: AnyDoc,
   shift: ShiftRule,
   date: Date,
-  row: { status: string; checkIn: string; checkOut: string; notes: string },
+  row: { status: string; checkIn: string; checkOut: string; notes: string; presentHalf?: string },
   rounding?: ShiftRounding
 ) {
   const working = WORKING_MARKS.has(row.status);
-  const times = working ? computeTimes(ruleOn(shift, date), row.checkIn, row.checkOut, rounding) : { workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, overtimeMinutes: 0 };
+  const rule = ruleOn(shift, date);
+  const times = working ? computeTimes(rule, row.checkIn, row.checkOut, rounding) : { workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, overtimeMinutes: 0 };
+  const presentHalf = row.status === "HALF_DAY" ? row.presentHalf || halfFromTimes(rule, row.checkIn, row.checkOut) : "";
   return {
     updateOne: {
       filter: { businessId: ctx.businessId, employeeId: emp._id, date },
@@ -431,6 +471,7 @@ function markDayOp(
           checkIn: working ? row.checkIn : "",
           checkOut: working ? row.checkOut : "",
           ...times,
+          presentHalf,
           source: "MANUAL",
           leaveApplicationId: null,
           leaveIsPaid: true,
@@ -453,6 +494,7 @@ export const saveSheetSchema = z.object({
         status: z.enum(ATTENDANCE_STATUSES),
         checkIn: z.string().trim().regex(/^(([01]\d|2[0-3]):[0-5]\d)?$/, "Use HH:mm").optional().default(""),
         checkOut: z.string().trim().regex(/^(([01]\d|2[0-3]):[0-5]\d)?$/, "Use HH:mm").optional().default(""),
+        presentHalf: presentHalfInput,
         notes: z.string().trim().max(300).optional().default(""),
       })
     )
@@ -545,6 +587,7 @@ export const saveMonthSchema = z.object({
         status: z.enum(ATTENDANCE_STATUSES).refine((s) => s !== "LEAVE", "Leave is recorded through a leave request"),
         checkIn: hhmm,
         checkOut: hhmm,
+        presentHalf: presentHalfInput,
         notes: z.string().trim().max(300).optional().default(""),
       })
     )
@@ -618,6 +661,7 @@ export async function employeeMonthSheet(ctx: AuthContext, query: z.infer<typeof
               notes: (rec.notes as string) ?? "",
               source: rec.source as string,
               fromLeave: Boolean(rec.leaveApplicationId),
+              presentHalf: (rec.presentHalf as string) ?? "",
             }
           : null,
       };
@@ -893,7 +937,8 @@ export async function punch(ctx: AuthContext) {
       const yShift = ruleOn(shiftFor(yCal, emp.shiftId, emp.holidayCalendarId, emp._id), day);
       const times = computeTimes(yShift, open.checkIn, now, rounding);
       const status = open.leaveApplicationId ? open.status : dayStatusFromHours(policy, statusFromHours(yShift, times.workedMinutes));
-      open.set({ checkOut: now, ...times, status, updatedBy: ctx.userId });
+      const presentHalf = open.leaveApplicationId ? open.presentHalf : status === "HALF_DAY" ? halfFromTimes(yShift, open.checkIn, now) : "";
+      open.set({ checkOut: now, ...times, status, presentHalf, updatedBy: ctx.userId });
       await open.save();
       return { action: "CHECK_OUT" as const, time: now, date: dayKey(day), workedMinutes: times.workedMinutes, status };
     }
@@ -925,7 +970,9 @@ export async function punch(ctx: AuthContext) {
   const times = computeTimes(shift, rec.checkIn, now, rounding);
   // A half-day leave keeps its status; otherwise the hours decide (a half day only where half days are allowed).
   const status = rec.leaveApplicationId ? rec.status : dayStatusFromHours(policy, statusFromHours(shift, times.workedMinutes));
-  rec.set({ checkOut: now, ...times, status, updatedBy: ctx.userId });
+  // A half-day leave keeps the half it leaves free; otherwise the punches say which half was worked.
+  const presentHalf = rec.leaveApplicationId ? rec.presentHalf : status === "HALF_DAY" ? halfFromTimes(shift, rec.checkIn, now) : "";
+  rec.set({ checkOut: now, ...times, status, presentHalf, updatedBy: ctx.userId });
   await rec.save();
   return { action: "CHECK_OUT" as const, time: now, date: dayKey(date), workedMinutes: times.workedMinutes, status };
 }
@@ -959,6 +1006,8 @@ export async function myAttendance(ctx: AuthContext, year: number, month: number
       checkIn: carried?.checkIn ?? todayRec?.checkIn ?? "",
       checkOut: carried ? "" : (todayRec?.checkOut ?? ""),
       status: carried ? carried.status : (todayRec?.status ?? null),
+      /** On a half day, the half worked ("" when not known). */
+      presentHalf: ((carried ? carried.presentHalf : todayRec?.presentHalf) as string) ?? "",
       shift: (({ name, startTime, endTime }) => ({ name, startTime, endTime }))(ruleOn(shift, today)),
       /** The day the open check-in belongs to when it is yesterday's (the next punch checks out of that day). */
       openFrom: carried ? dayKey(toDay(carried.date)) : null,

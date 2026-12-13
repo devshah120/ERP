@@ -24,7 +24,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     return buildExportResponse(
       {
         title: `Attendance Register ${monthLabel(month, year)}`,
-        filterNote: "P present, A absent, HD half day, L paid leave, LOP unpaid leave, H holiday, WO weekly off, OD on duty, - unmarked (counted present). OT days: paid with salary (pay) or credited as leave (leave), per the employee's OT applicable as.",
+        filterNote: "P present, A absent, HD1 half day present in the 1st half, HD2 half day present in the 2nd half, HD half day (half not recorded), L paid leave, LOP unpaid leave, H holiday, WO weekly off, OD on duty, - unmarked (counted present). OT days: paid with salary (pay) or credited as leave (leave), per the employee's OT applicable as.",
         // `view`: the register's column on screen, so the file has the columns chosen there.
         columns: screenColumns(
           [

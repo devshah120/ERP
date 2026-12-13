@@ -50,7 +50,7 @@ export default function LeaveForm({
   const isHr = Boolean(employees);
   const [employeeId, setEmployeeId] = useState(initialEmployeeId ?? "");
   const [loaded, setLoaded] = useState<{ employeeId: string; balances: LeaveBalance[] } | null>(null);
-  const [form, setForm] = useState({ leaveTypeId: "", fromDate: todayKey(), toDate: todayKey(), halfDay: false, reason: "" });
+  const [form, setForm] = useState({ leaveTypeId: "", fromDate: todayKey(), toDate: todayKey(), halfDay: false, leaveHalf: "FIRST" as "FIRST" | "SECOND", reason: "" });
   // The preview is kept with the inputs it was computed for; anything else reads as "not known yet".
   const [preview, setPreview] = useState<{ key: string; days: number | null; sandwichDays?: number } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -175,6 +175,18 @@ export default function LeaveForm({
               <input type="checkbox" checked={form.halfDay} onChange={(e) => setForm({ ...form, halfDay: e.target.checked })} />
               Half day (single date)
             </label>
+            {form.halfDay && (
+              <div className="checkboxRow" role="radiogroup" aria-label="Which half is taken off" style={{ gap: "1rem", marginTop: "0.5rem" }}>
+                <label className="checkboxRow">
+                  <input type="radio" name="lv-half" checked={form.leaveHalf === "FIRST"} onChange={() => setForm({ ...form, leaveHalf: "FIRST" })} />
+                  1st half off (comes in for the 2nd half)
+                </label>
+                <label className="checkboxRow">
+                  <input type="radio" name="lv-half" checked={form.leaveHalf === "SECOND"} onChange={() => setForm({ ...form, leaveHalf: "SECOND" })} />
+                  2nd half off (works the 1st half)
+                </label>
+              </div>
+            )}
           </div>
         )}
         <div className="field fieldSpanFull">

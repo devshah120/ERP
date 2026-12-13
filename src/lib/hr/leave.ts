@@ -1,14 +1,14 @@
 import mongoose, { Types } from "mongoose";
 import { z } from "zod";
 import { AppError } from "@/lib/errors/AppError";
-import { Attendance, LeaveApplication, LeaveAllocation, LeaveType, LeaveGroup, HrGrade, GradeLeaveGroup, Employee, OtLeaveCredit } from "@/models/hr";
+import { Attendance, LeaveApplication, LeaveAllocation, LeaveType, LeaveGroup, HrGrade, GradeLeaveGroup, Employee, OtLeaveCredit, DAY_HALVES } from "@/models/hr";
 import { migrateLegacyGradeGroups } from "./leaveGroups";
 import { recordAudit } from "@/lib/services/auditService";
 import { hasPermission, type AuthContext } from "@/lib/auth/context";
 import { toDay, dayKey, loadCalendar, shiftFor, workingDays, todayIn, eachDay, dayKind } from "./calendar";
 import { attendancePolicy, assertLeaveCancellable, leaveSandwich, sandwichKinds } from "./attendancePolicy";
 import { sandwichedLeaveDays, type SandwichKinds } from "./sandwich";
-import { assertPayrollOpen, type ApprovedRun } from "./attendance";
+import { assertPayrollOpen, otherHalf, halfLabel, type ApprovedRun } from "./attendance";
 import { approvalTurnFor, approvalGate, openApproval, cancelApproval, approvalFingerprint, holdForApproval, approvalActive } from "@/lib/approvals/service";
 import { addColumnFilters, refName } from "@/lib/table/serverFilters";
 import { nextHrNumber, findEmployee, selfEmployee, employeeLabels, employeeWhere, objectId, escapeRegex, pageQuery, businessTimeZone, type AnyDoc } from "./common";
@@ -20,6 +20,8 @@ export const applyLeaveSchema = z
     fromDate: z.string().trim().min(1, "Choose the first day"),
     toDate: z.string().trim().min(1, "Choose the last day"),
     halfDay: z.coerce.boolean().default(false),
+    /** On a half day: the half taken off (the other one is worked). Optional so older app versions still file. */
+    leaveHalf: z.enum(["", ...DAY_HALVES]).optional(),
     reason: z.string().trim().max(1000).optional().default(""),
   })
   .superRefine((v, ctx) => {
@@ -294,6 +296,7 @@ export async function applyLeave(ctx: AuthContext, input: z.infer<typeof applyLe
     fromDate: from,
     toDate: to,
     halfDay: input.halfDay,
+    leaveHalf: input.halfDay ? (input.leaveHalf ?? "") : "",
     days: count,
     sandwichDays: sandwiched.length,
     reason: input.reason,
@@ -312,10 +315,10 @@ function leaveApprovalRecord(app: AnyDoc) {
   return {
     id: app._id,
     number: app.leaveNumber,
-    summary: `${app.days} day(s) · ${dayKey(toDay(app.fromDate))}${String(app.fromDate) !== String(app.toDate) ? ` to ${dayKey(toDay(app.toDate))}` : ""}`,
+    summary: `${app.days} day(s) · ${dayKey(toDay(app.fromDate))}${String(app.fromDate) !== String(app.toDate) ? ` to ${dayKey(toDay(app.toDate))}` : ""}${app.halfDay && app.leaveHalf ? ` (${halfLabel(app.leaveHalf)} off)` : ""}`,
     employeeId: app.employeeId,
     requestedByUserId: app.appliedByUserId ?? app.createdBy,
-    fingerprint: approvalFingerprint([String(app.employeeId), String(app.leaveTypeId), dayKey(toDay(app.fromDate)), dayKey(toDay(app.toDate)), Boolean(app.halfDay), String(app.days)]),
+    fingerprint: approvalFingerprint([String(app.employeeId), String(app.leaveTypeId), dayKey(toDay(app.fromDate)), dayKey(toDay(app.toDate)), Boolean(app.halfDay), String(app.days), ...(app.leaveHalf ? [String(app.leaveHalf)] : [])]),
   };
 }
 
@@ -340,6 +343,8 @@ async function markLeaveDays(ctx: AuthContext, app: AnyDoc, emp: AnyDoc, type: A
       {
         $set: {
           status: app.halfDay ? "HALF_DAY" : "LEAVE",
+          // A half-day leave: the employee works the other half.
+          presentHalf: app.halfDay ? otherHalf(app.leaveHalf) : "",
           source: "LEAVE",
           leaveApplicationId: app._id,
           leaveIsPaid: isPaid,
@@ -520,7 +525,7 @@ export async function cancelLeave(ctx: AuthContext, id: string, opts: { self: bo
         details: [
           { label: "Employee", value: `${emp?.employeeCode ?? ""} ${emp?.name ?? ""}`.trim() },
           { label: "Leave", value: `${app.leaveNumber} · ${type?.name ?? ""}` },
-          { label: "Dates", value: `${dayKey(toDay(app.fromDate))} to ${dayKey(toDay(app.toDate))}${app.halfDay ? " (half day)" : ""}` },
+          { label: "Dates", value: `${dayKey(toDay(app.fromDate))} to ${dayKey(toDay(app.toDate))}${app.halfDay ? ` (half day${app.leaveHalf ? `, ${halfLabel(app.leaveHalf)}` : ""})` : ""}` },
           { label: "Days given back", value: String(app.days) },
           { label: "Reason", value: opts.note ?? "" },
         ],
@@ -551,6 +556,7 @@ export async function cancelLeave(ctx: AuthContext, id: string, opts: { self: bo
                 lateMinutes: 0,
                 earlyMinutes: 0,
                 overtimeMinutes: 0,
+                presentHalf: "",
                 source: "MANUAL",
                 notes: `Leave ${app.leaveNumber} cancelled`,
                 updatedBy: ctx.userId,
@@ -672,6 +678,7 @@ export async function listLeaves(
         fromDate: dayKey(toDay(r.fromDate)),
         toDate: dayKey(toDay(r.toDate)),
         halfDay: r.halfDay,
+        leaveHalf: (r.leaveHalf as string) ?? "",
         days: r.days,
         reason: r.reason,
         status: r.status,

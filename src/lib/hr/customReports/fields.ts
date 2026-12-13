@@ -396,13 +396,14 @@ async function employeeDef(businessId: Types.ObjectId): Promise<CategoryDef> {
   f("leave.to", "Leave to", "date", "leaveApp", (r) => day(LV(r)?.toDate));
   f("leave.days", "Leave days", "number", "leaveApp", (r) => (LV(r) ? Number(LV(r).days ?? 0) : null), { total: "sum" });
   f("leave.halfDay", "Half day", "boolean", "leaveApp", (r) => yesNo(LV(r)?.halfDay));
+  f("leave.half", "Half taken off", "text", "leaveApp", (r) => (!LV(r)?.halfDay ? null : LV(r)?.leaveHalf === "FIRST" ? "1st half" : LV(r)?.leaveHalf === "SECOND" ? "2nd half" : null), { options: ["1st half", "2nd half"] });
   f("leave.reason", "Leave reason", "text", "leaveApp", (r) => text(LV(r)?.reason), { groupable: false });
   f("leave.status", "Leave status", "text", "leaveApp", (r) => code(LV(r)?.status), { options: options(LEAVE_STATUSES) });
   f("leave.appliedOn", "Applied on", "date", "leaveApp", (r) => day(LV(r)?.createdAt));
   f("leave.decidedAs", "Decided by", "text", "leaveApp", (r) => (LV(r)?.decidedAs === "MANAGER" ? "Reporting manager" : LV(r)?.decidedAs === "HR" ? "HR" : null), { options: ["HR", "Reporting manager"] });
   f("leave.decidedOn", "Decided on", "date", "leaveApp", (r) => day(LV(r)?.decidedAt));
   f("leave.note", "Decision note", "text", "leaveApp", (r) => text(LV(r)?.decisionNote), { groupable: false });
-  const leaveApp = ["emp.code", "emp.name", "leave.number", "leave.type", "leave.from", "leave.to", "leave.days", "leave.halfDay", "leave.reason", "leave.status", "leave.appliedOn", "leave.decidedAs", "leave.decidedOn", "leave.note"];
+  const leaveApp = ["emp.code", "emp.name", "leave.number", "leave.type", "leave.from", "leave.to", "leave.days", "leave.halfDay", "leave.half", "leave.reason", "leave.status", "leave.appliedOn", "leave.decidedAs", "leave.decidedOn", "leave.note"];
   const leaveMgmt = ["emp.code", "emp.name", "period.month", "am.paidLeave", "am.unpaidLeave", "leave.type", "leave.days", "leave.status"];
 
   /* Leave balance, one set of columns per leave type */

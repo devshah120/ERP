@@ -359,6 +359,8 @@ interface LeaveRow {
   fromDate: string;
   toDate: string;
   halfDay: boolean;
+  /** On a half day, the half taken off. */
+  leaveHalf?: string;
   days: number;
   reason: string;
   status: string;
@@ -430,7 +432,7 @@ function MyLeave({ balances, onChanged }: { balances: LeaveBalance[]; onChanged:
                 <td>
                   {fmtDate(r.fromDate)}
                   {r.toDate !== r.fromDate ? ` – ${fmtDate(r.toDate)}` : ""}
-                  {r.halfDay ? " (half day)" : ""}
+                  {r.halfDay ? (r.leaveHalf === "FIRST" ? " (1st half off)" : r.leaveHalf === "SECOND" ? " (2nd half off)" : " (half day)") : ""}
                   {r.decisionNote && <div className="hrMuted">{r.decidedAs === "MANAGER" ? "Manager" : "HR"}: {r.decisionNote}</div>}
                 </td>
                 <td className="numCell">{r.days}</td>

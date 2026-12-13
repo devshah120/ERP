@@ -882,6 +882,9 @@ const audit = {
 export const ATTENDANCE_STATUSES = ["PRESENT", "ABSENT", "HALF_DAY", "LEAVE", "HOLIDAY", "WEEKLY_OFF", "ON_DUTY"] as const;
 export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
 export const ATTENDANCE_SOURCES = ["MANUAL", "SELF", "LEAVE", "REQUEST"] as const;
+/** The halves of a shift: FIRST = start to the middle, SECOND = the middle to the end. */
+export const DAY_HALVES = ["FIRST", "SECOND"] as const;
+export type DayHalf = (typeof DAY_HALVES)[number];
 
 /** One row per employee per day. `date` is stored as UTC midnight of the calendar day. */
 const attendanceSchema = new Schema(
@@ -904,6 +907,11 @@ const attendanceSchema = new Schema(
     leaveIsPaid: { type: Boolean, default: true },
     /** A weekly off / holiday counted as leave by the sandwich rule: cancelling the leave puts it back to blank. */
     leaveSandwich: { type: Boolean, default: false },
+    /**
+     * On a HALF_DAY: the half of the shift the employee was present (the other half was absent, or leave
+     * when the day comes from a half-day leave). Empty when not known (days saved before this was kept).
+     */
+    presentHalf: { type: String, enum: ["", ...DAY_HALVES], default: "" },
     notes: { type: String, trim: true, default: "" },
     ...audit,
   },
@@ -952,6 +960,8 @@ const leaveApplicationSchema = new Schema(
     fromDate: { type: Date, required: true },
     toDate: { type: Date, required: true },
     halfDay: { type: Boolean, default: false },
+    /** On a half-day request: the half taken off (the employee works the other one). Empty for older requests. */
+    leaveHalf: { type: String, enum: ["", ...DAY_HALVES], default: "" },
     /** Days the leave takes: its working days, plus any weekly offs / holidays the sandwich rule counts. */
     days: { type: Number, required: true, min: 0 },
     /** Of `days`, weekly offs and holidays between leave days (Attendance Settings → Sandwich rule). Approval marks them too. */

@@ -46,6 +46,7 @@ const CATEGORIES: HubGroup[] = [
       { href: "/hr/attendance/settings", title: "Attendance Settings", description: "Half days, backdated marking, correction rules and shift rounding.", tab: "Attendance" },
       { href: "/hr-attendance-reasons", title: "Attendance Reg. Reasons", description: "Reasons offered on correction requests.", tab: "Attendance" },
       { href: "/hr-ot-settings", title: "OT Settings", description: "Overtime pay rules to assign to employees.", tab: "Attendance" },
+      { href: "/hr-ot-matrices", title: "OT Day Matrix", description: "Turn a day's overtime hours into OT days, paid or credited as comp-off.", tab: "Attendance" },
     ],
   },
   {

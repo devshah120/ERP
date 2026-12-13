@@ -8,7 +8,8 @@ import type { ImportPreviewResult, ImportPreviewRow, ImportRowError } from "@/li
 import { Attendance, LeaveApplication, LeaveType } from "@/models/hr";
 import { dayKey, dayKind, eachDay, employeesDuring, loadCalendar, monthRange, ruleOn, shiftFor, toDay, todayIn } from "./calendar";
 import { assertPayrollOpen, computeTimes, saveDailySheet, saveEmployeeMonth, statusFromHours } from "./attendance";
-import { attendancePolicy, dayStatusFromHours, roundingOf } from "./attendancePolicy";
+import { attendancePolicy, dayStatusFromHours, leaveSandwich, roundingOf, type AttendancePolicy } from "./attendancePolicy";
+import { sandwichedLeaveDays } from "./sandwich";
 import { isHeld } from "@/lib/approvals/catalog";
 import { businessTimeZone, type AnyDoc } from "./common";
 import { approvesEnteredLeave, balancesFor, fileEnteredLeave, type LeaveBalance } from "./leave";
@@ -516,7 +517,7 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
     group.days.push({ date, status: st, checkIn: inT, checkOut: outT, notes });
   }
 
-  const leaves = await planLeave(ctx, asks, employees, cal, typeByCode);
+  const leaves = await planLeave(ctx, asks, employees, cal, typeByCode, policy);
 
   // The same checks as a save (payroll lock, half days, backdating, approved leave), nothing written.
   const asRows = (list: DayEntry[]) => list.map(({ date, status, checkIn, checkOut, notes }) => ({ date, status: status as never, checkIn, checkOut, notes }));
@@ -557,14 +558,16 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
 /**
  * The leave type each leave day takes and whether it is approved on import: a type's code takes that type,
  * a plain L the unpaid type (LOP, else the first unpaid type by code). Balances count the days taken earlier in the
- * same file. Consecutive days of one type (weekly offs and holidays between them allowed) become one request.
+ * same file. Consecutive days of one type (weekly offs and holidays between them allowed) become one request,
+ * and with the sandwich rule on for its type, the off days inside it count against the balance too, as filing it will.
  */
 async function planLeave(
   ctx: AuthContext,
   asks: { row: ImportPreviewRow; employeeId: string; date: string; code: string | null; was?: AnyDoc }[],
   employees: AnyDoc[],
   cal: Awaited<ReturnType<typeof loadCalendar>>,
-  typeByCode: Map<string, AnyDoc>
+  typeByCode: Map<string, AnyDoc>,
+  policy: AttendancePolicy
 ): Promise<LeaveRun[]> {
   if (asks.length === 0) return [];
   const ids = [...new Set(asks.map((a) => a.employeeId))];
@@ -624,6 +627,7 @@ async function planLeave(
   }
 
   const runs: LeaveRun[] = [];
+  const runRows: ImportPreviewRow[][] = [];
   for (const c of chosen) {
     const last = runs[runs.length - 1];
     const emp = empById.get(c.employeeId);
@@ -635,8 +639,43 @@ async function planLeave(
       eachDay(addDay(last.toDate), toDay(c.date))
         .slice(0, -1)
         .every((d) => dayKind(cal, shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id), d) !== "WORKING");
-    if (joins) last.toDate = c.date;
-    else runs.push({ employeeId: c.employeeId, leaveTypeId: c.leaveTypeId, fromDate: c.date, toDate: c.date, approve: approves.has(c.employeeId) });
+    if (joins) {
+      last.toDate = c.date;
+      runRows[runRows.length - 1].push(c.row);
+    } else {
+      runs.push({ employeeId: c.employeeId, leaveTypeId: c.leaveTypeId, fromDate: c.date, toDate: c.date, approve: approves.has(c.employeeId) });
+      runRows.push([c.row]);
+    }
+  }
+
+  // The sandwich rule adds the weekly offs / holidays inside a request to its days (leaveDays() when it is filed),
+  // so the balance must cover them too, or the preview passes a file that the import then refuses.
+  const sandwichTaken = new Map<string, number>();
+  for (const [i, run] of runs.entries()) {
+    const kinds = leaveSandwich(policy, run.leaveTypeId);
+    const emp = empById.get(run.employeeId);
+    if (!kinds || !emp || run.fromDate === run.toDate) continue;
+    const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id);
+    const days = eachDay(toDay(run.fromDate), toDay(run.toDate)).map((date) => ({ date, kind: dayKind(cal, shift, date) }));
+    const sandwiched = sandwichedLeaveDays(days, kinds).length;
+    if (sandwiched === 0) continue;
+    const year = Number(run.fromDate.slice(0, 4));
+    const b = balances.get(year)?.get(run.employeeId)?.find((x) => x.leaveTypeId === run.leaveTypeId);
+    const rowsOfRun = runRows[i];
+    const lastRow = rowsOfRun[rowsOfRun.length - 1];
+    lastRow.summary = `${lastRow.summary ?? ""} · sandwich rule: +${sandwiched} weekly off / holiday day(s) counted as ${b?.code ?? "leave"}`;
+    if (!b || b.allowNegative) continue;
+    const key = `${run.employeeId}:${year}:${b.leaveTypeId}`;
+    sandwichTaken.set(key, (sandwichTaken.get(key) ?? 0) + sandwiched);
+    const needed = (taken.get(key) ?? 0) + (sandwichTaken.get(key) ?? 0);
+    const have = b.available - b.pending;
+    if (needed > have) {
+      lastRow.errors.push({
+        row: lastRow.row,
+        column: "Status",
+        message: `Not enough ${b.name} (${b.code}) for ${dmy(run.fromDate)} to ${dmy(run.toDate)}: the sandwich rule counts the ${sandwiched} weekly off / holiday day(s) inside this leave too, so the file takes ${needed} ${b.code} and ${Math.max(0, have)} are left — write A for absent, or another leave type's code`,
+      });
+    }
   }
   return runs;
 }

@@ -20,6 +20,7 @@ import {
 } from "@/lib/hr/labourPayroll";
 import { cancelRunSchema } from "@/lib/hr/payroll";
 import { buildExportResponse } from "@/lib/export/exporter";
+import { screenColumns } from "@/lib/export/shared";
 
 /** A contractor's wage sheet for a month; ?format=xlsx|csv downloads it. */
 export const GET = withApiHandler(async (req: NextRequest, { params }) => {
@@ -35,15 +36,19 @@ export const GET = withApiHandler(async (req: NextRequest, { params }) => {
     {
       title: `Labour Wages ${run.contractor.name} ${run.period}`,
       filterNote: `${run.runNumber} (${run.status.toLowerCase()}). Gross = day wage × days paid + overtime + incentive.`,
-      columns: [
-        { key: "workerCode", label: "Worker code" },
-        { key: "name", label: "Worker" },
-        { key: "presentDays", label: "Present", type: "number" },
-        { key: "halfDays", label: "Half days", type: "number" },
-        { key: "absentDays", label: "Absent", type: "number" },
+      // `view`: the column on screen, so the file has the columns chosen there.
+      columns: screenColumns(
+        [
+        { key: "workerCode", label: "Worker code", view: "worker" },
+        { key: "name", label: "Worker", view: "worker" },
+        { key: "presentDays", label: "Present", type: "number", view: "payableDays" },
+        { key: "halfDays", label: "Half days", type: "number", view: "payableDays" },
+        { key: "absentDays", label: "Absent", type: "number", view: "payableDays" },
         { key: "payableDays", label: "Days paid", type: "number" },
         { key: "dailyWage", label: "Day wage", type: "money" },
         { key: "wages", label: "Wages", type: "money" },
+        // The salary structure's split of the wages, as on screen.
+        ...run.heads.map((h) => ({ key: `head:${h.code}`, label: h.name, type: "money" })),
         { key: "overtimeHours", label: "OT hours", type: "number" },
         { key: "overtimeRate", label: "OT rate / hr", type: "money" },
         { key: "overtimeAmount", label: "OT amount", type: "money" },
@@ -53,8 +58,10 @@ export const GET = withApiHandler(async (req: NextRequest, { params }) => {
         { key: "deduction", label: "Deduction", type: "money" },
         { key: "deductionNote", label: "Deducted for" },
         { key: "netPay", label: "Net pay", type: "money" },
-      ],
-      rows: slips,
+        ],
+        req.nextUrl.searchParams
+      ),
+      rows: slips.map((s) => ({ ...s, ...Object.fromEntries(Object.entries(s.heads).map(([code, amount]) => [`head:${code}`, amount])) })),
       totals: {
         payableDays: String(run.payableDays),
         wages: run.wages,
@@ -65,6 +72,7 @@ export const GET = withApiHandler(async (req: NextRequest, { params }) => {
         gross: run.gross,
         deduction: run.deductions,
         netPay: run.net,
+        ...Object.fromEntries(run.heads.map((h) => [`head:${h.code}`, h.total])),
       },
       summary: [
         { label: "Contractor", value: `${run.contractor.name} (${run.contractor.code})` },

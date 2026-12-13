@@ -127,10 +127,10 @@ export default function OvertimePage() {
                 Labour payroll
               </Link>
             )}
-            <a className="button buttonSecondary" href={downloadHref("/api/hr/contract-labour/overtime", params, "xlsx")}>
+            <a className="button buttonSecondary" href={downloadHref("/api/hr/contract-labour/overtime", { ...params, columns: tv.columnsParam }, "xlsx")}>
               <IconDownload /> Excel
             </a>
-            <a className="button buttonSecondary" href={downloadHref("/api/hr/contract-labour/overtime", params, "csv")}>
+            <a className="button buttonSecondary" href={downloadHref("/api/hr/contract-labour/overtime", { ...params, columns: tv.columnsParam }, "csv")}>
               <IconDownload /> CSV
             </a>
           </>

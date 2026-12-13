@@ -6,6 +6,7 @@ import { getAuthContext, requirePermission } from "@/lib/auth/context";
 import "@/models";
 import { attendanceIncentive, postIncentive, incentiveQuery } from "@/lib/hr/incentive";
 import { buildExportResponse } from "@/lib/export/exporter";
+import { screenColumns } from "@/lib/export/shared";
 
 const STATUS_LABELS: Record<string, string> = { PAYABLE: "Payable", BELOW_SLAB: "Below the lowest slab", LEFT: "Left before payout" };
 
@@ -23,10 +24,12 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       {
         title: `Attendance Incentive ${result.period.label}`,
         filterNote: `${result.matrix.name}: slabs on ${result.matrix.basis === "PERCENT" ? "% of days employed" : "days present"}; one day = monthly ${result.matrix.salaryBasis.toLowerCase()} ÷ ${result.matrix.dayDivisor}. Paid in ${result.payout.label} payroll.`,
-        columns: [
-          { key: "employeeCode", label: "Emp. code" },
-          { key: "name", label: "Name" },
-          { key: "department", label: "Department" },
+        // `view`: the column on screen, so the file has the columns chosen there.
+        columns: screenColumns(
+          [
+          { key: "employeeCode", label: "Emp. code", view: "employee" },
+          { key: "name", label: "Name", view: "employee" },
+          { key: "department", label: "Department", view: "employee" },
           { key: "daysEmployed", label: "Days employed", type: "number" },
           { key: "weeklyOffs", label: "Weekly offs", type: "number" },
           { key: "holidays", label: "Holidays", type: "number" },
@@ -38,12 +41,14 @@ export const GET = withApiHandler(async (req: NextRequest) => {
           { key: "unpaidLeave", label: "Unpaid leave", type: "number" },
           { key: "absent", label: "Absent", type: "number" },
           { key: "eligibleDays", label: "Days counted", type: "number" },
-          { key: "percent", label: "% of days employed", type: "number" },
+          { key: "percent", label: "% of days employed", type: "number", view: "eligibleDays" },
           { key: "incentiveDays", label: "Incentive days", type: "number" },
           { key: "dayRate", label: "Day's salary", type: "money" },
           { key: "amount", label: "Incentive", type: "money" },
-          { key: "statusLabel", label: "Status" },
-        ],
+          { key: "statusLabel", label: "Status", view: "amount" },
+          ],
+          sp
+        ),
         rows: result.rows.map((r) => ({ ...r, statusLabel: STATUS_LABELS[r.status] })),
         totals: { amount: result.totals.amount },
         summary: [

@@ -1,6 +1,6 @@
 import type { SVGProps, ComponentType } from "react";
 import type { Product } from "@/lib/products";
-import { HR_REPORTS, INCENTIVE_REPORT_KEYS, STATUTORY_FORM_KEYS } from "@/lib/hr/reportCatalog";
+import { HR_REPORTS, INCENTIVE_REPORT_KEYS } from "@/lib/hr/reportCatalog";
 import { ANALYSIS_PERMISSIONS, analysisPermission, hrReportPermission, reportPermission } from "@/lib/auth/permissionCatalog";
 import {
   IconDashboard,
@@ -249,13 +249,6 @@ export const NAV_SECTIONS: NavSection[] = [
         ],
       },
       {
-        key: "hr-statutory-forms",
-        label: "Statutory Forms",
-        keywords: "statutory forms register factories act form 10 form 12 form 15 form 16 compliance labour law",
-        icon: IconClipboard,
-        children: HR_REPORTS.filter((r) => STATUTORY_FORM_KEYS.has(r.key)).map((r) => ({ href: `/hr/reports/${r.key}`, label: r.label, enabled: true, keywords: r.keywords })),
-      },
-      {
         key: "hr-reports",
         label: "HR Reports",
         hubHref: "/hr/reports",
@@ -270,7 +263,7 @@ export const NAV_SECTIONS: NavSection[] = [
             createHref: "/hr/reports/custom/new",
             keywords: "custom report builder own report choose columns fields filters group summary detailed save export employee contractor",
           },
-          ...HR_REPORTS.filter((r) => !INCENTIVE_REPORT_KEYS.has(r.key) && !STATUTORY_FORM_KEYS.has(r.key)).map((r) => ({ href: `/hr/reports/${r.key}`, label: r.label, enabled: true, keywords: r.keywords })),
+          ...HR_REPORTS.filter((r) => !INCENTIVE_REPORT_KEYS.has(r.key)).map((r) => ({ href: `/hr/reports/${r.key}`, label: r.label, enabled: true, keywords: r.keywords })),
         ],
       },
       {

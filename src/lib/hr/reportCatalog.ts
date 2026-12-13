@@ -162,9 +162,6 @@ export type HrReportKey = (typeof HR_REPORTS)[number]["key"];
 /** Reports listed under "Incentive Reports" in the sidebar instead of "HR Reports". */
 export const INCENTIVE_REPORT_KEYS: ReadonlySet<string> = new Set(["yearly-attendance", "weekoff-working", "attendance-incentive"]);
 
-/** Reports listed under "Statutory Forms" in the sidebar. */
-export const STATUTORY_FORM_KEYS: ReadonlySet<string> = new Set(["form-10", "form-12", "form-15", "form-16-leave-book", "form-16"]);
-
 export function hrReport(key: string) {
   return HR_REPORTS.find((r) => r.key === key);
 }

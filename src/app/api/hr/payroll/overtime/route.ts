@@ -5,6 +5,7 @@ import { getAuthContext, requirePermission } from "@/lib/auth/context";
 import "@/models";
 import { overtimeCalculation, postOvertime, overtimeQuery } from "@/lib/hr/overtime";
 import { buildExportResponse } from "@/lib/export/exporter";
+import { screenColumns } from "@/lib/export/shared";
 
 const STATUS_LABELS: Record<string, string> = {
   PAYABLE: "Payable",
@@ -28,23 +29,27 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       {
         title: `Overtime ${result.label}`,
         filterNote: `${result.method === "SUMMARY" ? "Summary method: the month's worked time against the shift hours" : "Daily method: each day's time past the shift hours"}. Hourly rate = monthly gross ÷ days in the month ÷ shift hours. With an OT day matrix, overtime pays OT days × day rate × rate.`,
-        columns: [
-          { key: "employeeCode", label: "Emp. code" },
-          { key: "name", label: "Name" },
-          { key: "department", label: "Department" },
-          { key: "asLabel", label: "OT applicable as" },
-          { key: "setting", label: "OT setting" },
-          { key: "matrix", label: "OT day matrix" },
-          { key: "multiplier", label: "Rate (×)", type: "number" },
-          { key: "overtimeHours", label: "OT hours (h:mm)" },
-          { key: "otDays", label: "OT days", type: "number" },
-          { key: "hourlyRate", label: "Hourly rate", type: "money" },
-          { key: "dayRate", label: "Day rate", type: "money" },
-          { key: "amount", label: "Overtime pay", type: "money" },
-          { key: "leaveType", label: "Credited to" },
-          { key: "credited", label: "Leave credited", type: "number" },
-          { key: "statusLabel", label: "Status" },
-        ],
+        // `view`: the column on screen, so the file has the columns chosen there.
+        columns: screenColumns(
+          [
+            { key: "employeeCode", label: "Emp. code", view: "employee" },
+            { key: "name", label: "Name", view: "employee" },
+            { key: "department", label: "Department", view: "employee" },
+            { key: "asLabel", label: "OT applicable as", view: "as" },
+            { key: "setting", label: "OT setting" },
+            { key: "matrix", label: "OT day matrix", view: "setting" },
+            { key: "multiplier", label: "Rate (×)", type: "number" },
+            { key: "overtimeHours", label: "OT hours (h:mm)", view: "overtimeMinutes" },
+            { key: "otDays", label: "OT days", type: "number" },
+            { key: "hourlyRate", label: "Hourly rate", type: "money" },
+            { key: "dayRate", label: "Day rate", type: "money", view: "hourlyRate" },
+            { key: "amount", label: "Overtime pay", type: "money" },
+            { key: "leaveType", label: "Credited to", view: "amount" },
+            { key: "credited", label: "Leave credited", type: "number", view: "amount" },
+            { key: "statusLabel", label: "Status", view: "amount" },
+          ],
+          sp
+        ),
         rows: result.rows.map((r) => ({ ...r, asLabel: r.otApplicableAs === "LEAVE" ? "Leave" : "Overtime", statusLabel: STATUS_LABELS[r.status] })),
         totals: { amount: result.totals.amount },
         summary: [

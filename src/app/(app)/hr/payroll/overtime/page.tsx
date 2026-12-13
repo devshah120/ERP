@@ -157,7 +157,7 @@ export default function OvertimeCalculationPage() {
   if (isForbidden(error)) return <AccessDenied detail={(error as Error).message} />;
 
   const locked = result?.payroll && result.payroll.status !== "DRAFT";
-  const exportParams = { year: params.year, month: params.month, departmentId: params.departmentId };
+  const exportParams = { year: params.year, month: params.month, departmentId: params.departmentId, columns: tv.columnsParam };
 
   return (
     <>

@@ -166,10 +166,10 @@ export default function LabourIncentivePage() {
             </Link>
             {result && (
               <>
-                <a className="button buttonSecondary" href={downloadHref("/api/hr/contract-labour/incentive", params, "xlsx")}>
+                <a className="button buttonSecondary" href={downloadHref("/api/hr/contract-labour/incentive", { ...params, columns: tv.columnsParam }, "xlsx")}>
                   <IconDownload /> Excel
                 </a>
-                <a className="button buttonSecondary" href={downloadHref("/api/hr/contract-labour/incentive", params, "csv")}>
+                <a className="button buttonSecondary" href={downloadHref("/api/hr/contract-labour/incentive", { ...params, columns: tv.columnsParam }, "csv")}>
                   <IconDownload /> CSV
                 </a>
               </>

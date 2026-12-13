@@ -227,7 +227,7 @@ export default function LabourPayrollRunPage() {
           .join(" · ")}
         actions={
           <>
-            <a href={downloadHref(path, {}, "xlsx")} className="button buttonSecondary">
+            <a href={downloadHref(path, { columns: tv.columnsParam }, "xlsx")} className="button buttonSecondary">
               <IconDownload /> Excel
             </a>
             <a href={`${path}/pdf`} className="button buttonSecondary" download title="Wage sheet to print, with a signature column">

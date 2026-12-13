@@ -94,7 +94,7 @@ export default function AttendanceRegisterPage() {
             <Link href="/hr/attendance" className="button buttonSecondary">
               Mark attendance
             </Link>
-            <a href={downloadHref("/api/hr/attendance/register", params, "xlsx")} className="button buttonSecondary">
+            <a href={downloadHref("/api/hr/attendance/register", { ...params, columns: tv.columnsParam }, "xlsx")} className="button buttonSecondary">
               <IconDownload /> Excel
             </a>
           </>

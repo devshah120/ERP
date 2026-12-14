@@ -14,7 +14,10 @@ import { useAuth } from "@/app/(app)/AuthProvider";
 import { apiFetch } from "@/lib/api/client";
 import { useShortcuts } from "@/lib/shortcuts/ShortcutProvider";
 import { useTour } from "@/lib/tour/TourProvider";
-import { IconKeyboard, IconLock, IconLogout, IconSettings, IconChevronUp, IconSparkle, IconBook } from "@/components/icons";
+import { IconKeyboard, IconLock, IconLogout, IconSettings, IconChevronUp, IconSparkle, IconBook, IconImage } from "@/components/icons";
+import { HEADER_THEME_BY_ID } from "@/lib/shell/headerThemes";
+import HeaderThemePicker from "./headerTheme/HeaderThemePicker";
+import { useHeaderTheme } from "./headerTheme/useHeaderTheme";
 
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -32,6 +35,8 @@ export default function UserMenu({ variant }: { variant: "sidebar" | "topbar" })
   const { openHelp } = useShortcuts();
   const { startAppTour, canOpen } = useTour();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+  const [themeOpen, setThemeOpen] = useState(false);
+  const headerTheme = useHeaderTheme(me?.id);
   const open = Boolean(anchorEl);
 
   if (!me) return null;
@@ -155,6 +160,27 @@ export default function UserMenu({ variant }: { variant: "sidebar" | "topbar" })
         </MenuItem>
       )}
 
+      <MenuItem
+        onClick={() => {
+          handleClose();
+          setThemeOpen(true);
+        }}
+      >
+        <ListItemIcon sx={{ minWidth: 28 }}>
+          <IconImage />
+        </ListItemIcon>
+        <ListItemText
+          primary={<Typography variant="body2" sx={{ fontWeight: 500 }}>Header theme</Typography>}
+          secondary={
+            <Typography variant="caption" color="text.secondary">
+              {headerTheme.prefs.theme === "auto"
+                ? `Auto · ${HEADER_THEME_BY_ID.get(headerTheme.resolved)?.name}`
+                : HEADER_THEME_BY_ID.get(headerTheme.prefs.theme)?.name}
+            </Typography>
+          }
+        />
+      </MenuItem>
+
       <MenuItem component={Link} href="/change-password" onClick={handleClose}>
         <ListItemIcon sx={{ minWidth: 28 }}>
           <IconLock />
@@ -173,6 +199,10 @@ export default function UserMenu({ variant }: { variant: "sidebar" | "topbar" })
         />
       </MenuItem>
     </Menu>
+  );
+
+  const picker = themeOpen && (
+    <HeaderThemePicker prefs={headerTheme.prefs} onChange={headerTheme.update} onClose={() => setThemeOpen(false)} />
   );
 
   if (variant === "topbar") {
@@ -195,6 +225,7 @@ export default function UserMenu({ variant }: { variant: "sidebar" | "topbar" })
           </span>
         </button>
         {menu}
+        {picker}
       </div>
     );
   }
@@ -217,6 +248,7 @@ export default function UserMenu({ variant }: { variant: "sidebar" | "topbar" })
         <IconChevronUp className="sbItemChevron" style={{ transform: open ? "none" : "rotate(180deg)" }} />
       </button>
       {menu}
+      {picker}
     </div>
   );
 }

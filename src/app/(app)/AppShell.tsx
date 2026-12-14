@@ -29,6 +29,8 @@ import UserMenu from "@/components/shell/UserMenu";
 import { FinancialYearMenu } from "@/components/shell/HeaderWidgets";
 import { NexoraMark } from "@/components/ui/NexoraLogo";
 import { HoldBrandLoader } from "@/components/ui/BrandLoader";
+import HeaderEffects from "@/components/shell/headerTheme/HeaderEffects";
+import { useHeaderTheme } from "@/components/shell/headerTheme/useHeaderTheme";
 import {
   IconSearch,
   IconChevronRight,
@@ -85,6 +87,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const { me, loading, hasPermission, hasProduct, canReach, homePath } = useAuth();
   const { openPalette } = useShortcuts();
   const pathname = usePathname();
+  const headerTheme = useHeaderTheme(me?.id);
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -226,7 +229,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="appShell" data-collapsed={collapsed} data-mobile-open={mobileOpen}>
       {/* ------------------------------------------------------------ header */}
-      <header className="appHeader">
+      <header className="appHeader hdrThemed" data-hdr-theme={headerTheme.resolved}>
+        <HeaderEffects
+          theme={headerTheme.resolved}
+          intensity={headerTheme.prefs.intensity}
+          motion={headerTheme.prefs.motion}
+        />
         <button type="button" className="hdrIconBtn hdrMenuBtn" onClick={() => setMobileOpen(true)} aria-label="Open navigation">
           <IconMenu />
         </button>

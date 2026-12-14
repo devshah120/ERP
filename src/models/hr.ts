@@ -338,6 +338,13 @@ export const Employee = defineMasterModel(
     uanNumber: { type: String, trim: true },
     pfNumber: { type: String, trim: true, uppercase: true },
     esiNumber: { type: String, trim: true },
+    /** PF / EPS nominee (EPF Form 2) and ESI family declaration. */
+    nomineeName: { type: String, trim: true },
+    nomineeRelation: { type: String, trim: true },
+    nomineeDateOfBirth: { type: Date, default: null },
+    nomineeAddress: { type: String, trim: true },
+    /** Share of the PF amount, in percent (100 = all). */
+    nomineeShare: { type: Number, min: 0, max: 100, default: 100 },
 
     salaryPaymentMode: { type: String, enum: SALARY_PAYMENT_MODES, default: "BANK" },
     bankName: { type: String, trim: true },
@@ -491,6 +498,44 @@ export const PtSlab = defineMasterModel("PtSlab", {
   februaryAmount: money,
   description: { type: String, trim: true },
 });
+
+/** NEW: the default regime (slabs only, standard deduction). OLD: with exemptions and Chapter VI-A deductions. */
+export const TAX_REGIMES = ["NEW", "OLD"] as const;
+
+/**
+ * An employee's income-tax declaration for one financial year (April–March,
+ * `financialYear` = the year it starts): the regime chosen and, for the old
+ * regime, the investments and payments declared. Amounts are for the whole
+ * year. The tax reports read the latest active one per employee and year.
+ */
+export const TaxDeclaration = defineMasterModel(
+  "TaxDeclaration",
+  {
+    code: { type: String, required: true, trim: true, uppercase: true },
+    employeeId: { type: Schema.Types.ObjectId, ref: "Employee", required: true },
+    financialYear: { type: Number, required: true },
+    regime: { type: String, enum: TAX_REGIMES, default: "NEW" },
+    /** Rent paid in the year and whether the city is a metro (HRA exemption, old regime). */
+    rentPaid: money,
+    metroCity: { type: Boolean, default: false },
+    sec80C: money,
+    sec80CCD1B: money,
+    sec80D: money,
+    sec80E: money,
+    sec80G: money,
+    sec80TTA: money,
+    homeLoanInterest: money,
+    otherDeductions: money,
+    /** Income besides this salary the employee asks to be taxed on here. */
+    otherIncome: money,
+    previousEmployerSalary: money,
+    previousEmployerTds: money,
+    /** Proofs checked by HR. */
+    verified: { type: Boolean, default: false },
+    notes: { type: String, trim: true },
+  },
+  { uniqueField: "code", indexes: [{ employeeId: 1, financialYear: 1 }] }
+);
 
 export const INCENTIVE_PERIODS = ["CALENDAR_YEAR", "FINANCIAL_YEAR"] as const;
 export const INCENTIVE_BASES = ["DAYS", "PERCENT"] as const;
@@ -1234,6 +1279,9 @@ payslipSchema.index(
 );
 export const Payslip = defineModel("Payslip", payslipSchema);
 
+/** Salary advance, staff loan, or a loan from the establishment's own PF trust. */
+export const LOAN_TYPES = ["ADVANCE", "LOAN", "PF_LOAN"] as const;
+
 /** REQUESTED → (approved) ACTIVE → CLOSED, or REJECTED; a request can be withdrawn (CANCELLED). */
 export const LOAN_STATUSES = ["REQUESTED", "ACTIVE", "CLOSED", "CANCELLED", "REJECTED"] as const;
 /** How a claim was paid: with payroll, directly, or set off against an advance the employee owes. */
@@ -1245,7 +1293,8 @@ const employeeLoanSchema = new Schema(
     businessId: { type: Schema.Types.ObjectId, ref: "Business", required: true },
     loanNumber: { type: String, required: true },
     employeeId: { type: Schema.Types.ObjectId, ref: "Employee", required: true },
-    loanType: { type: String, enum: ["ADVANCE", "LOAN"], default: "ADVANCE" },
+    /** PF_LOAN: a loan against the member's balance in the establishment's own (exempted) PF trust. */
+    loanType: { type: String, enum: LOAN_TYPES, default: "ADVANCE" },
     issueDate: { type: Date, required: true },
     amount: { type: Schema.Types.Decimal128, required: true },
     emiAmount: { type: Schema.Types.Decimal128, required: true },

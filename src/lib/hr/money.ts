@@ -3,7 +3,7 @@ import { addColumnFilters } from "@/lib/table/serverFilters";
 import Decimal from "decimal.js";
 import { z } from "zod";
 import { AppError } from "@/lib/errors/AppError";
-import { EmployeeLoan, ExpenseClaim, Employee, Payslip, CLAIM_CATEGORIES, CLAIM_SETTLEMENT_MODES } from "@/models/hr";
+import { EmployeeLoan, ExpenseClaim, Employee, Payslip, CLAIM_CATEGORIES, CLAIM_SETTLEMENT_MODES, LOAN_TYPES } from "@/models/hr";
 import { moneyStringSchema } from "@/lib/validation/money";
 import { toDecimal128 } from "@/lib/documents/decimal128";
 import { recordAudit } from "@/lib/services/auditService";
@@ -43,7 +43,7 @@ const MONTH_LABELS = ["January", "February", "March", "April", "May", "June", "J
 export const loanCreateSchema = z
   .object({
     employeeId: objectId,
-    loanType: z.enum(["ADVANCE", "LOAN"]).default("ADVANCE"),
+    loanType: z.enum(LOAN_TYPES).default("ADVANCE"),
     issueDate: z.string().trim().min(1, "Choose the issue date"),
     amount: positive,
     emiAmount: positive,
@@ -97,7 +97,8 @@ function loanRow(l: AnyDoc, label?: { name: string; code: string; department: st
  * ticked on their record ("Loan applicable" / "Advance applicable").
  */
 export function assertAdvanceApplicable(emp: AnyDoc, loanType: string): void {
-  const loan = loanType === "LOAN";
+  // A PF loan is a loan, so it needs "Loan applicable" too.
+  const loan = loanType === "LOAN" || loanType === "PF_LOAN";
   if (!(loan ? emp.loanApplicable : emp.advanceApplicable)) {
     throw AppError.badRequest(
       `${emp.employeeCode} ${emp.name} is not marked "${loan ? "Loan" : "Advance"} applicable". Tick it on the employee record first.`,
@@ -469,7 +470,7 @@ async function assertNotInDraftPayroll(businessId: Types.ObjectId, ref: { claimI
 export const advanceRequestSchema = z
   .object({
     employeeId: objectId.optional(),
-    loanType: z.enum(["ADVANCE", "LOAN"]).default("ADVANCE"),
+    loanType: z.enum(LOAN_TYPES).default("ADVANCE"),
     amount: positive,
     /** What the employee proposes to repay each month. */
     emiAmount: positive,

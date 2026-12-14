@@ -898,7 +898,7 @@ interface AdvanceRow {
   createdAt: string;
 }
 
-const ADVANCE_TYPE_LABELS: Record<string, string> = { ADVANCE: "Salary advance", LOAN: "Loan" };
+const ADVANCE_TYPE_LABELS: Record<string, string> = { ADVANCE: "Salary advance", LOAN: "Loan", PF_LOAN: "PF loan" };
 
 /** The employee's own advances and loans, with a request form. */
 function MyAdvances({ allowed }: { allowed: { loanApplicable?: boolean; advanceApplicable?: boolean } }) {

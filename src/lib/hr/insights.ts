@@ -32,6 +32,25 @@ import { salaryBreakdown } from "./salaryBreakdown";
 import { leaveCalendarReport } from "./leaveCalendar";
 import { form10, form12, form15, form16LeaveBook } from "./statutoryForms";
 import { employeeLabels, businessTimeZone, type AnyDoc } from "./common";
+import {
+  pfLeftEmployees,
+  pfForm2,
+  pfForm5,
+  pfForm10c,
+  pfForm19,
+  pfLedger,
+  pfSummary,
+  pfLoanRegister,
+  pfLoanOutstanding,
+  pfLoanDeduction,
+  pfLoanBankStatement,
+  esicRegister,
+  esicReturn,
+  ptReturn,
+  advanceRegister,
+  bonusRegister,
+} from "./complianceReports";
+import { form24q, taxCalculationSheet, taxDeclarationReport, taxProjection } from "./taxReports";
 
 const d = (v: unknown) => new Decimal(v ? String(v) : "0");
 
@@ -654,31 +673,51 @@ export async function hrReport(
     }
 
     case "esi-statement": {
-      const { slips } = await liveRun(ctx, year, month);
-      const rows = slips
-        .filter((s) => lineAmount(s.deductions, "ESI").gt(0))
-        .map((s) => ({
-          esiNumber: s.employee?.esiNumber ?? "",
-          name: s.employee?.name ?? "",
-          payableDays: s.payableDays,
-          esiWages: money(s.esiWages),
-          employee: money(lineAmount(s.deductions, "ESI")),
-          employer: money(lineAmount(s.employerContributions, "ESI_ER")),
-        }));
-      return {
-        title: `ESI Statement ${monthLabel(month, year)}`,
-        columns: [
-          { key: "esiNumber", label: "IP number" },
-          { key: "name", label: "IP name" },
-          { key: "payableDays", label: "Days paid", type: "number" },
-          { key: "esiWages", label: "Total wages", type: "money" },
-          { key: "employee", label: "Employee 0.75%", type: "money" },
-          { key: "employer", label: "Employer 3.25%", type: "money" },
-        ],
-        rows,
-        totals: sumColumns(rows, ["esiWages", "employee", "employer"]),
-      };
+      const { slips, run } = await liveRun(ctx, year, month);
+      return esicReturn(ctx, year, month, slips, `${run.runNumber} · ${run.status.toLowerCase()}.`);
     }
+
+    case "pt-return": {
+      const { slips, run } = await liveRun(ctx, year, month);
+      return ptReturn(ctx, year, month, slips, `${run.runNumber} · ${run.status.toLowerCase()}.`);
+    }
+
+    case "pf-left-employees":
+      return pfLeftEmployees(ctx, year, month);
+    case "pf-form-2":
+      return pfForm2(ctx);
+    case "pf-form-5":
+      return pfForm5(ctx, year, month);
+    case "pf-form-10c":
+      return pfForm10c(ctx, year, Boolean(params.financial));
+    case "pf-form-19":
+      return pfForm19(ctx, year, Boolean(params.financial));
+    case "pf-ledger":
+      return pfLedger(ctx, year, params.employeeId);
+    case "pf-summary":
+      return pfSummary(ctx, year);
+    case "pf-loan-register":
+      return pfLoanRegister(ctx, year, Boolean(params.financial));
+    case "pf-loan-outstanding":
+      return pfLoanOutstanding(ctx);
+    case "pf-loan-deduction":
+      return pfLoanDeduction(ctx, year, month);
+    case "pf-loan-bank-statement":
+      return pfLoanBankStatement(ctx, year, Boolean(params.financial));
+    case "esic-register":
+      return esicRegister(ctx);
+    case "advance-register":
+      return advanceRegister(ctx, year, Boolean(params.financial));
+    case "bonus-register":
+      return bonusRegister(ctx, year);
+    case "form-24q":
+      return form24q(ctx, year);
+    case "tax-calculation-sheet":
+      return taxCalculationSheet(ctx, year, params.employeeId);
+    case "tax-projection":
+      return taxProjection(ctx, year);
+    case "tax-declaration":
+      return taxDeclarationReport(ctx, year);
 
     case "bank-transfer": {
       const { run, slips } = await liveRun(ctx, year, month);

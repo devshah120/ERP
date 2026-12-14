@@ -164,11 +164,12 @@ export interface Option {
 export const ADVANCE_TYPE_OPTIONS = [
   { value: "ADVANCE", label: "Salary advance" },
   { value: "LOAN", label: "Loan" },
+  { value: "PF_LOAN", label: "PF loan (trust)" },
 ] as const;
 
 /** The types an employee may be given: the ones ticked on their record. */
 export function advanceTypesFor(o: { loanApplicable?: boolean; advanceApplicable?: boolean } | undefined | null) {
-  return ADVANCE_TYPE_OPTIONS.filter((t) => (t.value === "LOAN" ? o?.loanApplicable : o?.advanceApplicable));
+  return ADVANCE_TYPE_OPTIONS.filter((t) => (t.value === "LOAN" || t.value === "PF_LOAN" ? o?.loanApplicable : o?.advanceApplicable));
 }
 
 /** Employees who can be given a loan or an advance (either box ticked), for the Loan / Advance screens. */

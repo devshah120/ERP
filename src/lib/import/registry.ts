@@ -416,6 +416,11 @@ IMPORTS["hr-employees"] = {
     { header: "UAN", path: "uanNumber", type: "text", hint: "12 digits", example: "" },
     { header: "PF Number", path: "pfNumber", type: "text", example: "" },
     { header: "ESI Number", path: "esiNumber", type: "text", example: "" },
+    { header: "Nominee Name", path: "nomineeName", type: "text", example: "" },
+    { header: "Nominee Relation", path: "nomineeRelation", type: "text", example: "" },
+    { header: "Nominee Date of Birth", path: "nomineeDateOfBirth", type: "date", hint: "DD-MM-YYYY", example: "" },
+    { header: "Nominee Share %", path: "nomineeShare", type: "number", hint: "Blank = 100", example: "" },
+    { header: "Nominee Address", path: "nomineeAddress", type: "text", example: "" },
 
     // Salary payment
     { header: "Salary Payment Mode", path: "salaryPaymentMode", options: ["BANK", "CASH", "CHEQUE"], hint: "Blank = BANK", example: "BANK" },

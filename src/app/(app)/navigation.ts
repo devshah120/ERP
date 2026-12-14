@@ -172,6 +172,7 @@ export const NAV_SECTIONS: NavSection[] = [
           { href: "/hr/payroll/gratuity", label: "Gratuity Calculation", enabled: true, keywords: "gratuity calculation liability provision 15 26 five years" },
           { href: "/hr/payroll/fnf", label: "F & F Settlement", enabled: true, keywords: "full and final settlement fnf exit resignation leave encashment notice" },
           { href: "/hr-pay-components", label: "Pay Components", enabled: true, createHref: "/hr-pay-components/new", keywords: "pay head component earning deduction bonus incentive" },
+          { href: "/hr-tax-declarations", label: "Tax Declarations", enabled: true, isNew: true, createHref: "/hr-tax-declarations/new", keywords: "income tax declaration investment 80c 80d hra rent regime old new tds proof" },
         ],
       },
       {
@@ -799,6 +800,7 @@ const ROUTE_PERMISSIONS: Record<string, string> = {
   "/hr/payroll/gratuity": "hr-gratuity.view",
   "/hr/payroll/fnf": "hr-fnf.view",
   "/hr-pay-components": "hr-pay-components.view",
+  "/hr-tax-declarations": "hr-tax-declarations.view",
   "/hr/settings": "hr-settings-home.view",
   "/hr/settings/payroll": "hr-payroll-settings.view",
   "/hr/settings/pf": "hr-pf-settings.view",
@@ -891,6 +893,7 @@ const CREATE_PERMISSIONS: Record<string, string> = {
   "/hr-salary-heads/new": "hr-salary-heads.create",
   "/hr-pt-slabs/new": "hr-pt-slabs.create",
   "/hr-pay-components/new": "hr-pay-components.create",
+  "/hr-tax-declarations/new": "hr-tax-declarations.create",
   "/hr-attendance-reasons/new": "hr-attendance-reasons.create",
   "/hr-ot-settings/new": "hr-ot-settings.create",
   "/hr-ot-matrices/new": "hr-ot-matrices.create",

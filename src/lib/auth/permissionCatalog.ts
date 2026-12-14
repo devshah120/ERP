@@ -296,6 +296,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-salary-structures", "Salary structures", CRUD, ["hr-salary-heads.view"]),
       m("hr-salary-heads", "Salary heads"),
       m("hr-pt-slabs", "PT slabs"),
+      m("hr-tax-declarations", "Tax declarations", CRUD, ["hr-employees.view"]),
       m("hr-incentive-matrices", "Incentive matrix"),
       m("hr-payroll-settings", "Payroll settings", SETTING),
       m("hr-pf-settings", "PF settings", SETTING),

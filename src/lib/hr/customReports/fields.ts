@@ -510,7 +510,7 @@ async function employeeDef(businessId: Types.ObjectId): Promise<CategoryDef> {
     "emp.code",
     "emp.name",
     f("loan.number", "Advance number", "text", "loan", (r) => text(LN(r)?.loanNumber), { groupable: false }),
-    f("loan.type", "Advance type", "text", "loan", (r) => code(LN(r)?.loanType), { options: ["Advance", "Loan"] }),
+    f("loan.type", "Advance type", "text", "loan", (r) => code(LN(r)?.loanType), { options: ["Advance", "Loan", "Pf Loan"] }),
     f("loan.date", "Advance date", "date", "loan", (r) => day(LN(r)?.issueDate)),
     f("loan.amount", "Advance amount", "money", "loan", (r) => money(LN(r)?.amount)),
     f("loan.emi", "Monthly instalment", "money", "loan", (r) => money(LN(r)?.emiAmount)),

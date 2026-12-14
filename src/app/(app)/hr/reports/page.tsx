@@ -10,7 +10,7 @@ import AccessDenied from "@/components/ui/AccessDenied";
 import CatalogHub, { type HubGroup } from "@/components/ui/CatalogHub";
 import { IconUsers, IconWallet, IconClipboard, IconFactory, IconBox, IconShield } from "@/components/icons";
 
-const ICONS: Record<string, HubGroup["icon"]> = { people: IconUsers, payroll: IconWallet, statutory: IconShield, forms: IconClipboard, assets: IconBox };
+const ICONS: Record<string, HubGroup["icon"]> = { people: IconUsers, payroll: IconWallet, statutory: IconShield, "pf-forms": IconShield, "pf-trust": IconWallet, tax: IconClipboard, forms: IconClipboard, assets: IconBox };
 
 /** The tab a report sits under inside its group; reports not listed are only under "All". */
 const TAB_OF: Record<string, string> = {
@@ -26,6 +26,28 @@ const TAB_OF: Record<string, string> = {
   "bank-transfer": "Salary",
   "attendance-incentive": "Incentive & loans",
   "loans-outstanding": "Incentive & loans",
+  "pf-statement": "PF",
+  "pf-left-employees": "PF",
+  "esi-statement": "ESIC",
+  "esic-register": "ESIC",
+  "pt-return": "PT",
+  "pf-loan-outstanding": "PF loans",
+  "pf-loan-deduction": "PF loans",
+  "pf-loan-bank-statement": "PF loans",
+  "pf-loan-register": "PF loans",
+  "pf-ledger": "PF ledger",
+  "pf-summary": "PF ledger",
+  "form-16": "TDS",
+  "form-24q": "TDS",
+  "tax-calculation-sheet": "Tax planning",
+  "tax-projection": "Tax planning",
+  "tax-declaration": "Tax planning",
+  "form-10": "Factories Act",
+  "form-12": "Factories Act",
+  "form-15": "Factories Act",
+  "form-16-leave-book": "Factories Act",
+  "advance-register": "Wages & bonus",
+  "bonus-register": "Wages & bonus",
 };
 
 /** Every HR report, grouped as HR looks for them; each card opens that report, and shows only with its own permission. Any report can be pinned. */

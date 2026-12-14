@@ -667,6 +667,17 @@ const employees = master("hr-employees", "Employee Records", "Employee", {
       ],
     },
     {
+      label: "Nominee",
+      description: "The person the PF and pension amounts go to. Printed on PF Form 2 and the ESIC employee register.",
+      fields: [
+        { name: "nomineeName", label: "Nominee name", type: "text" },
+        { name: "nomineeRelation", label: "Relationship", type: "text", placeholder: "Wife, son, mother…" },
+        { name: "nomineeDateOfBirth", label: "Nominee's date of birth", type: "date" },
+        { name: "nomineeShare", label: "Share (%)", type: "number", defaultValue: 100 },
+        { name: "nomineeAddress", label: "Nominee's address", type: "textarea", fullWidth: true },
+      ],
+    },
+    {
       label: "Login",
       description: "Optional. Link a person from Team Members; they sign in with their own login and role.",
       permissions: ["users.view", "users.edit"],
@@ -1181,6 +1192,62 @@ const ptSlabs = master("hr-pt-slabs", "PT Slabs", "PT slab", {
   ],
 });
 
+const REGIME_LABELS: Record<string, string> = { NEW: "New regime", OLD: "Old regime" };
+
+const taxDeclarations = master("hr-tax-declarations", "Tax Declarations", "Tax declaration", {
+  titleField: "code",
+  columns: [
+    { key: "code", label: "Code", filterParam: "code", sortField: "code" },
+    { key: "employeeId", label: "Employee", type: "reference", reference: EMPLOYEE_REF },
+    { key: "financialYear", label: "FY starting", type: "number", sortField: "financialYear" },
+    { key: "regime", label: "Regime", type: "label", labels: REGIME_LABELS },
+    { key: "sec80C", label: "80C", type: "money" },
+    { key: "sec80D", label: "80D", type: "money" },
+    { key: "rentPaid", label: "Rent paid", type: "money" },
+    { key: "verified", label: "Proofs checked", type: "yesno" },
+    statusColumn,
+  ],
+  sections: [
+    {
+      label: "Declaration",
+      description:
+        "One per employee and financial year, amounts for the whole year. Under the new regime only the standard deduction and the employer's NPS apply, so the investment fields are ignored. The Tax Calculation Sheet, Tax Projection and Tax Declaration reports read this.",
+      fields: [
+        { name: "employeeId", label: "Employee", type: "reference", reference: EMPLOYEE_REF, required: true },
+        { name: "financialYear", label: "Financial year starting (April of)", type: "number", required: true, placeholder: "2026", hint: "2026 = FY 2026-27" },
+        { name: "regime", label: "Tax regime", type: "select", defaultValue: "NEW", options: opts(REGIME_LABELS) },
+        { name: "code", label: "Code", type: "text", hint: "Leave blank to number automatically" },
+        { name: "verified", label: "Proofs checked by HR", type: "checkbox", defaultValue: false },
+        statusField,
+      ],
+    },
+    {
+      label: "Exemptions & deductions (old regime)",
+      fields: [
+        { name: "rentPaid", label: "Rent paid in the year (₹)", type: "money", defaultValue: "0", hint: "For the HRA exemption" },
+        { name: "metroCity", label: "Lives in a metro (Delhi, Mumbai, Kolkata, Chennai)", type: "checkbox", defaultValue: false },
+        { name: "sec80C", label: "80C: PPF, LIC, ELSS, tuition, principal… (₹)", type: "money", defaultValue: "0", hint: "Employee PF is added from payroll; capped at ₹1,50,000 together" },
+        { name: "sec80CCD1B", label: "80CCD(1B): own NPS (₹)", type: "money", defaultValue: "0", hint: "Up to ₹50,000" },
+        { name: "sec80D", label: "80D: health insurance (₹)", type: "money", defaultValue: "0" },
+        { name: "sec80E", label: "80E: education loan interest (₹)", type: "money", defaultValue: "0" },
+        { name: "sec80G", label: "80G: donations, qualifying amount (₹)", type: "money", defaultValue: "0" },
+        { name: "sec80TTA", label: "80TTA: savings interest (₹)", type: "money", defaultValue: "0", hint: "Up to ₹10,000" },
+        { name: "homeLoanInterest", label: "Home loan interest, 24(b) (₹)", type: "money", defaultValue: "0", hint: "Self-occupied: up to ₹2,00,000" },
+        { name: "otherDeductions", label: "Other deductions (₹)", type: "money", defaultValue: "0" },
+      ],
+    },
+    {
+      label: "Other income & previous employer",
+      fields: [
+        { name: "otherIncome", label: "Other income to tax here (₹)", type: "money", defaultValue: "0" },
+        { name: "previousEmployerSalary", label: "Salary from a previous employer this year (₹)", type: "money", defaultValue: "0" },
+        { name: "previousEmployerTds", label: "TDS by the previous employer (₹)", type: "money", defaultValue: "0" },
+        { name: "notes", label: "Notes", type: "textarea", fullWidth: true },
+      ],
+    },
+  ],
+});
+
 const payComponents = master("hr-pay-components", "Pay Components", "Pay component", {
   help: "hr-pay-components",
   columns: [
@@ -1372,6 +1439,7 @@ export const HR_RESOURCE_UI: Record<string, ResourceUi> = {
   "hr-salary-structures": salaryStructures,
   "hr-salary-heads": salaryHeads,
   "hr-pt-slabs": ptSlabs,
+  "hr-tax-declarations": taxDeclarations,
   "hr-pay-components": payComponents,
   "hr-incentive-matrices": incentiveMatrices,
   "hr-departments": departments,

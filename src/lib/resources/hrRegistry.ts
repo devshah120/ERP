@@ -60,6 +60,8 @@ import {
   SalaryHead,
   STRUCTURE_CALC_TYPES,
   PtSlab,
+  TaxDeclaration,
+  TAX_REGIMES,
 } from "@/models/hr";
 import { LetterTemplate } from "@/models/letters";
 import { LETTER_TYPES } from "@/lib/hr/letterFields";
@@ -572,7 +574,7 @@ const employeeDocument = documentConverter({
   money: ["basic", "hra", "conveyance", "specialAllowance", "otherAllowance", "professionalTax", "monthlyTds", "salaryAmount"],
   lines: { extraHeads: { money: ["amount"] }, previousExperience: { dates: ["fromDate", "toDate"] }, qualifications: {} },
   refs: ["departmentId", "designationId", "gradeId", "reportingManagerId", "shiftId", "holidayCalendarId", "branchId", "salaryStructureId", "otSettingId", "otMatrixId"],
-  dates: ["dateOfBirth", "dateOfJoining", "probationEndDate", "confirmationDate", "dateOfExit"],
+  dates: ["dateOfBirth", "dateOfJoining", "probationEndDate", "confirmationDate", "dateOfExit", "nomineeDateOfBirth"],
 });
 
 const employees = define("hr-employees", "Employee", {
@@ -632,6 +634,11 @@ const employees = define("hr-employees", "Employee", {
     uanNumber: z.string().trim().regex(/^(\d{12})?$/, "UAN is 12 digits").optional(),
     pfNumber: optionalText(30),
     esiNumber: optionalText(20),
+    nomineeName: optionalText(150),
+    nomineeRelation: optionalText(60),
+    nomineeDateOfBirth: optionalDate,
+    nomineeAddress: optionalText(500),
+    nomineeShare: z.coerce.number().min(0, "0 to 100").max(100, "0 to 100").default(100),
 
     salaryPaymentMode: z.enum(SALARY_PAYMENT_MODES).default("BANK"),
     bankName: optionalText(120),
@@ -1189,10 +1196,67 @@ const ptSlabs: ResourceDefinition = {
   permissions: permissionsFor("hr-pt-slabs"),
 };
 
+/** One live declaration per employee and financial year. */
+async function assertOneDeclaration(ctx: { businessId: Types.ObjectId }, employeeId: unknown, financialYear: unknown, exceptId?: unknown) {
+  if (!employeeId || !financialYear) return;
+  const clash = await TaxDeclaration.findOne({
+    businessId: ctx.businessId,
+    employeeId,
+    financialYear: Number(financialYear),
+    deletedAt: null,
+    ...(exceptId ? { _id: { $ne: exceptId } } : {}),
+  }, { code: 1 }).lean<{ code: string }>();
+  if (clash) {
+    const fy = Number(financialYear);
+    throw AppError.conflict(`This employee already has a declaration for FY ${fy}-${String((fy + 1) % 100).padStart(2, "0")} (${clash.code}). Edit that one.`, "TAX_DECLARATION_EXISTS");
+  }
+}
+
+/** Income-tax declarations: the regime and, for the old regime, what the employee invests and pays (Payroll → Tax Declarations). */
+const taxDeclarations = define("hr-tax-declarations", "Tax declaration", {
+  model: TaxDeclaration,
+  autoCode: { field: "code", prefix: "ITD", entityType: "HR_TAX_DECLARATION" },
+  fields: {
+    code: optionalCode,
+    employeeId: z.string({ error: "Choose the employee" }).trim().min(1, "Choose the employee"),
+    financialYear: z.coerce.number({ error: "Enter the year the financial year starts" }).int().min(2015, "Enter the year the financial year starts, e.g. 2026").max(2100),
+    regime: z.enum(TAX_REGIMES).default("NEW"),
+    rentPaid: money,
+    metroCity: z.coerce.boolean().default(false),
+    sec80C: money,
+    sec80CCD1B: money,
+    sec80D: money,
+    sec80E: money,
+    sec80G: money,
+    sec80TTA: money,
+    homeLoanInterest: money,
+    otherDeductions: money,
+    otherIncome: money,
+    previousEmployerSalary: money,
+    previousEmployerTds: money,
+    verified: z.coerce.boolean().default(false),
+    notes,
+    status,
+  },
+  searchFields: ["code"],
+  filterFields: { code: "code", regime: "regime" },
+  sortableFields: ["code", "financialYear", "createdAt"],
+  defaultSort: "createdAt",
+  defaultSortDir: "desc",
+  validateCreate: async (ctx, _side, input) => assertOneDeclaration(ctx, input.employeeId, input.financialYear),
+  validateUpdate: async (ctx, _side, before, input) =>
+    assertOneDeclaration(ctx, input.employeeId ?? before.employeeId, input.financialYear ?? before.financialYear, before._id),
+  toDocument: documentConverter({
+    refs: ["employeeId"],
+    money: ["rentPaid", "sec80C", "sec80CCD1B", "sec80D", "sec80E", "sec80G", "sec80TTA", "homeLoanInterest", "otherDeductions", "otherIncome", "previousEmployerSalary", "previousEmployerTds"],
+  }),
+});
+
 export const HR_RESOURCES: Record<string, ResourceDefinition> = {
   "hr-salary-structures": salaryStructures,
   "hr-salary-heads": salaryHeads,
   "hr-pt-slabs": ptSlabs,
+  "hr-tax-declarations": taxDeclarations,
   "hr-pay-components": payComponents,
   "hr-incentive-matrices": incentiveMatrices,
   "hr-departments": departments,

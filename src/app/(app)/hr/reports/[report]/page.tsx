@@ -22,6 +22,9 @@ import { formatMoney, formatQuantity } from "@/lib/format/number";
 import { IconArrowLeft, IconDownload, IconPrint, IconRefresh } from "@/components/icons";
 import Select from "@/components/ui/Select";
 
+/** Reports with an employee picker (the payload carries `people`). */
+const PER_PERSON = new Set(["form-16-leave-book", "pf-ledger", "tax-calculation-sheet"]);
+
 function lastMonth() {
   const d = new Date();
   d.setDate(1);
@@ -69,7 +72,8 @@ function HrReportView({ reportKey: key }: { reportKey: string }) {
   const needs = def.needs;
   const isBreakdown = key === "salary-breakdown";
   const ranged = key === "salary-register" || isBreakdown;
-  const isLeaveBook = key === "form-16-leave-book";
+  // Reports that can show one employee at a time; the report returns who can be chosen.
+  const isLeaveBook = PER_PERSON.has(key);
   const scope: Record<string, string | number> = ranged
     ? { from: monthParam(range.value.from), to: monthParam(range.value.to) }
     : needs === "month" ? { year: period.year, month: period.month } : needs === "year" ? { year: period.year } : needs === "period" ? { year: period.year, fy: financial ? 1 : 0 } : needs === "fy" ? { year: period.year, fy: 1 } : {};
@@ -245,7 +249,7 @@ function HrReportView({ reportKey: key }: { reportKey: string }) {
         )}
         {isLeaveBook && (
           <Select className="select" style={{ width: "auto", maxWidth: "18rem" }} value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} aria-label="Employee">
-            <option value="">All employees</option>
+            <option value="">{key === "tax-calculation-sheet" ? "First employee" : "All employees"}</option>
             {people.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.label}

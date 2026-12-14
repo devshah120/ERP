@@ -109,6 +109,14 @@ const dayHeader = (v: string | undefined): number | null => {
 };
 /** The header row of a month grid: an employee code column and at least 7 day columns. */
 const isGridHeader = (cells: string[]) => cells.some((c) => CODE_HEADERS.has(squash(c))) && cells.filter((c) => dayHeader(c) !== null).length >= 7;
+/** A punch grid's day column: "Day1 In", "Day 1 Out", "D1 In" or "1 In". */
+const punchHeader = (v: string | undefined): { day: number; side: "in" | "out" } | null => {
+  const m = /^(?:day|d)?(\d{1,2})(in|out)$/.exec(squash(v));
+  const n = m ? Number(m[1]) : 0;
+  return m && n >= 1 && n <= 31 ? { day: n, side: m[2] as "in" | "out" } : null;
+};
+/** The header row of a punch grid: an employee code column and In / Out columns for at least 7 days. */
+const isPunchGridHeader = (cells: string[]) => cells.some((c) => CODE_HEADERS.has(squash(c))) && cells.filter((c) => punchHeader(c) !== null).length >= 14;
 /** "Employee Code | E001 | …" opens an employee's block; a flat file's header row also names a Date column. */
 const opensBlock = (cells: string[]) => norm(cells[0]) === "employee code" && !cells.some((c) => norm(c) === "date");
 const isBlockHeading = (cells: string[]) => cells.some((c) => norm(c) === "date") && cells.some((c) => ["status", "in", "check in"].includes(norm(c)));
@@ -121,6 +129,8 @@ const isBlockHeading = (cells: string[]) => cells.some((c) => norm(c) === "date"
  *  - flat (the daily template and older monthly files): the first line is the header row.
  */
 export function readAttendanceGrid(grid: ParsedGrid, month?: { year: number; month: number }): ParsedSheet {
+  const punchHead = grid.rows.slice(0, 10).find((r) => isPunchGridHeader(r.cells));
+  if (punchHead) return readPunchGrid(grid, punchHead, month);
   const gridHead = grid.rows.slice(0, 10).find((r) => isGridHeader(r.cells));
   if (gridHead) return readMonthGrid(grid, gridHead, month);
   if (!grid.rows.some((r) => opensBlock(r.cells))) {
@@ -170,17 +180,57 @@ export function readAttendanceGrid(grid: ParsedGrid, month?: { year: number; mon
  * reported once instead of for every day.
  */
 function readMonthGrid(grid: ParsedGrid, head: ParsedGrid["rows"][number], fallback?: { year: number; month: number }): ParsedSheet {
+  const dayCols = head.cells.map((c, i) => ({ day: dayHeader(c), i })).filter((c): c is { day: number; i: number } => c.day !== null);
+  const rows = readGridRows(grid, head, fallback, dayCols.map((c) => c.day), (cell, day) => ({ Status: cell(dayCols.find((c) => c.day === day)!.i) }));
+  return { headers: ["Employee Code", "Date", "Status"], rows };
+}
+
+/**
+ * A punch grid (EmpCode | EmployeeName | AttMonth | AttYear | Day1 In | Day1 Out | … | Day31 Out) as one line
+ * per employee per day. The In cell holds the check-in time, or a status / leave code for the day (WO, HO, A,
+ * HD1, CL…) with Out left blank: letters (and one digit, as in HD1) are a code, anything else a time.
+ */
+function readPunchGrid(grid: ParsedGrid, head: ParsedGrid["rows"][number], fallback?: { year: number; month: number }): ParsedSheet {
+  const cols = new Map<number, { in: number; out: number }>();
+  head.cells.forEach((c, i) => {
+    const p = punchHeader(c);
+    if (!p) return;
+    const at = cols.get(p.day) ?? { in: -1, out: -1 };
+    at[p.side] = i;
+    cols.set(p.day, at);
+  });
+  const rows = readGridRows(grid, head, fallback, [...cols.keys()], (cell, day) => {
+    const at = cols.get(day)!;
+    const first = cell(at.in);
+    const isCode = /^[a-z]+\d?$/i.test(first);
+    return { Status: isCode ? first : "", In: isCode ? "" : first, Out: cell(at.out) };
+  });
+  return { headers: ["Employee Code", "Date", "Status", "In", "Out"], rows };
+}
+
+/**
+ * The rows of a month-wide grid: one line per employee per day, with the Date built from AttMonth / AttYear
+ * (else the month being imported) and the day's cells from `dayCells`. Days past the end of the month are
+ * dropped; a row whose month can't be read gives one line with no Date, so the problem is reported once.
+ */
+function readGridRows(
+  grid: ParsedGrid,
+  head: ParsedGrid["rows"][number],
+  fallback: { year: number; month: number } | undefined,
+  days: number[],
+  dayCells: (cell: (i: number) => string, day: number) => Record<string, string>
+): ParsedSheet["rows"] {
   const at = (names: string[]) => head.cells.findIndex((c) => names.includes(squash(c)));
   const codeCol = head.cells.findIndex((c) => CODE_HEADERS.has(squash(c)));
   const monthCol = at(["attmonth", "month", "mm"]);
   const yearCol = at(["attyear", "year", "yyyy"]);
-  const dayCols = head.cells.map((c, i) => ({ day: dayHeader(c), i })).filter((c): c is { day: number; i: number } => c.day !== null);
   const pad = (n: number) => String(n).padStart(2, "0");
   const rows: ParsedSheet["rows"] = [];
   for (const r of grid.rows.filter((x) => x.rowNumber > head.rowNumber)) {
     const cell = (i: number) => (i >= 0 ? (r.cells[i] ?? "").trim() : "");
     const code = cell(codeCol);
-    if (!code && dayCols.every((c) => !cell(c.i))) continue; // a blank line
+    const perDay = days.map((day) => ({ day, cells: dayCells(cell, day) }));
+    if (!code && perDay.every((d) => Object.values(d.cells).every((v) => !v))) continue; // a blank line
     const m = Number(cell(monthCol) || fallback?.month);
     const y = Number(cell(yearCol) || fallback?.year);
     if (!(m >= 1 && m <= 12 && y >= 2000 && y <= 2100)) {
@@ -188,12 +238,12 @@ function readMonthGrid(grid: ParsedGrid, head: ParsedGrid["rows"][number], fallb
       continue;
     }
     const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    for (const { day, i } of dayCols) {
-      if (day > last) continue;
-      rows.push({ rowNumber: r.rowNumber, cells: { "Employee Code": code, Date: `${pad(day)}-${pad(m)}-${y}`, Status: cell(i), [GRID_LINE]: "1" } });
+    for (const d of perDay) {
+      if (d.day > last) continue;
+      rows.push({ rowNumber: r.rowNumber, cells: { "Employee Code": code, Date: `${pad(d.day)}-${pad(m)}-${y}`, ...d.cells, [GRID_LINE]: "1" } });
     }
   }
-  return { headers: ["Employee Code", "Date", "Status"], rows };
+  return rows;
 }
 
 const STATUS_WORDS: Record<string, string> = {
@@ -296,17 +346,19 @@ export interface ImportTarget {
   /** Rows identical to what is already saved are left out (the default); false saves them again. */
   skipDuplicates?: boolean;
   /**
-   * Monthly template only: "grid" (default) is the status grid, Day1 … Day31; "punches" is a list, one row
-   * per employee per day with In / Out. Uploads are read whichever layout they are in.
+   * Monthly template only: "grid" (default) is the status grid, Day1 … Day31; "punches" is the punch grid,
+   * Day1 In / Day1 Out … Day31 Out. Uploads are read whichever layout they are in.
    */
   layout?: "grid" | "punches";
 }
 
-/** The monthly "punches" template: the daily columns with the weekday after the date. */
-const PUNCH_COLUMNS: Column[] = [
-  ...COLUMNS.slice(0, 3),
-  { header: "Day", required: false, calculated: true, hint: "Weekday, for your reference only — ignored on import." },
-  ...COLUMNS.slice(3),
+/** The monthly punch grid: one row per employee, an In and an Out column per day. */
+const PUNCH_GRID_COLUMNS = (): Column[] => [
+  ...GRID_COLUMNS.slice(0, 4),
+  ...Array.from({ length: GRID_DAYS }, (_, i) => [
+    { header: `Day${i + 1} In`, required: false, hint: "Check-in HH:mm (09:30), or a status / leave code for the day (WO, HO, A, HD1, CL…) with Out left blank." },
+    { header: `Day${i + 1} Out`, required: false, hint: "Check-out HH:mm (18:30). Earlier than In = night shift." },
+  ]).flat(),
 ];
 
 interface DayEntry {
@@ -422,7 +474,7 @@ async function plan(ctx: AuthContext, t: ImportTarget, sheet: ParsedSheet): Prom
       // A month grid has a cell for every day: a blank one outside the employee's time on the rolls, or
       // after today, is simply not a day to import; an unknown employee or month is reported once.
       const when = parseDay(get("Date"));
-      if (!get("Status") && emp && when && (!employedOn(emp, when) || when > today)) continue;
+      if (!get("Status") && !get("In") && !get("Out") && emp && when && (!employedOn(emp, when) || when > today)) continue;
       if (!emp || !when) {
         if (reported.has(line.rowNumber)) continue;
         reported.add(line.rowNumber);
@@ -823,8 +875,7 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
   const records = await Attendance.find({ businessId: ctx.businessId, date: { $gte: start, $lte: end }, employeeId: { $in: employees.map((e) => new Types.ObjectId(String(e._id))) } }).lean<AnyDoc[]>();
   const saved = new Map(records.map((r) => [`${r.employeeId}:${dayKey(toDay(r.date))}`, r]));
 
-  // The punches list leaves Status blank wherever the In / Out times decide it (a working day not yet
-  // marked, or a present / half day saved with times), so typing new times is enough.
+  // The punch grid shows a day's times wherever they decide its status, else its status code.
   const punches = t.kind === "monthly" && t.layout === "punches";
   const rounding = roundingOf(policy);
   const people = employees.map((e) => {
@@ -842,17 +893,14 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
           ? { status: rec.status ? codeOf(rec.status as string, rec.presentHalf as string) : "", checkIn: rec.checkIn ?? "", checkOut: rec.checkOut ?? "", worked: span(rec.workedMinutes ?? 0), late: span(rec.lateMinutes ?? 0), notes: rec.notes ?? "" }
           : { status: kind === "HOLIDAY" ? "HO" : kind === "WEEKLY_OFF" ? "WO" : punches ? "" : "P", checkIn: "", checkOut: "", worked: "", late: "", notes: "" },
       });
-      // Blank where typing times should decide the status, so an unchanged row still changes nothing: a day
-      // whose saved status is what its times give, and a present day saved without times unless a blank row
-      // would mark it absent. A status set by hand (a half day despite full hours) stays written.
+      // Status blank (the times decide it) where the saved status is what its times give, so an unchanged
+      // file changes nothing; a status set by hand (a half day despite full hours) stays written.
       const cells = list[list.length - 1].cells;
-      if (punches && rec) {
-        if (rec.checkIn && rec.checkOut) {
-          const rule = ruleOn(shift, d);
-          const fromTimes = dayStatusFromHours(policy, statusFromHours(rule, computeTimes(rule, rec.checkIn, rec.checkOut, rounding).workedMinutes));
-          const half = fromTimes === "HALF_DAY" ? halfFromTimes(rule, rec.checkIn, rec.checkOut) : "";
-          if (fromTimes === rec.status && (!half || half === (rec.presentHalf ?? ""))) cells.status = "";
-        } else if (rec.status === "PRESENT" && !policy.importBlankAsAbsent) cells.status = "";
+      if (punches && rec && rec.checkIn && rec.checkOut) {
+        const rule = ruleOn(shift, d);
+        const fromTimes = dayStatusFromHours(policy, statusFromHours(rule, computeTimes(rule, rec.checkIn, rec.checkOut, rounding).workedMinutes));
+        const half = fromTimes === "HALF_DAY" ? halfFromTimes(rule, rec.checkIn, rec.checkOut) : "";
+        if (fromTimes === rec.status && (!half || half === (rec.presentHalf ?? ""))) cells.status = "";
       }
     }
     return { code: String(e.employeeCode), name: String(e.name ?? ""), days: list };
@@ -871,11 +919,17 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
     grid.push(COLUMNS.map((c) => c.header));
     for (const p of people) for (const d of p.days) grid.push([p.code, p.name, dmy(d.key), d.cells.status, d.cells.checkIn, d.cells.checkOut, d.cells.worked, d.cells.late, d.cells.notes]);
   } else if (punches) {
-    grid.push(PUNCH_COLUMNS.map((c) => c.header));
+    grid.push(PUNCH_GRID_COLUMNS().map((c) => c.header));
     for (const p of people) {
-      for (const d of p.days) {
-        grid.push([p.code, p.name, dmy(d.key), WEEKDAYS[d.date.getUTCDay()], d.cells.status, d.cells.checkIn, d.cells.checkOut, d.cells.worked, d.cells.late, d.cells.notes]);
-      }
+      // A day's In / Out: its times when they decide the status, else its status code in In.
+      const byDay = new Map(p.days.map((d) => [d.date.getUTCDate(), d.cells.status ? [d.cells.status, ""] : [d.cells.checkIn, d.cells.checkOut]]));
+      const blank = new Set<number>();
+      const cells = Array.from({ length: GRID_DAYS }, (_, i) => {
+        if (!byDay.has(i + 1)) blank.add(i + 1);
+        return byDay.get(i + 1) ?? ["", ""];
+      }).flat();
+      grid.push([p.code, p.name, String(t.month), String(t.year), ...cells]);
+      offRolls.push(blank);
     }
   } else {
     grid.push(GRID_COLUMNS.map((c) => c.header));
@@ -912,13 +966,12 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
         ]
       : punches
       ? [
-          "One row per employee per day of the month, for updating In and Out punches. Keep the header row exactly as it is — columns are matched by header name.",
-          "In / Out are filled with the punches already saved. Type the times that are missing or wrong, HH:mm 24-hour (09:30, 18:30); an Out earlier than In is a night shift.",
-          "Status is left blank wherever the times decide it: on import it is worked out from In and Out against the employee's shift (present, half day 1st / 2nd half, absent). Write a Status only to fix the day yourself (P, A, HD, HD1, HD2, OD); a Status written next to times wins over them, so clear it when the times should decide.",
-          `WO weekly off and HO holiday are filled in from the calendar; leave them, or type times over them if the employee worked that day. ${blankRule}`,
-          "Worked and Late are calculated by the system from In / Out and the shift; they are shown for reference and ignored on import.",
-          LEAVE_LINE,
-          "Delete the rows you don't want to change; rows identical to what is saved are skipped. Days on approved leave are never overwritten.",
+          "The Data sheet has one row per employee and two columns per day: Day1 In, Day1 Out … Day31 Out. Keep the header row exactly as it is.",
+          "Type check-in and check-out times as HH:mm, 24-hour (09:30, 18:30); an Out earlier than In is a night shift. The day's status is worked out from the times against the employee's shift: present, half day (1st / 2nd half) or absent.",
+          "Days are filled with what is already saved: the punches where they decide the day, otherwise the day's code in its In cell with Out blank (P, A, HD, HD1, HD2, OD, WO weekly off, HO holiday, or a leave code). Overwrite a code with times to set the punches; a code keeps a day's saved times.",
+          `Grey cells are not days of the month or of the employee's time on the rolls; leave them blank. ${policy.importBlankAsAbsent ? "Any other day with both cells blank is marked A (absent), as Attendance Settings say." : "Any other day with both cells blank is left as it is."}`,
+          LEAVE_LINE + " Write the code in the day's In cell.",
+          "Delete an employee's row to leave them out; days identical to what is saved are skipped. Days on approved leave are never overwritten.",
           "Only a finished month can be imported; the month still running is entered day by day on Daily attendance.",
         ]
       : [
@@ -938,17 +991,18 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
   const hdr = 4 + lines.length;
   info.getRow(hdr).values = ["Column", "Required", "Notes"];
   info.getRow(hdr).font = { bold: true };
-  const described = t.kind === "daily" ? COLUMNS : punches ? PUNCH_COLUMNS : [...GRID_COLUMNS.slice(0, 4), { ...GRID_COLUMNS[4], header: `Day1 … Day${GRID_DAYS}` }];
+  const described = t.kind === "daily" ? COLUMNS : punches ? [...GRID_COLUMNS.slice(0, 4), ...PUNCH_GRID_COLUMNS().slice(4, 6).map((c) => ({ ...c, header: c.header.endsWith("In") ? "Day1 In … Day31 In" : "Day1 Out … Day31 Out" }))] : [...GRID_COLUMNS.slice(0, 4), { ...GRID_COLUMNS[4], header: `Day1 … Day${GRID_DAYS}` }];
   described.forEach((c, i) => (info.getRow(hdr + 1 + i).values = [c.header, c.required ? "Yes" : "No", c.hint]));
 
   const data = wb.addWorksheet("Data");
-  const columns = t.kind === "daily" ? COLUMNS : punches ? PUNCH_COLUMNS : GRID_COLUMNS;
-  const widths = t.kind === "daily" || punches ? columns.map((c) => Math.min(28, Math.max(10, c.header.length + 4))) : [12, 24, 10, 9, ...Array<number>(GRID_DAYS).fill(6.5)];
+  const columns = t.kind === "daily" ? COLUMNS : punches ? PUNCH_GRID_COLUMNS() : GRID_COLUMNS;
+  const widths =
+    t.kind === "daily" ? columns.map((c) => Math.min(28, Math.max(10, c.header.length + 4))) : [12, 24, 10, 9, ...Array<number>(punches ? GRID_DAYS * 2 : GRID_DAYS).fill(punches ? 9.5 : 6.5)];
   widths.forEach((w, i) => (data.getColumn(i + 1).width = w));
   // Text columns, so Excel keeps a date as typed and a time as 09:30 instead of turning it into a serial number.
   columns.forEach((_c, i) => (data.getColumn(i + 1).numFmt = "@"));
   const fill = (argb: string) => ({ type: "pattern" as const, pattern: "solid" as const, fgColor: { argb } });
-  const statusList = { type: "list" as const, allowBlank: true, showErrorMessage: false, formulae: [t.kind === "daily" || punches ? '"P,A,HD,HD1,HD2,OD,WO,HO,L"' : '"P,A,HD,HD1,HD2,OD,W,HO,L"'] };
+  const statusList = { type: "list" as const, allowBlank: true, showErrorMessage: false, formulae: [t.kind === "daily" ? '"P,A,HD,HD1,HD2,OD,WO,HO,L"' : '"P,A,HD,HD1,HD2,OD,W,HO,L"'] };
   grid.forEach((cells, i) => {
     const row = data.getRow(i + 1);
     row.values = cells;
@@ -962,9 +1016,16 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
       return;
     }
     if (punches) {
-      row.getCell(5).dataValidation = statusList;
-      // Weekly offs and holidays greyed, so the working days stand out.
-      if (cells[4] === "WO" || cells[4] === "HO") for (let c = 3; c <= 5; c++) row.getCell(c).fill = fill("FFF1F3F6");
+      for (let d = 1; d <= GRID_DAYS; d++) {
+        const inCell = row.getCell(3 + d * 2);
+        const outCell = row.getCell(4 + d * 2);
+        // Off the rolls: grey. A weekly off / holiday: shaded, so the working days stand out.
+        const shade = offRolls[i - 1].has(d) ? "FFE4E7EC" : ["WO", "W", "HO"].includes(String(inCell.value ?? "")) ? "FFF1F3F6" : "";
+        if (shade) {
+          inCell.fill = fill(shade);
+          outCell.fill = fill(shade);
+        }
+      }
       return;
     }
     for (let d = 1; d <= GRID_DAYS; d++) {
@@ -974,7 +1035,10 @@ export async function attendanceImportTemplate(ctx: AuthContext, t: ImportTarget
     }
   });
   if (punches) {
-    data.views = [{ state: "frozen", xSplit: 3, ySplit: 1 }];
+    data.views = [{ state: "frozen", xSplit: 2, ySplit: 1 }];
+    // The weekday of each day, as a note on its In header.
+    for (const d of days) data.getCell(1, 3 + d.getUTCDate() * 2).note = `${WEEKDAYS[d.getUTCDay()]} ${dmy(dayKey(d))}`;
+    for (let d = lastDay + 1; d <= GRID_DAYS; d++) data.getCell(1, 3 + d * 2).note = `${MONTH_LONG[t.month - 1]} has ${lastDay} days`;
   } else if (t.kind === "daily") {
     data.views = [{ state: "frozen", ySplit: 1 }];
     // Room to add rows under the list with the same drop-down.

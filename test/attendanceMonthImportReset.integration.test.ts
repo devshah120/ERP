@@ -162,7 +162,7 @@ describe("Monthly attendance: month grid import sheet and month reset", () => {
     expect(preview.rows.map((r) => r.values.Date)).toEqual([dmy(key(4)), dmy(key(4))]);
   });
 
-  it("builds an In & Out list for the month and imports typed punches, the status worked out from them", async () => {
+  it("builds an In & Out grid for the month and imports typed punches, the status worked out from them", async () => {
     const { attendanceImportTemplate, readAttendanceGrid, previewAttendanceImport, commitAttendanceImport } = await import("@/lib/hr/attendanceImport");
     const { parseImportGrid } = await import("@/lib/import/service");
     const { Attendance } = await import("@/models/hr");
@@ -171,38 +171,50 @@ describe("Monthly attendance: month grid import sheet and month reset", () => {
     const t = await attendanceImportTemplate(ctx, target, "csv");
     expect(t.filename).toContain("in-out");
     const lines = t.buffer.toString("utf8").replace(/^﻿/, "").trim().split("\r\n");
-    expect(lines[0]).toBe("Employee Code,Employee Name,Date,Day,Status,In,Out,Worked,Late,Note");
-    expect(lines).toHaveLength(1 + daysInMonth * 2);
+    const dayCols = Array.from({ length: 31 }, (_, i) => [`Day${i + 1} In`, `Day${i + 1} Out`]).flat();
+    expect(lines[0]).toBe(["EmpCode", "EmployeeName", "AttMonth", "AttYear", ...dayCols].join(","));
+    expect(lines).toHaveLength(3);
+    const inAt = (d: number) => 4 + (d - 1) * 2;
+    const rowOf = (code: string) => lines.findIndex((l) => l.startsWith(`${code},`));
 
-    // The 4th was made a half day by hand despite 09:30–18:45: times shown and the status kept, as the times would say present.
-    const row = (code: string, d: number) => lines.findIndex((l) => l.startsWith(`${code},`) && l.includes(`,${dmy(key(d))},`));
-    const fourth = lines[row("EMP-V-2", 4)].split(",");
-    expect(fourth[4]).toMatch(/^HD/);
-    expect(fourth.slice(5, 7)).toEqual(["09:30", "18:45"]);
-    // The grid import saved plain P days: their Status is blank, so typed times decide it.
-    const working = Array.from({ length: daysInMonth }, (_, i) => i + 1).filter((d) => d > 4 && lines[row("EMP-V-1", d)].split(",")[4] === "");
-    expect(working.length).toBeGreaterThan(1);
-    const [full, short] = working;
-    const type = (d: number, inT: string, outT: string) => {
-      const cells = lines[row("EMP-V-1", d)].split(",");
-      cells[5] = inT;
-      cells[6] = outT;
-      lines[row("EMP-V-1", d)] = cells.join(",");
-    };
-    type(full, "09:00", "18:30");
-    type(short, "09:00", "13:30");
+    // The 4th was made a half day by hand despite 09:30–18:45: its code in In, Out blank (the times are kept).
+    const b = lines[rowOf("EMP-V-2")].split(",");
+    expect(b[inAt(4)]).toMatch(/^HD/);
+    expect(b[inAt(4) + 1]).toBe("");
+    // Days past the month's end are blank.
+    expect(b.slice(inAt(daysInMonth + 1)).every((c) => c === "")).toBe(true);
+
+    // Asha's plain P days (saved without times): type punches over two of them.
+    const a = lines[rowOf("EMP-V-1")].split(",");
+    const pDays = Array.from({ length: daysInMonth }, (_, i) => i + 1).filter((d) => d > 4 && a[inAt(d)] === "P");
+    expect(pDays.length).toBeGreaterThan(2);
+    const [full, half, absent] = pDays;
+    [a[inAt(full)], a[inAt(full) + 1]] = ["09:00", "18:30"];
+    [a[inAt(half)], a[inAt(half) + 1]] = ["09:00", "13:30"];
+    a[inAt(absent)] = "A";
+    lines[rowOf("EMP-V-1")] = a.join(",");
 
     const sheet = readAttendanceGrid(await parseImportGrid(csvFile(lines)), { year, month });
+    expect(sheet.rows).toHaveLength(daysInMonth * 2);
     const preview = await previewAttendanceImport(ctx, target, sheet);
-    expect(preview.errorRows).toBe(0);
+    expect(preview.rows.flatMap((r) => r.errors)).toEqual([]);
     await commitAttendanceImport(ctx, target, sheet);
 
-    const saved = async (d: number) => Attendance.findOne({ businessId, employeeId: empA, date: toDay(key(d)) }).lean<{ status: string; checkIn: string; checkOut: string }>();
+    const saved = async (d: number) => Attendance.findOne({ businessId, employeeId: empA, date: toDay(key(d)) }).lean<Record<string, unknown>>();
     expect(await saved(full)).toMatchObject({ status: "PRESENT", checkIn: "09:00", checkOut: "18:30" });
     // 4½ hours: a half day, present in the 1st half.
-    expect(await saved(short)).toMatchObject({ status: "HALF_DAY", presentHalf: "FIRST", checkIn: "09:00", checkOut: "13:30" });
-    // Untouched rows changed nothing: the half day keeps its times.
+    expect(await saved(half)).toMatchObject({ status: "HALF_DAY", presentHalf: "FIRST", checkIn: "09:00", checkOut: "13:30" });
+    expect(await saved(absent)).toMatchObject({ status: "ABSENT" });
+    // Untouched days changed nothing: the hand-made half day keeps its times.
     expect(await Attendance.findOne({ businessId, employeeId: empB, date: toDay(key(4)) }).lean()).toMatchObject({ status: "HALF_DAY", checkIn: "09:30", checkOut: "18:45" });
+
+    // Downloaded again, the typed days show their times; uploading it unchanged saves nothing.
+    const again = (await attendanceImportTemplate(ctx, target, "csv")).buffer.toString("utf8").replace(/^﻿/, "").trim().split("\r\n");
+    const a2 = again[again.findIndex((l) => l.startsWith("EMP-V-1,"))].split(",");
+    expect([a2[inAt(full)], a2[inAt(full) + 1]]).toEqual(["09:00", "18:30"]);
+    const unchanged = await previewAttendanceImport(ctx, target, readAttendanceGrid(await parseImportGrid(csvFile(again)), { year, month }));
+    expect(unchanged.errorRows).toBe(0);
+    expect(unchanged.rows.every((r) => !r.summary || !r.summary.startsWith("Replaces"))).toBe(true);
   });
 
   it("counts, then resets one employee's month, keeping approved leave", async () => {

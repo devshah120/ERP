@@ -14,7 +14,7 @@ const HINT: Record<"daily" | "monthly", string> = {
 /** The two monthly templates; an upload in either layout is read the same way. */
 const LAYOUTS = [
   { id: "grid", label: "Status grid", hint: "A status per day (Day1 … Day31)." },
-  { id: "punches", label: "In & Out list", hint: "One row per employee per day with In / Out, filled with the saved punches. Status is worked out from the times." },
+  { id: "punches", label: "In & Out grid", hint: "One row per employee with an In and an Out column per day (Day1 In, Day1 Out …), filled with the saved punches. Status is worked out from the times." },
 ] as const;
 type Layout = (typeof LAYOUTS)[number]["id"];
 

@@ -12,6 +12,7 @@ const target = z.object({
   year: z.coerce.number().int().min(2000).max(2100).optional(),
   month: z.coerce.number().int().min(1).max(12).optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  layout: z.enum(["grid", "punches"]).optional(),
 });
 
 /** Who is importing what: the daily date or the month, and the permission of the screen it belongs to. */
@@ -27,7 +28,7 @@ export function importTarget(req: NextRequest, source: Record<string, unknown>):
     return { ctx, target: { kind, date, year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) } };
   }
   if (!parsed.data.year || !parsed.data.month) throw AppError.badRequest("Choose the month to import", "BAD_IMPORT_TARGET");
-  return { ctx, target: { kind, year: parsed.data.year, month: parsed.data.month } };
+  return { ctx, target: { kind, year: parsed.data.year, month: parsed.data.month, layout: parsed.data.layout } };
 }
 
 /** The uploaded file (form field "file": vertical, flat or Day1…Day31 month grid) and the target fields, parsed. */

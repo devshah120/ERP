@@ -94,7 +94,7 @@ export default function HeaderThemePicker({
       <div className="hthOptions">
         <div className="hthOption">
           <span className="hthOptionLabel">Effect amount</span>
-          <div className="hthSegment" role="radiogroup" aria-label="Effect amount">
+          <div className="segmented" role="radiogroup" aria-label="Effect amount">
             {INTENSITIES.map((i) => (
               <button
                 key={i.id}

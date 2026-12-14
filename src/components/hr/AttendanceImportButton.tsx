@@ -11,6 +11,13 @@ const HINT: Record<"daily" | "monthly", string> = {
   monthly: "A finished month as a grid: one row per employee and a column per day (Day1 … Day31), a status in each day (P, A, HD, OD, W, HO). The month still running is entered on Daily attendance.",
 };
 
+/** The two monthly templates; an upload in either layout is read the same way. */
+const LAYOUTS = [
+  { id: "grid", label: "Status grid", hint: "A status per day (Day1 … Day31)." },
+  { id: "punches", label: "In & Out list", hint: "One row per employee per day with In / Out, filled with the saved punches. Status is worked out from the times." },
+] as const;
+type Layout = (typeof LAYOUTS)[number]["id"];
+
 /** The latest month that has finished, for the dialog to open on when the screen shows the running one. */
 function lastFinishedMonth(year: number, month: number) {
   const now = new Date();
@@ -32,9 +39,10 @@ export default function AttendanceImportButton(
   const { hasPermission } = useAuth();
   const [open, setOpen] = useState(false);
   const [period, setPeriod] = useState(props.kind === "monthly" ? lastFinishedMonth(props.year, props.month) : { year: 0, month: 0 });
+  const [layout, setLayout] = useState<Layout>("grid");
   if (!hasPermission(props.kind === "daily" ? "hr-attendance.edit" : "hr-attendance-monthly.edit")) return null;
 
-  const extra: Record<string, string> = props.kind === "daily" ? { kind: "daily", date: props.date } : { kind: "monthly", year: String(period.year), month: String(period.month) };
+  const extra: Record<string, string> = props.kind === "daily" ? { kind: "daily", date: props.date } : { kind: "monthly", year: String(period.year), month: String(period.month), layout };
   return (
     <>
       <button
@@ -63,9 +71,19 @@ export default function AttendanceImportButton(
                 <>
                   <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>Month</span>
                   <MonthPicker year={period.year} month={period.month} onChange={setPeriod} />
+                  <span style={{ fontSize: "0.8125rem", fontWeight: 600, marginLeft: "0.5rem" }}>Template</span>
+                  <span className="segmented" role="radiogroup" aria-label="Template layout">
+                    {LAYOUTS.map((l) => (
+                      <button key={l.id} type="button" role="radio" aria-checked={layout === l.id} data-selected={layout === l.id} title={l.hint} onClick={() => setLayout(l.id)}>
+                        {l.label}
+                      </button>
+                    ))}
+                  </span>
                 </>
               )}
-              <span style={{ fontSize: "0.75rem", color: "var(--text-muted, #667085)" }}>{HINT[props.kind]}</span>
+              <span style={{ fontSize: "0.75rem", color: "var(--text-muted, #667085)" }}>
+                {props.kind === "monthly" && layout === "punches" ? `${LAYOUTS[1].hint} Only a finished month can be imported.` : HINT[props.kind]}
+              </span>
             </>
           }
           onClose={() => setOpen(false)}

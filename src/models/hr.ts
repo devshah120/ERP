@@ -127,33 +127,6 @@ export const Shift = defineMasterModel("Shift", {
 });
 
 /**
- * Shift Rotation: an employee works `shift1Id`, then `shift2Id`, … (blank
- * slots skipped), changing every `rotateEveryDays` days, counted from
- * `fromDate`, until `toDate` (null = open-ended). On a day covered by a
- * rotation it replaces the employee's own shift; where rotations overlap the
- * one starting latest wins, so a new rotation takes over from an old one
- * without editing it. See `ruleOn()` in src/lib/hr/calendar.ts.
- */
-export const ShiftRotation = defineMasterModel(
-  "ShiftRotation",
-  {
-    employeeId: { type: Schema.Types.ObjectId, ref: "Employee", required: true },
-    shift1Id: { type: Schema.Types.ObjectId, ref: "Shift", required: true },
-    shift2Id: { type: Schema.Types.ObjectId, ref: "Shift", default: null },
-    shift3Id: { type: Schema.Types.ObjectId, ref: "Shift", default: null },
-    shift4Id: { type: Schema.Types.ObjectId, ref: "Shift", default: null },
-    rotateEveryDays: { type: Number, default: 7, min: 1 },
-    fromDate: { type: Date, required: true },
-    toDate: { type: Date, default: null },
-    notes: { type: String, trim: true },
-  },
-  { indexes: [{ employeeId: 1, fromDate: -1 }, { fromDate: 1, toDate: 1 }] }
-);
-
-/** The slots of a rotation in order. */
-export const ROTATION_SHIFT_FIELDS = ["shift1Id", "shift2Id", "shift3Id", "shift4Id"] as const;
-
-/**
  * A set of holidays for a group of employees, e.g. a state or a site. An
  * employee follows their own calendar (Employee.holidayCalendarId) or, with
  * none, the default one. Holidays on no calendar apply to everyone.
@@ -272,9 +245,13 @@ export const OvertimeSetting = defineMasterModel(
 /** How an OT-applicable employee is rewarded for overtime: paid with salary, or credited as leave (comp-off). */
 export const OT_APPLICABLE_AS = ["OVERTIME", "LEAVE"] as const;
 
+/** What an OT Day Matrix's slabs are read against: each day's overtime, or the month's total. */
+export const OT_MATRIX_PERIODS = ["DAY", "MONTH"] as const;
+
 /**
- * OT Day Matrix: turns a day's overtime hours into OT days (e.g. 4 h → ½ day, 8 h → 1 day), the
- * highest slab reached counting. Assigned on the employee form; OT days are paid (OT applicable as
+ * OT Day Matrix: turns overtime hours into OT days (e.g. 4 h → ½ day, 8 h → 1 day), the highest
+ * slab reached counting. `period` DAY reads each day's overtime and adds the days up; MONTH reads
+ * the month's overtime once. Assigned on the employee form; OT days are paid (OT applicable as
  * Overtime) or credited to `leaveTypeId` (as Leave). See src/lib/hr/overtime.ts.
  */
 export const OtDayMatrix = defineMasterModel(
@@ -282,11 +259,12 @@ export const OtDayMatrix = defineMasterModel(
   {
     code: { type: String, required: true, trim: true, uppercase: true },
     name: { type: String, required: true, trim: true },
+    period: { type: String, enum: OT_MATRIX_PERIODS, default: "DAY" },
     slabs: {
       type: [
         new Schema(
           {
-            /** At least this many overtime hours in a day… */
+            /** At least this many overtime hours in a day (period MONTH: in the month)… */
             minHours: { type: Number, required: true, min: 0 },
             /** …earn this many OT days. */
             otDays: { type: Number, required: true, min: 0 },
@@ -360,6 +338,13 @@ export const Employee = defineMasterModel(
     uanNumber: { type: String, trim: true },
     pfNumber: { type: String, trim: true, uppercase: true },
     esiNumber: { type: String, trim: true },
+    /** PF / EPS nominee (EPF Form 2) and ESI family declaration. */
+    nomineeName: { type: String, trim: true },
+    nomineeRelation: { type: String, trim: true },
+    nomineeDateOfBirth: { type: Date, default: null },
+    nomineeAddress: { type: String, trim: true },
+    /** Share of the PF amount, in percent (100 = all). */
+    nomineeShare: { type: Number, min: 0, max: 100, default: 100 },
 
     salaryPaymentMode: { type: String, enum: SALARY_PAYMENT_MODES, default: "BANK" },
     bankName: { type: String, trim: true },
@@ -513,6 +498,44 @@ export const PtSlab = defineMasterModel("PtSlab", {
   februaryAmount: money,
   description: { type: String, trim: true },
 });
+
+/** NEW: the default regime (slabs only, standard deduction). OLD: with exemptions and Chapter VI-A deductions. */
+export const TAX_REGIMES = ["NEW", "OLD"] as const;
+
+/**
+ * An employee's income-tax declaration for one financial year (April–March,
+ * `financialYear` = the year it starts): the regime chosen and, for the old
+ * regime, the investments and payments declared. Amounts are for the whole
+ * year. The tax reports read the latest active one per employee and year.
+ */
+export const TaxDeclaration = defineMasterModel(
+  "TaxDeclaration",
+  {
+    code: { type: String, required: true, trim: true, uppercase: true },
+    employeeId: { type: Schema.Types.ObjectId, ref: "Employee", required: true },
+    financialYear: { type: Number, required: true },
+    regime: { type: String, enum: TAX_REGIMES, default: "NEW" },
+    /** Rent paid in the year and whether the city is a metro (HRA exemption, old regime). */
+    rentPaid: money,
+    metroCity: { type: Boolean, default: false },
+    sec80C: money,
+    sec80CCD1B: money,
+    sec80D: money,
+    sec80E: money,
+    sec80G: money,
+    sec80TTA: money,
+    homeLoanInterest: money,
+    otherDeductions: money,
+    /** Income besides this salary the employee asks to be taxed on here. */
+    otherIncome: money,
+    previousEmployerSalary: money,
+    previousEmployerTds: money,
+    /** Proofs checked by HR. */
+    verified: { type: Boolean, default: false },
+    notes: { type: String, trim: true },
+  },
+  { uniqueField: "code", indexes: [{ employeeId: 1, financialYear: 1 }] }
+);
 
 export const INCENTIVE_PERIODS = ["CALENDAR_YEAR", "FINANCIAL_YEAR"] as const;
 export const INCENTIVE_BASES = ["DAYS", "PERCENT"] as const;
@@ -909,6 +932,9 @@ const audit = {
 export const ATTENDANCE_STATUSES = ["PRESENT", "ABSENT", "HALF_DAY", "LEAVE", "HOLIDAY", "WEEKLY_OFF", "ON_DUTY"] as const;
 export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
 export const ATTENDANCE_SOURCES = ["MANUAL", "SELF", "LEAVE", "REQUEST"] as const;
+/** The halves of a shift: FIRST = start to the middle, SECOND = the middle to the end. */
+export const DAY_HALVES = ["FIRST", "SECOND"] as const;
+export type DayHalf = (typeof DAY_HALVES)[number];
 
 /** One row per employee per day. `date` is stored as UTC midnight of the calendar day. */
 const attendanceSchema = new Schema(
@@ -929,6 +955,13 @@ const attendanceSchema = new Schema(
     leaveApplicationId: { type: Schema.Types.ObjectId, ref: "LeaveApplication", default: null },
     /** Paid leave counts as paid; loss-of-pay leave does not. */
     leaveIsPaid: { type: Boolean, default: true },
+    /** A weekly off / holiday counted as leave by the sandwich rule: cancelling the leave puts it back to blank. */
+    leaveSandwich: { type: Boolean, default: false },
+    /**
+     * On a HALF_DAY: the half of the shift the employee was present (the other half was absent, or leave
+     * when the day comes from a half-day leave). Empty when not known (days saved before this was kept).
+     */
+    presentHalf: { type: String, enum: ["", ...DAY_HALVES], default: "" },
     notes: { type: String, trim: true, default: "" },
     ...audit,
   },
@@ -939,9 +972,9 @@ attendanceSchema.index({ businessId: 1, date: 1 });
 export const Attendance = defineModel("Attendance", attendanceSchema);
 
 /**
- * Day-wise Shift Roster: what one employee works on one day, set on
- * /hr/shifts/roster. It outranks shift rotations and the employee's own
- * shift for that day (`ruleOn()` in src/lib/hr/calendar.ts):
+ * Shift Rotation (day-wise): what one employee works on one day, set on the
+ * grid at /hr/shifts/roster. It replaces the employee's own shift for that
+ * day (`ruleOn()` in src/lib/hr/calendar.ts):
  * - `weeklyOff`: the day is a weekly off, whatever the shift says;
  * - `shiftId`: they work that shift, even on its usual weekly off;
  * - neither: the usual shift, only `workLocation` is recorded.
@@ -977,8 +1010,12 @@ const leaveApplicationSchema = new Schema(
     fromDate: { type: Date, required: true },
     toDate: { type: Date, required: true },
     halfDay: { type: Boolean, default: false },
-    /** Working days the leave covers (weekly offs and holidays excluded). */
+    /** On a half-day request: the half taken off (the employee works the other one). Empty for older requests. */
+    leaveHalf: { type: String, enum: ["", ...DAY_HALVES], default: "" },
+    /** Days the leave takes: its working days, plus any weekly offs / holidays the sandwich rule counts. */
     days: { type: Number, required: true, min: 0 },
+    /** Of `days`, weekly offs and holidays between leave days (Attendance Settings → Sandwich rule). Approval marks them too. */
+    sandwichDays: { type: Number, default: 0, min: 0 },
     reason: { type: String, trim: true, default: "" },
     status: { type: String, enum: LEAVE_STATUSES, default: "PENDING" },
     appliedByUserId: { type: Schema.Types.ObjectId, ref: "User", default: null },
@@ -1106,6 +1143,13 @@ const payrollRunSchema = new Schema(
     periodStart: { type: Date, required: true },
     periodEnd: { type: Date, required: true },
     status: { type: String, enum: PAYROLL_STATUSES, default: "DRAFT" },
+    /**
+     * Departments this run pays; empty = every employee of the month not already in another live run.
+     * A month can be paid in several runs (one per department), each approved and paid on its own.
+     */
+    departmentIds: { type: [Schema.Types.ObjectId], ref: "HrDepartment", default: [] },
+    /** The departments' names when the run was made, for lists and approvals. */
+    departmentNames: { type: [String], default: [] },
     employeeCount: { type: Number, default: 0 },
     totalGross: money,
     totalReimbursements: money,
@@ -1126,11 +1170,9 @@ const payrollRunSchema = new Schema(
   { timestamps: true }
 );
 payrollRunSchema.index({ businessId: 1, runNumber: 1 }, { unique: true });
-// One live run per month: a cancelled run frees the month for a fresh one.
-payrollRunSchema.index(
-  { businessId: 1, year: 1, month: 1 },
-  { unique: true, partialFilterExpression: { status: { $in: ["DRAFT", "APPROVED", "PAID"] } } }
-);
+// A month may have several live runs (one per department); the payslip index below keeps each employee in one of them.
+// The old unique { businessId, year, month } index is dropped by migrations/20261213-payroll-runs-per-department.mjs.
+payrollRunSchema.index({ businessId: 1, year: 1, month: 1, status: 1 });
 export const PayrollRun = defineModel("PayrollRun", payrollRunSchema);
 
 const payLineSchema = new Schema(
@@ -1230,7 +1272,15 @@ const payslipSchema = new Schema(
 );
 payslipSchema.index({ businessId: 1, payrollRunId: 1, employeeId: 1 }, { unique: true });
 payslipSchema.index({ businessId: 1, employeeId: 1, year: -1, month: -1 });
+// One live payslip per employee per month, whichever run (department) it is in.
+payslipSchema.index(
+  { businessId: 1, employeeId: 1, year: 1, month: 1 },
+  { unique: true, partialFilterExpression: { status: { $in: ["DRAFT", "APPROVED", "PAID"] } }, name: "one_live_payslip_per_month" }
+);
 export const Payslip = defineModel("Payslip", payslipSchema);
+
+/** Salary advance, staff loan, or a loan from the establishment's own PF trust. */
+export const LOAN_TYPES = ["ADVANCE", "LOAN", "PF_LOAN"] as const;
 
 /** REQUESTED → (approved) ACTIVE → CLOSED, or REJECTED; a request can be withdrawn (CANCELLED). */
 export const LOAN_STATUSES = ["REQUESTED", "ACTIVE", "CLOSED", "CANCELLED", "REJECTED"] as const;
@@ -1243,7 +1293,8 @@ const employeeLoanSchema = new Schema(
     businessId: { type: Schema.Types.ObjectId, ref: "Business", required: true },
     loanNumber: { type: String, required: true },
     employeeId: { type: Schema.Types.ObjectId, ref: "Employee", required: true },
-    loanType: { type: String, enum: ["ADVANCE", "LOAN"], default: "ADVANCE" },
+    /** PF_LOAN: a loan against the member's balance in the establishment's own (exempted) PF trust. */
+    loanType: { type: String, enum: LOAN_TYPES, default: "ADVANCE" },
     issueDate: { type: Date, required: true },
     amount: { type: Schema.Types.Decimal128, required: true },
     emiAmount: { type: Schema.Types.Decimal128, required: true },

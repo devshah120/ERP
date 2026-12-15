@@ -6,6 +6,7 @@ import { getAuthContext, requirePermission } from "@/lib/auth/context";
 import "@/models";
 import { labourIncentive, postLabourIncentive, labourIncentiveQuery, labourIncentivePostSchema } from "@/lib/hr/labourIncentive";
 import { buildExportResponse } from "@/lib/export/exporter";
+import { screenColumns } from "@/lib/export/shared";
 
 /** ?matrixId=&year=&month=[&payYear=&payMonth=&contractorId=]: each worker's days and extra wages; ?format=xlsx|csv downloads it. */
 export const GET = withApiHandler(async (req: NextRequest) => {
@@ -24,10 +25,12 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       {
         title: `Labour Incentive ${result.period.label}`,
         filterNote: `${result.matrix.name}: ${result.matrix.slabs.map((s) => `${s.minValue}${result.matrix.basis === "PERCENT" ? "%" : " days"} → ${s.incentiveDays} day(s)' wages`).join(", ")}. Paid with ${result.payout.label} wages.`,
-        columns: [
+        // `view`: the column on screen, so the file has the columns chosen there.
+        columns: screenColumns(
+          [
           { key: "contractor", label: "Contractor" },
-          { key: "workerCode", label: "Worker code" },
-          { key: "name", label: "Worker" },
+          { key: "workerCode", label: "Worker code", view: "worker" },
+          { key: "name", label: "Worker", view: "worker" },
           { key: "presentDays", label: "Present", type: "number" },
           { key: "halfDays", label: "Half days", type: "number" },
           { key: "weeklyOffs", label: "Weekly offs", type: "number" },
@@ -36,9 +39,11 @@ export const GET = withApiHandler(async (req: NextRequest) => {
           { key: "incentiveDays", label: "Incentive days", type: "number" },
           { key: "dayWage", label: "Day wage", type: "money" },
           { key: "amount", label: "Incentive", type: "money" },
-          { key: "postedAmount", label: "In wages", type: "money" },
-          { key: "postedIn", label: "Wages month" },
-        ],
+          { key: "postedAmount", label: "In wages", type: "money", view: "posted" },
+          { key: "postedIn", label: "Wages month", view: "posted" },
+          ],
+          sp
+        ),
         rows: result.rows.map((r) => ({ ...r, postedAmount: r.posted?.amount ?? "", postedIn: r.posted?.label ?? "" })),
         totals: { amount: result.totals.amount, postedAmount: result.totals.posted },
       },

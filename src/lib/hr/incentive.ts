@@ -4,13 +4,14 @@ import { z } from "zod";
 import { AppError } from "@/lib/errors/AppError";
 import { recordAudit } from "@/lib/services/auditService";
 import { toDecimal128 } from "@/lib/documents/decimal128";
-import { Attendance, IncentiveMatrix, PayComponent, PayrollRun, PayrollVariable } from "@/models/hr";
+import { Attendance, IncentiveMatrix, PayComponent, PayrollVariable } from "@/models/hr";
 import type { AuthContext } from "@/lib/auth/context";
 import { toDay, dayKey, eachDay, monthRange, loadCalendar, employeesDuring, dayKind, shiftFor } from "./calendar";
 import { summarizeMonth, type AttendanceRow, type MonthSummary, type ApprovedRun } from "./attendance";
 import { holdForApproval } from "@/lib/approvals/service";
 import { salaryForMonth } from "./history";
 import { employeeLabels, type AnyDoc } from "./common";
+import { monthPayrollState } from "./payrollLocks";
 import { monthLabel } from "./payroll";
 import { structureGross } from "./salaryStructureMath";
 
@@ -195,7 +196,7 @@ export async function attendanceIncentive(ctx: AuthContext, q: z.infer<typeof in
     salaryForMonth(ctx.businessId, emps, lastMonth.start, lastMonth.end),
     employeesDuring(ctx.businessId, payout.start, payout.end),
     incentiveComponent(ctx.businessId, false),
-    PayrollRun.findOne({ businessId: ctx.businessId, year: p.payoutYear, month: p.payoutMonth, status: { $ne: "CANCELLED" } }, { status: 1, runNumber: 1 }).lean<AnyDoc>(),
+    monthPayrollState(ctx.businessId, p.payoutYear, p.payoutMonth),
   ]);
   const payable = new Set(onRolls.map((e) => String(e._id)));
   const posted = component
@@ -234,7 +235,7 @@ export async function attendanceIncentive(ctx: AuthContext, q: z.infer<typeof in
   return {
     matrix: { id: String(m._id), code: m.code as string, name: m.name as string, basis: rules.basis, salaryBasis: rules.salaryBasis, dayDivisor: rules.dayDivisor, slabs },
     period: { label: p.label, start: dayKey(p.start), end: dayKey(p.end) },
-    payout: { year: p.payoutYear, month: p.payoutMonth, label: monthLabel(p.payoutMonth, p.payoutYear), payroll: run ? { runNumber: run.runNumber as string, status: run.status as string } : null },
+    payout: { year: p.payoutYear, month: p.payoutMonth, label: monthLabel(p.payoutMonth, p.payoutYear), payroll: run.payroll, lockedEmployeeIds: rows.filter((r) => run.isLocked(r.employeeId)).map((r) => r.employeeId) },
     rows,
     totals: {
       employees: rows.length,
@@ -279,7 +280,10 @@ export async function postIncentive(ctx: AuthContext, q: z.infer<typeof incentiv
   const ops: AnyDoc[] = [];
   let added = 0;
   let removed = 0;
+  const locked = new Set(payout.lockedEmployeeIds);
   for (const r of result.rows) {
+    // Already paid in an approved department payroll of the payout month: their variable pay is frozen.
+    if (locked.has(r.employeeId)) continue;
     const filter = { businessId: ctx.businessId, year: payout.year, month: payout.month, employeeId: new Types.ObjectId(r.employeeId), componentId: component!._id };
     if (r.status === "PAYABLE" && new Decimal(r.amount).gt(0)) {
       ops.push({

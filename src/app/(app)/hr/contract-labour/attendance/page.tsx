@@ -196,7 +196,7 @@ export default function LabourAttendancePage() {
               </Link>
             )}
             <Link href="/hr/contract-labour/overtime" className="button buttonSecondary">
-              Overtime calculation
+              Labour overtime calculation
             </Link>
             <LabourAttendanceImportButton kind="daily" date={date} contractorId={contractorId} onImported={load} />
             {canEdit && (

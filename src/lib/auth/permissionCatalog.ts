@@ -248,8 +248,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-shifts", "Shifts"),
       m("hr-shift-assign-employees", "Assign shift to employees", ["view", "edit"]),
       m("hr-shift-assign-contractors", "Assign shift to contractors", ["view", "edit"]),
-      m("hr-shift-rotations", "Shift rotation", CRUD, ["hr-employees.view", "hr-shifts.view"]),
-      m("hr-shift-roster", "Day-wise shift roster", ["view", "edit"], ["hr-departments.view"]),
+      m("hr-shift-roster", "Shift rotation (day-wise)", ["view", "edit"], ["hr-departments.view"]),
       m("hr-holidays", "Holidays"),
       m("hr-holiday-assign", "Assign holiday calendar", ["view", "edit"]),
       m("hr-holiday-calendars", "Holiday calendars"),
@@ -258,8 +257,20 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-grade-leave-groups", "Assign leave group to grade", CRUD, ["hr-grades.view", "hr-leave-groups.view"]),
       // approve: leave of people who report to you; approve-all: anyone's leave (HR).
       m("hr-leaves", "Leave requests", ["view", "create", "approve", "approve-all"]),
-      m("hr-leave-balances", "Leave balances", ["view", "allocate"]),
-      m("hr-leave-balance-upload", "Upload leave balances", ["view", "edit"]),
+      // import: the Import sheet on Leave Balances (granted / carried days for many employees at once).
+      m("hr-leave-balances", "Leave balances", ["view", "allocate", "import"]),
+    ],
+  },
+  {
+    label: "HR · Geofencing",
+    // One module per Geofencing sub-menu. Live locations are personal data: their own right.
+    modules: [
+      m("hr-geofence-dashboard", "Geofencing dashboard", VIEW),
+      m("hr-geofences", "Geofences (create, edit, assign employees)", CRUD),
+      m("hr-geofence-monitor", "Live location monitoring", VIEW),
+      m("hr-geofence-events", "Entry / exit log", VIEW),
+      m("hr-geofence-reports", "Geofencing reports", VIEW),
+      m("hr-geofence-settings", "Tracking settings", SETTING),
     ],
   },
   {
@@ -268,7 +279,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       // One module per Payroll sub-menu.
       m("hr-payroll", "Generate payroll", ["view", "process"]),
       m("hr-variable-pay", "Variable pay", ["view", "edit"]),
-      m("hr-overtime", "Overtime calculation", ["view", "process"]),
+      m("hr-overtime", "Employee overtime calculation", ["view", "process"]),
       m("hr-variable-pay-import", "Import variable pay", ["view", "edit"]),
       m("hr-payroll-approve", "Approve / reject payroll", ["view", "approve"]),
       m("hr-payroll-disburse", "Disburse payroll", ["view", "edit"]),
@@ -285,6 +296,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-salary-structures", "Salary structures", CRUD, ["hr-salary-heads.view"]),
       m("hr-salary-heads", "Salary heads"),
       m("hr-pt-slabs", "PT slabs"),
+      m("hr-tax-declarations", "Tax declarations", CRUD, ["hr-employees.view"]),
       m("hr-incentive-matrices", "Incentive matrix"),
       m("hr-payroll-settings", "Payroll settings", SETTING),
       m("hr-pf-settings", "PF settings", SETTING),
@@ -313,7 +325,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-contract-attendance", "Labour attendance", ["view", "edit"]),
       m("hr-contract-attendance-monthly", "Monthly labour attendance", ["view", "edit"]),
       m("hr-contract-attendance-register", "Labour attendance register", VIEW),
-      m("hr-labour-overtime", "Overtime calculation", VIEW),
+      m("hr-labour-overtime", "Labour overtime calculation", VIEW),
       m("hr-labour-incentive", "Labour incentive", ["view", "process"], ["hr-labour-incentive-matrices.view", "hr-contractors.view"]),
       m("hr-labour-incentive-matrices", "Labour incentive matrix"),
       // process: generate and correct drafts; approve: approve, pay and cancel.
@@ -349,6 +361,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-self-claims", "My claims", VIEW),
       m("hr-self-advances", "My advances", VIEW),
       m("hr-self-team", "Team approvals (for managers)", VIEW),
+      m("hr-self-geofence", "My location & geofences (NEXORA app)", VIEW),
     ],
   },
   {
@@ -418,7 +431,7 @@ export function isSelfServiceKey(key: string): boolean {
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 16;
+export const PERMISSIONS_VERSION = 19;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
 export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
@@ -429,6 +442,14 @@ export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
   "pos.refund",
   "pos.cancel",
   "pos.manage-registers",
+  // v17: Upload Leave Balances folded into Leave Balances (its Import button).
+  "hr-leave-balance-upload.view",
+  "hr-leave-balance-upload.edit",
+  // v18: the pattern Shift Rotation master gave way to the day-wise Shift Rotation (hr-shift-roster).
+  "hr-shift-rotations.view",
+  "hr-shift-rotations.create",
+  "hr-shift-rotations.edit",
+  "hr-shift-rotations.delete",
 ]);
 
 /**
@@ -601,14 +622,9 @@ function legacyGrantsV9(): Record<string, string[]> {
   return Object.fromEntries(["view", "create", "edit", "delete"].map((a) => [`hr-salary-heads.${a}`, [`hr-salary-structures.${a}`]]));
 }
 
-/** Version 10: Shift Rotation, for whoever may assign shifts to employees (view to view, edit to add, change and delete). */
+/** Version 10 granted the pattern Shift Rotation master (hr-shift-rotations), retired in v18. */
 function legacyGrantsV10(): Record<string, string[]> {
-  return {
-    "hr-shift-rotations.view": ["hr-shift-assign-employees.view"],
-    "hr-shift-rotations.create": ["hr-shift-assign-employees.edit"],
-    "hr-shift-rotations.edit": ["hr-shift-assign-employees.edit"],
-    "hr-shift-rotations.delete": ["hr-shift-assign-employees.edit"],
-  };
+  return {};
 }
 
 /** Version 11: lists a form or screen picks from, for whoever already opens it (the employee form needs departments, designations and shifts; Incentive Calculation needs the matrix and departments). */
@@ -621,12 +637,9 @@ function legacyGrantsV11(): Record<string, string[]> {
   };
 }
 
-/** Version 12: Upload Leave Balances, for whoever may change leave allocations one by one. */
+/** Version 12: uploading leave balances, for whoever may change leave allocations one by one (now the Import action of Leave Balances, see v17). */
 function legacyGrantsV12(): Record<string, string[]> {
-  return {
-    "hr-leave-balance-upload.view": ["hr-leave-balances.allocate"],
-    "hr-leave-balance-upload.edit": ["hr-leave-balances.allocate"],
-  };
+  return { "hr-leave-balances.import": ["hr-leave-balances.allocate"] };
 }
 
 /** Version 13: Assign Salary Structure to Contractors, opened until then by the contractor rights. */
@@ -648,6 +661,24 @@ function legacyGrantsV14(): Record<string, string[]> {
 /** Version 15: OT Day Matrix, for whoever manages OT settings. */
 function legacyGrantsV15(): Record<string, string[]> {
   return Object.fromEntries(CRUD.map((a) => [`hr-ot-matrices.${a}`, [`hr-ot-settings.${a}`]]));
+}
+
+/** Version 16: the app's Geofencing screen and location sync, for every employee portal login. */
+function legacyGrantsV16(): Record<string, string[]> {
+  return { "hr-self-geofence.view": ["hr-self.view"] };
+}
+
+/** Version 17: the Upload Leave Balances screen is gone; its rights are the Import action on Leave Balances. */
+function legacyGrantsV17(): Record<string, string[]> {
+  return { "hr-leave-balances.import": ["hr-leave-balance-upload.edit"] };
+}
+
+/** Version 18: the day-wise Shift Rotation, for whoever could see or change the old pattern rotations. */
+function legacyGrantsV18(): Record<string, string[]> {
+  return {
+    "hr-shift-roster.view": ["hr-shift-rotations.view"],
+    "hr-shift-roster.edit": ["hr-shift-rotations.edit"],
+  };
 }
 
 /**
@@ -672,10 +703,13 @@ export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<s
   14: legacyGrantsV14(),
   15: legacyGrantsV15(),
   16: legacyGrantsV16(),
+  17: legacyGrantsV17(),
+  18: legacyGrantsV18(),
+  19: legacyGrantsV19(),
 };
 
-/** Version 16: the Licence screen (Settings) shows to whoever opens Business Profile; entering a key stays with the Owner unless granted. */
-function legacyGrantsV16(): Record<string, string[]> {
+/** Version 19: the Licence screen (Settings) shows to whoever opens Business Profile; entering a key stays with the Owner unless granted. */
+function legacyGrantsV19(): Record<string, string[]> {
   return { "settings-licence.view": ["settings.view"] };
 }
 

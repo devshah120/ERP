@@ -84,4 +84,9 @@ const businessSchema = new Schema<IBusiness>(
   { timestamps: true }
 );
 
+// Platform console lists, renewals and registration trends.
+businessSchema.index({ createdAt: -1 });
+businessSchema.index({ subscriptionEndsAt: 1 });
+businessSchema.index({ status: 1, createdAt: -1 });
+
 export const Business = models.Business ?? model<IBusiness>("Business", businessSchema);

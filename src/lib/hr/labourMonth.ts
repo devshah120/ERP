@@ -10,6 +10,7 @@ import { hoursOf, labourDayFields, labourDayOp, shiftLengthMinutes, workerShift 
 import { assertLabourDaysOpen, labourLockKey, labourLocks } from "./labourLocks";
 import type { ApprovedRun } from "./attendance";
 import { businessTimeZone, objectId, type AnyDoc } from "./common";
+import { monthPaidOffDays } from "./labourSandwich";
 
 /*
  * Contract workers' attendance by the month: one worker's whole month marked
@@ -32,7 +33,9 @@ export interface LabourMonthSummary {
   unmarked: number;
   /** Days booked to a contractor other than the one asked for; in none of the other figures. */
   otherContractor: number;
-  /** Present days plus half of each half day, as the wages count them. */
+  /** Weekly offs / holidays the contractor pays (its terms and sandwich rule, labourSandwich.ts). */
+  paidOffDays: number;
+  /** Present days plus half of each half day, plus paid off days, as the wages count them. */
   payableDays: number;
   overtimeMinutes: number;
 }
@@ -53,8 +56,13 @@ const CODES: Record<string, string> = { PRESENT: "P", HALF_DAY: "HD", ABSENT: "A
  * booked to that contractor count; the rest show as "OC". A recorded day counts
  * even when the worker is off the rolls by then, because it is still paid.
  */
-export function summarizeLabourMonth(days: LabourMonthDay[], contractorId?: string): { codes: string[]; summary: LabourMonthSummary } {
-  const s: LabourMonthSummary = { present: 0, halfDays: 0, absent: 0, weeklyOffs: 0, holidays: 0, unmarked: 0, otherContractor: 0, payableDays: 0, overtimeMinutes: 0 };
+export function summarizeLabourMonth(
+  days: LabourMonthDay[],
+  contractorId?: string,
+  /** The worker's paid off days this month by contractor (monthPaidOffDays). */
+  paidOff?: Map<string, number>
+): { codes: string[]; summary: LabourMonthSummary } {
+  const s: LabourMonthSummary = { present: 0, halfDays: 0, absent: 0, weeklyOffs: 0, holidays: 0, unmarked: 0, otherContractor: 0, paidOffDays: 0, payableDays: 0, overtimeMinutes: 0 };
   const codes = days.map((d) => {
     if (d.record && contractorId && String(d.record.contractorId) !== contractorId) {
       s.otherContractor += 1;
@@ -72,7 +80,8 @@ export function summarizeLabourMonth(days: LabourMonthDay[], contractorId?: stri
     else s.unmarked += 1;
     return CODES[status] ?? "-";
   });
-  s.payableDays = s.present + s.halfDays / 2;
+  for (const [c, n] of paidOff ?? []) if (!contractorId || c === contractorId) s.paidOffDays += n;
+  s.payableDays = s.present + s.halfDays / 2 + s.paidOffDays;
   return { codes, summary: s };
 }
 
@@ -253,7 +262,7 @@ export async function labourMonthSheet(ctx: AuthContext, q: z.infer<typeof labou
           }
         : null,
     })),
-    summary: summarizeLabourMonth(days).summary,
+    summary: summarizeLabourMonth(days, undefined, (await monthPaidOffDays(ctx.businessId, [worker], start, end)).get(String(worker._id))).summary,
   };
 }
 
@@ -360,13 +369,14 @@ export async function labourRegister(ctx: AuthContext, year: number, month: numb
   const days = eachDay(start, end);
   const { workers, contractors, contractorOptions } = await workersDuring(ctx, start, end);
   const listed = contractorId ? workers.filter((w) => w.contractorIds.includes(contractorId)) : workers;
-  const [cal, records, tz] = await Promise.all([
+  const [cal, records, tz, paidOff] = await Promise.all([
     loadCalendar(ctx.businessId, start, end),
     ContractAttendance.find(
       { businessId: ctx.businessId, date: { $gte: start, $lte: end }, workerId: { $in: listed.map((w) => w.doc._id) } },
       { workerId: 1, contractorId: 1, date: 1, status: 1, overtimeMinutes: 1 }
     ).lean<AnyDoc[]>(),
     businessTimeZone(ctx.businessId),
+    monthPaidOffDays(ctx.businessId, listed.map((w) => w.doc), start, end),
   ]);
   const today = todayIn(tz);
   const byWorker = new Map<string, Map<string, AnyDoc>>();
@@ -379,7 +389,7 @@ export async function labourRegister(ctx: AuthContext, year: number, month: numb
   const rows = listed.map((w) => {
     const id = String(w.doc._id);
     const defaultContractor = contractorId ?? w.current[0] ?? w.contractorIds[0];
-    const { codes, summary } = summarizeLabourMonth(monthDays(cal, w.doc, contractors, defaultContractor, days, byWorker.get(id) ?? new Map(), today), contractorId);
+    const { codes, summary } = summarizeLabourMonth(monthDays(cal, w.doc, contractors, defaultContractor, days, byWorker.get(id) ?? new Map(), today), contractorId, paidOff.get(id));
     return {
       workerId: id,
       workerCode: w.doc.workerCode as string,
@@ -404,6 +414,7 @@ export async function labourRegister(ctx: AuthContext, year: number, month: numb
       halfDays: sum("halfDays"),
       absent: sum("absent"),
       unmarked: sum("unmarked"),
+      paidOffDays: sum("paidOffDays"),
       payableDays: sum("payableDays"),
       overtimeHours: hoursOf(sum("overtimeMinutes")),
     },

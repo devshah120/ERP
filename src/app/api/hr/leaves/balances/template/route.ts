@@ -10,7 +10,7 @@ const yearQuery = z.coerce.number().int().min(2000).max(2100);
 /** ?year=: the leave balance upload sheet with every employee on the rolls and their current figures. */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requirePermission(ctx, "hr-leave-balance-upload.view");
+  requirePermission(ctx, "hr-leave-balances.import");
   const year = yearQuery.parse(req.nextUrl.searchParams.get("year") ?? new Date().getUTCFullYear());
   const bytes = await leaveBalanceTemplate(ctx, year);
   return new Response(new Uint8Array(bytes), {

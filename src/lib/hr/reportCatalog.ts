@@ -15,7 +15,7 @@ export type HrReportPayload = Omit<ExportPayload, "summary"> & {
   issues?: { level: "error" | "warning"; message: string }[];
   /** PF statement: members that can and can't go in the ECR file. */
   ecr?: { ready: number; failing: number };
-  /** Leave book: the employees to choose from. */
+  /** Reports for one person at a time (leave book, PF ledger, tax calculation sheet): the employees to choose from. */
   people?: { id: string; label: string }[];
 };
 
@@ -118,7 +118,140 @@ export const HR_REPORTS = [
     keywords: "form 16 form16 tds income tax salary certificate part a part b quarterly 24q pan form 130",
   },
   { key: "pf-statement", label: "PF statement (ECR)", needs: "month", description: "EPF, EPS and EDLI wages and contributions per member, with the ECR text file to upload on the EPFO portal.", keywords: "pf epf eps ecr provident fund statement text txt file epfo portal upload challan return" },
-  { key: "esi-statement", label: "ESI statement", needs: "month", description: "ESI wages and employee/employer contributions.", keywords: "esi esic statement contribution" },
+  {
+    key: "pf-left-employees",
+    label: "PF report - left employees",
+    needs: "month",
+    description: "PF members who left in a month, with UAN, dates and the EPFO exit reason code to mark their exit on the portal.",
+    keywords: "pf left employees exit leavers mark exit epfo uan reason code cessation retirement form 10",
+  },
+  {
+    key: "pf-form-2",
+    label: "PF Form 2 (Nomination)",
+    needs: "none",
+    description: "Nomination and declaration for EPF and EPS: each member's particulars and nominee, with what is missing.",
+    keywords: "pf form 2 form2 nomination declaration nominee epf eps family e-nomination",
+  },
+  {
+    key: "pf-form-5",
+    label: "PF Form 5 (New members)",
+    needs: "month",
+    description: "Return of employees joining the PF for the first time in a month.",
+    keywords: "pf form 5 form5 new members joiners joining entrants return epf",
+  },
+  {
+    key: "pf-form-10c",
+    label: "PF Form 10C (Pension withdrawal)",
+    needs: "period",
+    description: "Leavers' EPS service, wages and contributions, and whether they take the withdrawal benefit or a scheme certificate.",
+    keywords: "pf form 10c form10c eps pension withdrawal benefit scheme certificate leavers",
+  },
+  {
+    key: "pf-form-19",
+    label: "PF Form 19 (Final settlement)",
+    needs: "period",
+    description: "Leavers' EPF final settlement: employee and employer share paid in, exit reason, bank account and PAN.",
+    keywords: "pf form 19 form19 final settlement withdrawal epf claim leavers",
+  },
+  {
+    key: "pf-ledger",
+    label: "PF ledger",
+    needs: "fy",
+    description: "Each member's yearly PF account (Form 3A): EPF wages, employee and employer share, EPS, and PF loans month by month.",
+    keywords: "pf ledger printing form 3a annual contribution card member account trust",
+  },
+  {
+    key: "pf-summary",
+    label: "PF summary report",
+    needs: "fy",
+    description: "Month-wise PF totals of a financial year: members, wages, contributions and challan accounts 1, 2, 10 and 21.",
+    keywords: "pf summary month wise yearly challan account 1 2 10 21 epf eps edli total form 6a",
+  },
+  {
+    key: "pf-loan-register",
+    label: "PF loan register",
+    needs: "period",
+    description: "Every PF loan issued from your PF trust in the period, with instalments, recovered and outstanding.",
+    keywords: "pf loan register ledger trust issued",
+  },
+  {
+    key: "pf-loan-outstanding",
+    label: "PF loan outstanding",
+    needs: "none",
+    description: "Active PF loans with the amount outstanding, instalments left and expected closing month.",
+    keywords: "pf loan outstanding balance summary trust",
+  },
+  {
+    key: "pf-loan-deduction",
+    label: "PF loan deduction",
+    needs: "month",
+    description: "PF loan instalments recovered in a month, member by member.",
+    keywords: "pf loan deduction recovery instalment emi monthly trust",
+  },
+  {
+    key: "pf-loan-bank-statement",
+    label: "Bank statement for PF loan",
+    needs: "period",
+    description: "PF loans paid out in the period with the member's bank account and IFSC, for the payment upload.",
+    keywords: "pf loan bank statement transfer neft upload ifsc payment trust",
+  },
+  { key: "esi-statement", label: "ESIC return", needs: "month", description: "ESIC monthly contribution in the portal's upload layout: IP number, days, wages, reason code and last working day.", keywords: "esi esic return statement contribution monthly upload reason code" },
+  {
+    key: "esic-register",
+    label: "ESIC employee register",
+    needs: "none",
+    description: "Employees covered by ESI with IP number, personal details, nominee and monthly gross.",
+    keywords: "esic esi employee register ip number insured person form 7 form 1 details",
+  },
+  {
+    key: "pt-return",
+    label: "PT return (Form 5)",
+    needs: "month",
+    description: "Professional tax deducted in a month, by slab of monthly gross, for the state's monthly return.",
+    keywords: "pt professional tax return form 5 form iii monthly slab challan state",
+  },
+  {
+    key: "form-24q",
+    label: "Form 24Q (TDS return)",
+    needs: "fy",
+    description: "Quarterly TDS return on salary (Annexure I): salary paid and TDS per employee per month, by quarter.",
+    keywords: "form 24q 24 q tds return quarterly salary 192 annexure deductee rpu",
+  },
+  {
+    key: "tax-calculation-sheet",
+    label: "Tax calculation sheet",
+    needs: "fy",
+    description: "One employee's income tax worked out line by line for the year, new and old regime side by side.",
+    keywords: "tax calculation sheet income tax computation regime old new employee tds working",
+  },
+  {
+    key: "tax-projection",
+    label: "Tax projection report",
+    needs: "fy",
+    description: "Each employee's projected salary and tax for the year, TDS so far and the monthly TDS needed for the rest of it.",
+    keywords: "tax projection projected income tax tds monthly estimate annual",
+  },
+  {
+    key: "tax-declaration",
+    label: "Tax declaration report",
+    needs: "fy",
+    description: "Each employee's tax regime and declared investments (80C, 80D, rent, home loan…), and who hasn't declared.",
+    keywords: "tax declaration investment declaration 80c 80d hra rent regime proofs",
+  },
+  {
+    key: "advance-register",
+    label: "Register of advance (Form XXII)",
+    needs: "period",
+    description: "Advances of wages given in the period, their purpose and each instalment recovered.",
+    keywords: "register of advances advance form xxii 22 wages minimum wages contract labour statutory",
+  },
+  {
+    key: "bonus-register",
+    label: "Bonus register (Form C)",
+    needs: "fy",
+    description: "Payment of Bonus Act register: days worked, wages, the minimum bonus at 8.33% and bonus paid, per employee.",
+    keywords: "bonus register form c payment of bonus act 8.33 statutory annual",
+  },
   {
     key: "bank-transfer",
     label: "Bank transfer sheet",
@@ -159,11 +292,8 @@ export const HR_REPORTS = [
 
 export type HrReportKey = (typeof HR_REPORTS)[number]["key"];
 
-/** Reports listed under "Incentive Reports" in the sidebar instead of "HR Reports". */
+/** Reports listed under "Labour Incentive" in the sidebar instead of "HR Reports". */
 export const INCENTIVE_REPORT_KEYS: ReadonlySet<string> = new Set(["yearly-attendance", "weekoff-working", "attendance-incentive"]);
-
-/** Reports listed under "Statutory Forms" in the sidebar. */
-export const STATUTORY_FORM_KEYS: ReadonlySet<string> = new Set(["form-10", "form-12", "form-15", "form-16-leave-book", "form-16"]);
 
 export function hrReport(key: string) {
   return HR_REPORTS.find((r) => r.key === key);
@@ -177,7 +307,10 @@ export function hrReport(key: string) {
 export const HR_REPORT_CATEGORIES: readonly { key: string; label: string; keys: readonly string[] }[] = [
   { key: "people", label: "People & Attendance", keys: ["headcount", "attendance-summary", "yearly-attendance", "weekoff-working", "leave-calendar", "leave-register", "exits"] },
   { key: "payroll", label: "Payroll & Salary", keys: ["salary-register", "salary-breakdown", "bank-transfer", "attendance-incentive", "loans-outstanding"] },
-  { key: "statutory", label: "PF & ESI", keys: ["pf-statement", "esi-statement"] },
-  { key: "forms", label: "Statutory Forms", keys: ["form-10", "form-12", "form-15", "form-16-leave-book", "form-16"] },
+  { key: "statutory", label: "PF, ESIC & PT Returns", keys: ["pf-statement", "pf-left-employees", "esi-statement", "esic-register", "pt-return"] },
+  { key: "pf-forms", label: "PF Forms", keys: ["pf-form-2", "pf-form-5", "pf-form-10c", "pf-form-19"] },
+  { key: "pf-trust", label: "PF Trust & PF Loans", keys: ["pf-loan-outstanding", "pf-loan-deduction", "pf-loan-bank-statement", "pf-loan-register", "pf-ledger", "pf-summary"] },
+  { key: "tax", label: "Income Tax", keys: ["form-16", "form-24q", "tax-calculation-sheet", "tax-projection", "tax-declaration"] },
+  { key: "forms", label: "Statutory Forms & Registers", keys: ["form-10", "form-12", "form-15", "form-16-leave-book", "advance-register", "bonus-register"] },
   { key: "assets", label: "Assets", keys: ["asset-register", "assets-with-employees", "asset-movement"] },
 ];

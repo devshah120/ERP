@@ -371,7 +371,7 @@ export async function deleteChange(ctx: AuthContext, employeeId: string, changeI
   if (target.source === "BASELINE") throw AppError.badRequest("The joining record can't be removed.", "BASELINE");
   // A backdated revision with arrears can go while its arrears are unpaid; anything else in a locked month stays.
   const withArrears = await PayrollArrear.exists({ businessId: ctx.businessId, sourceChangeId: target._id });
-  if (!withArrears) await assertPayrollOpen(ctx.businessId, [toDay(target.effectiveDate)]);
+  if (!withArrears) await assertPayrollOpen(ctx.businessId, [toDay(target.effectiveDate)], [emp._id]);
   // Removing a change undoes it (a salary revision, a transfer…), so it needs the same approval as recording it.
   if (!opts.approved) {
     const held = await holdUnderFirstActive(ctx, changeApprovalDocuments(target.changeType, target.changedFields ?? []), {

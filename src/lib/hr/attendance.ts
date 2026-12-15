@@ -1,7 +1,7 @@
-import { Types } from "mongoose";
+import { Types, type ClientSession } from "mongoose";
 import { z } from "zod";
 import { AppError } from "@/lib/errors/AppError";
-import { Attendance, ATTENDANCE_STATUSES, PayrollRun, LeaveApplication, Employee } from "@/models/hr";
+import { Attendance, ATTENDANCE_STATUSES, DAY_HALVES, PayrollRun, LeaveApplication, Employee, type DayHalf } from "@/models/hr";
 import { recordAudit } from "@/lib/services/auditService";
 import type { AuthContext } from "@/lib/auth/context";
 import {
@@ -28,6 +28,8 @@ import { holdForApproval } from "@/lib/approvals/service";
 import type { HeldResult } from "@/lib/approvals/catalog";
 import { attendancePolicy, monthRules, roundingOf, roundPunch, clockGap, assertHalfDayAllowed, assertMarkingDatesAllowed, dayStatusFromHours, type ShiftRounding } from "./attendancePolicy";
 import { monthPenalties } from "./attendancePenalties";
+import { monthsOf, payrollLockFor, monthLocks } from "./payrollLocks";
+import { offRuns, sandwichable, SANDWICH_LOOKBACK_DAYS, type SandwichKinds, type SandwichState } from "./sandwich";
 
 /** Set by the approval engine when it runs a change its scheme has approved, so it is not held again. */
 export interface ApprovedRun {
@@ -83,6 +85,39 @@ export function statusFromHours(shift: ShiftRule, workedMinutes: number): "PRESE
   return "ABSENT";
 }
 
+/** The other half of the day ("" stays ""). */
+export function otherHalf(half: string | null | undefined): DayHalf | "" {
+  return half === "FIRST" ? "SECOND" : half === "SECOND" ? "FIRST" : "";
+}
+
+/**
+ * The half of the shift someone was at work, from their punches: the half their time in overlaps
+ * most (ties go to the first), or with only a check-in, the half it falls in. "" without a check-in.
+ * Night shifts are read on their own clock (22:00–06:00: the first half ends at 02:00).
+ */
+export function halfFromTimes(shift: Pick<ShiftRule, "startTime" | "endTime">, checkIn?: string, checkOut?: string): DayHalf | "" {
+  const inMin = minutesOf(checkIn);
+  if (inMin === null) return "";
+  const start = minutesOf(shift.startTime) ?? 0;
+  const end = minutesOf(shift.endTime) ?? start;
+  const length = (end - start + 1440) % 1440 || 1440;
+  const mid = length / 2;
+  // Minutes from the shift's start, within 12 hours either side of it.
+  const from = ((((inMin - start + 720) % 1440) + 1440) % 1440) - 720;
+  const outMin = minutesOf(checkOut);
+  if (outMin === null) return from < mid ? "FIRST" : "SECOND";
+  const to = from + ((outMin - inMin + 1440) % 1440);
+  const first = Math.max(0, Math.min(to, mid) - Math.max(from, 0));
+  const second = Math.max(0, Math.min(to, length) - Math.max(from, mid));
+  if (first === 0 && second === 0) return (from + to) / 2 < mid ? "FIRST" : "SECOND";
+  return first >= second ? "FIRST" : "SECOND";
+}
+
+/** "1st half" / "2nd half" ("" when not known). */
+export function halfLabel(half: string | null | undefined): string {
+  return half === "FIRST" ? "1st half" : half === "SECOND" ? "2nd half" : "";
+}
+
 export interface MonthSummary {
   present: number;
   absent: number;
@@ -103,16 +138,64 @@ export interface MonthSummary {
   penaltyDays: number;
   /** Of lopDays, weekly offs not paid because the employee was absent on every working day (Attendance Settings). */
   unpaidWeeklyOffs: number;
+  /** Of lopDays, weekly offs and holidays not paid because they lay between two absences (Attendance Settings → Sandwich rule). */
+  sandwichDays: number;
 }
 
 /** Attendance Settings rules that change how a month is counted (see monthRules in attendancePolicy.ts). */
 export interface MonthRules {
   /** Absent (or on unpaid leave) on every working day of the month: the month's weekly offs are not paid either. */
   weeklyOffUnpaidIfAbsent?: boolean;
+  /**
+   * The sandwich rule for absence: weekly offs / holidays (the kinds given) between two days of absence or
+   * unpaid leave are loss of pay. A run at the start of the month looks back up to SANDWICH_LOOKBACK_DAYS
+   * into the records given for the days before it (load them with `countingStart`); at the end of the
+   * month only its own days count, so a month's figures never change once it is over.
+   */
+  sandwich?: SandwichKinds;
+}
+
+/** Where to start loading the calendar for counting a month: a week earlier when the sandwich rule looks back. */
+export function countingStart(start: Date, rules: MonthRules): Date {
+  return rules.sandwich ? addDays(start, -SANDWICH_LOOKBACK_DAYS) : start;
+}
+
+/**
+ * The attendance of the week before a month, per employee, for the sandwich rule (empty when it is off).
+ * Kept apart from the month's records: only summarizeMonth reads it, through `withLead`.
+ */
+export async function leadAttendance(
+  businessId: Types.ObjectId,
+  employeeIds: unknown[],
+  start: Date,
+  rules: MonthRules,
+  session?: ClientSession
+): Promise<Map<string, Map<string, AttendanceRow>>> {
+  const out = new Map<string, Map<string, AttendanceRow>>();
+  if (!rules.sandwich || employeeIds.length === 0) return out;
+  const query = Attendance.find(
+    { businessId, employeeId: { $in: employeeIds }, date: { $gte: countingStart(start, rules), $lt: start } },
+    { employeeId: 1, date: 1, status: 1, leaveApplicationId: 1, leaveIsPaid: 1 }
+  );
+  for (const r of await (session ? query.session(session) : query).lean<AnyDoc[]>()) {
+    const k = String(r.employeeId);
+    if (!out.has(k)) out.set(k, new Map());
+    out.get(k)!.set(dayKey(toDay(r.date)), r as AttendanceRow);
+  }
+  return out;
+}
+
+/** An employee's month records with the week before it added (see leadAttendance). */
+export function withLead<T extends AttendanceRow>(lead: Map<string, Map<string, AttendanceRow>>, employeeId: unknown, month: Map<string, T> | undefined): Map<string, AttendanceRow> {
+  const before = lead.get(String(employeeId));
+  if (!before || before.size === 0) return month ?? new Map();
+  return new Map<string, AttendanceRow>([...before, ...(month ?? new Map<string, T>())]);
 }
 
 export interface AttendanceRow {
   status: string;
+  /** On a half day, the half worked: the register shows HD1 / HD2. */
+  presentHalf?: string;
   leaveApplicationId?: unknown;
   leaveIsPaid?: boolean;
   lateMinutes?: number;
@@ -135,7 +218,7 @@ export function summarizeMonth(
   const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id);
   const joined = toDay(emp.dateOfJoining);
   const exited = emp.dateOfExit ? toDay(emp.dateOfExit) : null;
-  const s: MonthSummary = { present: 0, absent: 0, halfDays: 0, paidLeave: 0, unpaidLeave: 0, holidays: 0, weeklyOffs: 0, onDuty: 0, unmarked: 0, lateDays: 0, notEmployed: 0, lopDays: 0, penaltyDays: 0, unpaidWeeklyOffs: 0 };
+  const s: MonthSummary = { present: 0, absent: 0, halfDays: 0, paidLeave: 0, unpaidLeave: 0, holidays: 0, weeklyOffs: 0, onDuty: 0, unmarked: 0, lateDays: 0, notEmployed: 0, lopDays: 0, penaltyDays: 0, unpaidWeeklyOffs: 0, sandwichDays: 0 };
   const codes: string[] = [];
   // A weekly off marked on another day of the week makes the usual one a working day.
   const moved = movedWeeklyOffs(cal, shift, days, records);
@@ -173,7 +256,7 @@ export function summarizeMonth(
             if (rec.leaveApplicationId) s.unpaidLeave += 0.5;
             s.lopDays += 0.5;
           }
-          codes.push("HD");
+          codes.push(rec.presentHalf === "FIRST" ? "HD1" : rec.presentHalf === "SECOND" ? "HD2" : "HD");
           break;
         case "LEAVE":
           if (rec.leaveIsPaid === false) {
@@ -216,6 +299,41 @@ export function summarizeMonth(
     s.unpaidWeeklyOffs = s.weeklyOffs;
     s.lopDays += s.weeklyOffs;
   }
+  if (rules.sandwich && days.length > 0) {
+    // Off days between two absences, the week before the month included for a run at its start.
+    const lead = eachDay(addDays(days[0], -SANDWICH_LOOKBACK_DAYS), addDays(days[0], -1));
+    const all = [...lead, ...days];
+    const offKind: (string | null)[] = [];
+    const states: SandwichState[] = all.map((d, i) => {
+      offKind[i] = null;
+      if (d < joined || (exited && d > exited)) return "OTHER";
+      const rec = records.get(dayKey(d));
+      if (rec) {
+        if (rec.status === "ABSENT" || (rec.status === "LEAVE" && rec.leaveIsPaid === false)) return "ABSENT";
+        if (rec.status === "WEEKLY_OFF" || rec.status === "HOLIDAY") {
+          offKind[i] = rec.status;
+          return "OFF";
+        }
+        return "OTHER";
+      }
+      const kind = i >= lead.length && moved.has(dayKey(d)) ? "WORKING" : dayKind(cal, shift, d);
+      if (kind === "WORKING") return "OTHER"; // unmarked: paid, as everywhere else
+      offKind[i] = kind;
+      return "OFF";
+    });
+    for (const run of offRuns(states)) {
+      if (run.before !== "ABSENT" || run.after !== "ABSENT") continue;
+      for (let i = Math.max(run.from, lead.length); i <= run.to; i++) {
+        const kind = offKind[i];
+        if (!sandwichable(kind ?? undefined, rules.sandwich)) continue;
+        // Already unpaid as the month's weekly offs of someone absent all month.
+        if (kind === "WEEKLY_OFF" && s.unpaidWeeklyOffs > 0) continue;
+        s.sandwichDays += 1;
+        codes[i - lead.length] = "SW";
+      }
+    }
+    s.lopDays += s.sandwichDays;
+  }
   if (penaltyDays > 0) {
     s.penaltyDays = Math.min(penaltyDays, Math.max(0, days.length - s.lopDays));
     s.lopDays += s.penaltyDays;
@@ -227,13 +345,26 @@ export function summarizeMonth(
 /* Payroll lock                                                        */
 /* ------------------------------------------------------------------ */
 
-/** Attendance and leave in a month whose payroll is approved or paid are frozen. */
-export async function assertPayrollOpen(businessId: Types.ObjectId, dates: Date[]): Promise<void> {
-  const months = [...new Set(dates.map((d) => `${d.getUTCFullYear()}-${d.getUTCMonth() + 1}`))].map((k) => {
-    const [y, m] = k.split("-").map(Number);
-    return { year: y, month: m };
-  });
+/**
+ * Attendance and leave are frozen for an employee once their payroll for the month is approved or paid.
+ * A month can be paid department by department, so pass the employees being changed: only their own
+ * payslips lock them. Without employees, any approved payroll in the month locks it.
+ */
+export async function assertPayrollOpen(businessId: Types.ObjectId, dates: Date[], employeeIds?: unknown[]): Promise<void> {
+  const months = monthsOf(dates);
   if (months.length === 0) return;
+  if (employeeIds) {
+    const lock = await payrollLockFor(businessId, months, employeeIds);
+    if (lock) {
+      const name = employeeIds.length > 1 ? (await Employee.findOne({ businessId, _id: lock.employeeId }, { name: 1 }).lean<AnyDoc>())?.name : null;
+      const who = name ? ` for ${name}` : "";
+      throw AppError.badRequest(
+        `Payroll for ${lock.month}/${lock.year} is already ${lock.status.toLowerCase()}${who}, so ${who ? "their" : "the"} attendance and leave for that month are locked.`,
+        "PAYROLL_LOCKED"
+      );
+    }
+    return;
+  }
   const locked = await PayrollRun.findOne({ businessId, status: { $in: ["APPROVED", "PAID"] }, $or: months }).lean<AnyDoc>();
   if (locked) {
     throw AppError.badRequest(
@@ -256,10 +387,11 @@ export async function dailySheet(ctx: AuthContext, dateStr: string) {
   ]);
   const labels = await employeeLabels(ctx.businessId, emps.map((e) => e._id));
   const byEmp = new Map(records.map((r) => [String(r.employeeId), r]));
-  const locked = await PayrollRun.exists({ businessId: ctx.businessId, year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, status: { $in: ["APPROVED", "PAID"] } });
+  // Locked per employee: a month can be paid department by department.
+  const locks = await monthLocks(ctx.businessId, date.getUTCFullYear(), date.getUTCMonth() + 1);
 
   const rows = emps.map((e) => {
-    // The shift worked that day (a rotation's, else their own).
+    // The shift worked that day (set on the Shift Rotation, else their own).
     const shift = ruleOn(shiftFor(cal, e.shiftId, e.holidayCalendarId, e._id), date);
     const kind = dayKind(cal, shift, date);
     const rec = byEmp.get(String(e._id));
@@ -273,6 +405,8 @@ export async function dailySheet(ctx: AuthContext, dateStr: string) {
       shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime },
       dayKind: kind,
       suggested: kind === "HOLIDAY" ? "HOLIDAY" : kind === "WEEKLY_OFF" ? "WEEKLY_OFF" : "PRESENT",
+      /** Their payroll for the month is approved or paid. */
+      locked: locks.isLocked(e._id),
       record: rec
         ? {
             status: rec.status,
@@ -283,6 +417,7 @@ export async function dailySheet(ctx: AuthContext, dateStr: string) {
             notes: rec.notes ?? "",
             source: rec.source,
             fromLeave: Boolean(rec.leaveApplicationId),
+            presentHalf: (rec.presentHalf as string) ?? "",
           }
         : null,
     };
@@ -295,7 +430,10 @@ export async function dailySheet(ctx: AuthContext, dateStr: string) {
     date: dayKey(date),
     // The holiday most people have that day (everyone's or the default calendar's); rows carry each person's own day kind.
     holiday: holidaysFor(cal).get(dayKey(date)) ?? null,
-    locked: Boolean(locked),
+    /** Everyone's payroll for the month is approved or paid. */
+    locked: rows.length > 0 && rows.every((r) => r.locked),
+    /** How many of them are locked (department-wise payroll can lock some). */
+    lockedCount: rows.filter((r) => r.locked).length,
     rows,
     counts,
     unmarked: rows.filter((r) => !r.record).length,
@@ -304,6 +442,8 @@ export async function dailySheet(ctx: AuthContext, dateStr: string) {
 
 const hhmm = z.string().trim().regex(/^(([01]\d|2[0-3]):[0-5]\d)?$/, "Use HH:mm").optional().default("");
 const WORKING_MARKS = new Set(["PRESENT", "HALF_DAY", "ON_DUTY"]);
+/** The half worked on a half day: as chosen, else from In / Out. */
+const presentHalfInput = z.enum(["", ...DAY_HALVES]).optional();
 
 /**
  * The write for one marked day (a bulkWrite op): times are worked out from the
@@ -315,11 +455,13 @@ function markDayOp(
   emp: AnyDoc,
   shift: ShiftRule,
   date: Date,
-  row: { status: string; checkIn: string; checkOut: string; notes: string },
+  row: { status: string; checkIn: string; checkOut: string; notes: string; presentHalf?: string },
   rounding?: ShiftRounding
 ) {
   const working = WORKING_MARKS.has(row.status);
-  const times = working ? computeTimes(ruleOn(shift, date), row.checkIn, row.checkOut, rounding) : { workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, overtimeMinutes: 0 };
+  const rule = ruleOn(shift, date);
+  const times = working ? computeTimes(rule, row.checkIn, row.checkOut, rounding) : { workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, overtimeMinutes: 0 };
+  const presentHalf = row.status === "HALF_DAY" ? row.presentHalf || halfFromTimes(rule, row.checkIn, row.checkOut) : "";
   return {
     updateOne: {
       filter: { businessId: ctx.businessId, employeeId: emp._id, date },
@@ -329,6 +471,7 @@ function markDayOp(
           checkIn: working ? row.checkIn : "",
           checkOut: working ? row.checkOut : "",
           ...times,
+          presentHalf,
           source: "MANUAL",
           leaveApplicationId: null,
           leaveIsPaid: true,
@@ -351,6 +494,7 @@ export const saveSheetSchema = z.object({
         status: z.enum(ATTENDANCE_STATUSES),
         checkIn: z.string().trim().regex(/^(([01]\d|2[0-3]):[0-5]\d)?$/, "Use HH:mm").optional().default(""),
         checkOut: z.string().trim().regex(/^(([01]\d|2[0-3]):[0-5]\d)?$/, "Use HH:mm").optional().default(""),
+        presentHalf: presentHalfInput,
         notes: z.string().trim().max(300).optional().default(""),
       })
     )
@@ -365,7 +509,7 @@ export const saveSheetSchema = z.object({
  */
 export async function saveDailySheet(ctx: AuthContext, input: z.infer<typeof saveSheetSchema>, opts: ApprovedRun & { dryRun?: boolean } = {}) {
   const date = toDay(input.date);
-  await assertPayrollOpen(ctx.businessId, [date]);
+  await assertPayrollOpen(ctx.businessId, [date], input.rows.map((r) => r.employeeId));
   const policy = await attendancePolicy(ctx.businessId);
   // A change an approver is releasing was checked when it was raised.
   if (!opts.approved) {
@@ -443,6 +587,7 @@ export const saveMonthSchema = z.object({
         status: z.enum(ATTENDANCE_STATUSES).refine((s) => s !== "LEAVE", "Leave is recorded through a leave request"),
         checkIn: hhmm,
         checkOut: hhmm,
+        presentHalf: presentHalfInput,
         notes: z.string().trim().max(300).optional().default(""),
       })
     )
@@ -464,19 +609,20 @@ export async function employeeMonthSheet(ctx: AuthContext, query: z.infer<typeof
   if (!emp) return { year: query.year, month: query.month, employees, employee: null, locked: false, days: [], summary: null };
 
   const days = eachDay(start, end);
-  const [cal, records, locked, labels, rules] = await Promise.all([
-    loadCalendar(ctx.businessId, start, end),
+  const rules = await monthRules(ctx.businessId);
+  const [cal, records, locked, labels, lead] = await Promise.all([
+    loadCalendar(ctx.businessId, countingStart(start, rules), end),
     Attendance.find({ businessId: ctx.businessId, employeeId: emp._id, date: { $gte: start, $lte: end } }).lean<AnyDoc[]>(),
-    PayrollRun.exists({ businessId: ctx.businessId, year: query.year, month: query.month, status: { $in: ["APPROVED", "PAID"] } }),
+    payrollLockFor(ctx.businessId, [{ year: query.year, month: query.month }], [emp._id]),
     employeeLabels(ctx.businessId, [emp._id]),
-    monthRules(ctx.businessId),
+    leadAttendance(ctx.businessId, [emp._id], start, rules),
   ]);
   const byDay = new Map(records.map((r) => [dayKey(toDay(r.date)), r]));
   const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id);
   const joined = toDay(emp.dateOfJoining);
   const exited = emp.dateOfExit ? toDay(emp.dateOfExit) : null;
   const penalty = (await monthPenalties(ctx.businessId, [emp], query.year, query.month)).get(String(emp._id))?.lopDays ?? 0;
-  const { summary } = summarizeMonth(emp, cal, days, byDay, penalty, rules);
+  const { summary } = summarizeMonth(emp, cal, days, withLead(lead, emp._id, byDay), penalty, rules);
   const label = labels.get(String(emp._id));
 
   return {
@@ -490,8 +636,8 @@ export async function employeeMonthSheet(ctx: AuthContext, query: z.infer<typeof
       department: label?.department ?? "",
       designation: label?.designation ?? "",
       shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime },
-      /** On a Shift Rotation in this month: each day carries the shift worked (`days[].shift`). */
-      rotating: Boolean(shift.rotations || shift.roster),
+      /** On the day-wise Shift Rotation in this month: each day carries the shift worked (`days[].shift`). */
+      rotating: Boolean(shift.roster),
     },
     locked: Boolean(locked),
     days: days.map((d) => {
@@ -502,7 +648,7 @@ export async function employeeMonthSheet(ctx: AuthContext, query: z.infer<typeof
         weekday: d.getUTCDay(),
         dayKind: kind,
         holiday: shift.holidays?.get(dayKey(d)) ?? null,
-        shift: shift.rotations || shift.roster ? shiftLabel(ruleOn(shift, d)) : null,
+        shift: shift.roster ? shiftLabel(ruleOn(shift, d)) : null,
         employed: d >= joined && (!exited || d <= exited),
         suggested: kind === "HOLIDAY" ? "HOLIDAY" : kind === "WEEKLY_OFF" ? "WEEKLY_OFF" : "PRESENT",
         record: rec
@@ -515,6 +661,7 @@ export async function employeeMonthSheet(ctx: AuthContext, query: z.infer<typeof
               notes: (rec.notes as string) ?? "",
               source: rec.source as string,
               fromLeave: Boolean(rec.leaveApplicationId),
+              presentHalf: (rec.presentHalf as string) ?? "",
             }
           : null,
       };
@@ -540,7 +687,7 @@ export async function saveEmployeeMonth(ctx: AuthContext, input: z.infer<typeof 
   if (dates.some((d) => d < joined || (exited && d > exited))) {
     throw AppError.badRequest(`${emp.name} was not on the rolls on some of these days`, "EMPLOYEE_NOT_EMPLOYED");
   }
-  await assertPayrollOpen(ctx.businessId, dates);
+  await assertPayrollOpen(ctx.businessId, dates, [emp._id]);
   const policy = await attendancePolicy(ctx.businessId);
   if (!opts.approved) {
     assertHalfDayAllowed(policy, input.rows.map((r) => r.status));
@@ -624,7 +771,6 @@ export async function resetMonthAttendance(
 ): Promise<ResetMonthResult | HeldResult> {
   const { start, end } = monthRange(input.year, input.month);
   const monthKey = `${input.year}-${String(input.month).padStart(2, "0")}`;
-  await assertPayrollOpen(ctx.businessId, [start]);
 
   let emps = await employeesDuring(ctx.businessId, start, end);
   if (input.scope === "EMPLOYEE") {
@@ -634,6 +780,8 @@ export async function resetMonthAttendance(
     emps = emps.filter((e) => String(e.departmentId ?? "") === input.departmentId);
   }
   const ids = emps.map((e) => e._id as Types.ObjectId);
+  // Employees whose payroll for the month is approved (department-wise payroll locks some only).
+  await assertPayrollOpen(ctx.businessId, [start], ids);
   const inMonth = { businessId: ctx.businessId, date: { $gte: start, $lte: end }, employeeId: { $in: ids } };
   const [rows, keptLeave] = await Promise.all([
     Attendance.find({ ...inMonth, leaveApplicationId: null }, { employeeId: 1, date: 1, status: 1, checkIn: 1, checkOut: 1, notes: 1, source: 1 }).lean<AnyDoc[]>(),
@@ -700,12 +848,13 @@ export async function monthlyRegister(ctx: AuthContext, year: number, month: num
   if (filter.employeeId) emps = emps.filter((e) => String(e._id) === filter.employeeId);
   if (filter.departmentId) emps = emps.filter((e) => String(e.departmentId ?? "") === filter.departmentId);
 
-  const [cal, records, labels, penalties, rules] = await Promise.all([
-    loadCalendar(ctx.businessId, start, end),
+  const rules = await monthRules(ctx.businessId);
+  const [cal, records, labels, penalties, lead] = await Promise.all([
+    loadCalendar(ctx.businessId, countingStart(start, rules), end),
     Attendance.find({ businessId: ctx.businessId, date: { $gte: start, $lte: end }, employeeId: { $in: emps.map((e) => e._id) } }).lean<AnyDoc[]>(),
     employeeLabels(ctx.businessId, emps.map((e) => e._id)),
     monthPenalties(ctx.businessId, emps, year, month),
-    monthRules(ctx.businessId),
+    leadAttendance(ctx.businessId, emps.map((e) => e._id), start, rules),
   ]);
   const byEmp = new Map<string, Map<string, AnyDoc>>();
   for (const r of records) {
@@ -718,7 +867,7 @@ export async function monthlyRegister(ctx: AuthContext, year: number, month: num
   const overtime = await monthOvertime(ctx.businessId, emps, year, month, { cal, records: byEmp });
 
   const rows = emps.map((e) => {
-    const { codes, summary } = summarizeMonth(e, cal, days, byEmp.get(String(e._id)) ?? new Map(), penalties.get(String(e._id))?.lopDays ?? 0, rules);
+    const { codes, summary } = summarizeMonth(e, cal, days, withLead(lead, e._id, byEmp.get(String(e._id))), penalties.get(String(e._id))?.lopDays ?? 0, rules);
     const label = labels.get(String(e._id));
     const ot = overtime.get(String(e._id));
     return {
@@ -783,18 +932,19 @@ export async function punch(ctx: AuthContext) {
     const open = await openPunchFromYesterday(ctx.businessId, emp._id, date);
     if (open && withinCloseWindow(open.checkIn, now, policy.punchCloseWithinHours)) {
       const day = toDay(open.date);
-      await assertPayrollOpen(ctx.businessId, [day]);
+      await assertPayrollOpen(ctx.businessId, [day], [emp._id]);
       const yCal = await loadCalendar(ctx.businessId, day, day);
       const yShift = ruleOn(shiftFor(yCal, emp.shiftId, emp.holidayCalendarId, emp._id), day);
       const times = computeTimes(yShift, open.checkIn, now, rounding);
       const status = open.leaveApplicationId ? open.status : dayStatusFromHours(policy, statusFromHours(yShift, times.workedMinutes));
-      open.set({ checkOut: now, ...times, status, updatedBy: ctx.userId });
+      const presentHalf = open.leaveApplicationId ? open.presentHalf : status === "HALF_DAY" ? halfFromTimes(yShift, open.checkIn, now) : "";
+      open.set({ checkOut: now, ...times, status, presentHalf, updatedBy: ctx.userId });
       await open.save();
       return { action: "CHECK_OUT" as const, time: now, date: dayKey(day), workedMinutes: times.workedMinutes, status };
     }
   }
 
-  await assertPayrollOpen(ctx.businessId, [date]);
+  await assertPayrollOpen(ctx.businessId, [date], [emp._id]);
   const cal = await loadCalendar(ctx.businessId, date, date);
   const shift = ruleOn(shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id), date);
 
@@ -820,7 +970,9 @@ export async function punch(ctx: AuthContext) {
   const times = computeTimes(shift, rec.checkIn, now, rounding);
   // A half-day leave keeps its status; otherwise the hours decide (a half day only where half days are allowed).
   const status = rec.leaveApplicationId ? rec.status : dayStatusFromHours(policy, statusFromHours(shift, times.workedMinutes));
-  rec.set({ checkOut: now, ...times, status, updatedBy: ctx.userId });
+  // A half-day leave keeps the half it leaves free; otherwise the punches say which half was worked.
+  const presentHalf = rec.leaveApplicationId ? rec.presentHalf : status === "HALF_DAY" ? halfFromTimes(shift, rec.checkIn, now) : "";
+  rec.set({ checkOut: now, ...times, status, presentHalf, updatedBy: ctx.userId });
   await rec.save();
   return { action: "CHECK_OUT" as const, time: now, date: dayKey(date), workedMinutes: times.workedMinutes, status };
 }
@@ -832,14 +984,16 @@ export async function myAttendance(ctx: AuthContext, year: number, month: number
   const today = todayIn(tz);
   const { start, end } = monthRange(year, month);
   const days = eachDay(start, end);
-  const [cal, records, pendingLeaves] = await Promise.all([
-    loadCalendar(ctx.businessId, start, end),
+  const rules = await monthRules(ctx.businessId);
+  const [cal, records, pendingLeaves, lead] = await Promise.all([
+    loadCalendar(ctx.businessId, countingStart(start, rules), end),
     Attendance.find({ businessId: ctx.businessId, employeeId: emp._id, date: { $gte: start, $lte: end } }).lean<AnyDoc[]>(),
     LeaveApplication.countDocuments({ businessId: ctx.businessId, employeeId: emp._id, status: "PENDING" }),
+    leadAttendance(ctx.businessId, [emp._id], start, rules),
   ]);
   const map = new Map(records.map((r) => [dayKey(toDay(r.date)), r]));
   const penalty = (await monthPenalties(ctx.businessId, [emp], year, month)).get(String(emp._id))?.lopDays ?? 0;
-  const { codes, summary } = summarizeMonth(emp, cal, days, map, penalty, await monthRules(ctx.businessId));
+  const { codes, summary } = summarizeMonth(emp, cal, days, withLead(lead, emp._id, map), penalty, rules);
   const todayRec = await Attendance.findOne({ businessId: ctx.businessId, employeeId: emp._id, date: today }).lean<AnyDoc>();
   const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id);
   // Yesterday's check-in still open: the next punch closes it (night-shift carry-over), or it is a missed check-out.
@@ -852,6 +1006,8 @@ export async function myAttendance(ctx: AuthContext, year: number, month: number
       checkIn: carried?.checkIn ?? todayRec?.checkIn ?? "",
       checkOut: carried ? "" : (todayRec?.checkOut ?? ""),
       status: carried ? carried.status : (todayRec?.status ?? null),
+      /** On a half day, the half worked ("" when not known). */
+      presentHalf: ((carried ? carried.presentHalf : todayRec?.presentHalf) as string) ?? "",
       shift: (({ name, startTime, endTime }) => ({ name, startTime, endTime }))(ruleOn(shift, today)),
       /** The day the open check-in belongs to when it is yesterday's (the next punch checks out of that day). */
       openFrom: carried ? dayKey(toDay(carried.date)) : null,

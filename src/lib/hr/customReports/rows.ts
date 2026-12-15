@@ -28,7 +28,7 @@ import {
 import { Branch } from "@/models/Branch";
 import { Contractor, ContractWorker, ContractAttendance, LabourIncentive, LabourIncentiveMatrix, LabourPayrollRun, LabourWageSlip } from "@/models/contractLabour";
 import { loadCalendar, eachDay, monthRange, dayKey, toDay } from "@/lib/hr/calendar";
-import { summarizeMonth } from "@/lib/hr/attendance";
+import { summarizeMonth, countingStart, leadAttendance, withLead } from "@/lib/hr/attendance";
 import { monthPenalties } from "@/lib/hr/attendancePenalties";
 import { monthRules } from "@/lib/hr/attendancePolicy";
 import { balancesFor, type LeaveBalance } from "@/lib/hr/leave";
@@ -264,10 +264,11 @@ async function attachEmployeeSources(env: Env, used: Set<string>, rows: RowCtx[]
       const emps = [...new Map(withEmp.filter((r) => r.month && monthKey(r.month) === monthKey(m)).map((r) => [String(r.emp._id), r.emp])).values()];
       if (emps.length === 0) continue;
       const days = eachDay(start, end);
-      const [cal, records, penalties] = await Promise.all([
-        loadCalendar(b, start, end),
+      const [cal, records, penalties, lead] = await Promise.all([
+        loadCalendar(b, countingStart(start, rules), end),
         Attendance.find({ businessId: b, employeeId: { $in: emps.map((e) => e._id) }, date: { $gte: start, $lte: end } }).lean<AnyDoc[]>(),
         monthPenalties(b, emps, m.year, m.month),
+        leadAttendance(b, emps.map((e) => e._id), start, rules),
       ]);
       const byEmp = new Map<string, Map<string, AnyDoc>>();
       for (const rec of records) {
@@ -277,7 +278,7 @@ async function attachEmployeeSources(env: Env, used: Set<string>, rows: RowCtx[]
       }
       for (const e of emps) {
         const recs = byEmp.get(String(e._id)) ?? new Map<string, AnyDoc>();
-        const { summary } = summarizeMonth(e, cal, days, recs, penalties.get(String(e._id))?.lopDays ?? 0, rules);
+        const { summary } = summarizeMonth(e, cal, days, withLead(lead, e._id, recs), penalties.get(String(e._id))?.lopDays ?? 0, rules);
         const t = { workedMinutes: 0, lateMinutes: 0, earlyDays: 0, earlyMinutes: 0, overtimeMinutes: 0 };
         for (const rec of recs.values()) {
           t.workedMinutes += Number(rec.workedMinutes ?? 0);

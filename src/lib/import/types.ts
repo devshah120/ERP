@@ -61,7 +61,17 @@ export interface ImportDefinition {
    * e.g. the salary heads a gross amount splits into.
    */
   summaryFields?: { label: string; path: string }[];
+  /** Read from the master's form (`importDefinitionFromUi`) rather than written in `IMPORTS`. */
+  derived?: boolean;
+  /** A required field can't be a column (a picture, inline lines): the sheet only updates saved records. */
+  updateOnly?: boolean;
 }
+
+/**
+ * The Update sheet's first column: the saved record each row is for. A row with it updates that record
+ * (its name or code may change too); a row without it is a new record, or the record its key names.
+ */
+export const RECORD_ID_HEADER = "Record ID";
 
 export interface ImportRowError {
   /** 1-based row number as it appears in the user's file (header = row 1). */

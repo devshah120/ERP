@@ -3,7 +3,7 @@ import Decimal from "decimal.js";
 import { z } from "zod";
 import { addColumnFilters } from "@/lib/table/serverFilters";
 import { AppError } from "@/lib/errors/AppError";
-import { Attendance, PayrollRun, Payslip, EmployeeLoan, ExpenseClaim, Employee, PayrollHold, LeaveApplication, SalaryStructure } from "@/models/hr";
+import { Attendance, PayrollRun, Payslip, EmployeeLoan, ExpenseClaim, Employee, PayrollHold, LeaveApplication, SalaryStructure, HrDepartment } from "@/models/hr";
 import { Business } from "@/models/Business";
 import { recordAudit } from "@/lib/services/auditService";
 import { toDecimal128 } from "@/lib/documents/decimal128";
@@ -11,9 +11,9 @@ import { serializeDoc } from "@/lib/resources/serialize";
 import { amountInWords } from "@/lib/documents/numberToWords";
 import type { AuthContext } from "@/lib/auth/context";
 import { toDay, dayKey, eachDay, monthRange, loadCalendar } from "./calendar";
-import { payrollEmployees } from "./holds";
+import { runEmployees, resolveDepartments, clashingRun, clashError, departmentsLabel, inDepartments, type RunScope } from "./payrollScope";
 import { monthVariables, variableKey } from "./variables";
-import { summarizeMonth, type AttendanceRow, type MonthSummary, type ApprovedRun } from "./attendance";
+import { summarizeMonth, countingStart, type AttendanceRow, type MonthSummary, type ApprovedRun } from "./attendance";
 import { monthPenalties } from "./attendancePenalties";
 import { monthRules } from "./attendancePolicy";
 import { computePayslip } from "./payrollMath";
@@ -26,9 +26,13 @@ import { postPayrollAccrual, postPayrollPayment, reversePayrollAccrual } from ".
 import { pendingArrearLines, settleArrears, reopenArrears } from "./arrears";
 import type { PayslipPrintData } from "./payslipPdf";
 import { payslipLeaveDetails, type PayslipLeaveLine } from "./payslipLeave";
-import { nextHrNumber, employeeLabels, selfEmployee, monthQuery, monthLabel, type AnyDoc } from "./common";
+import { nextHrNumber, employeeLabels, selfEmployee, monthQuery, monthLabel, objectId, type AnyDoc } from "./common";
 
-export const createRunSchema = monthQuery.extend({ notes: z.string().trim().max(500).optional().default("") });
+export const createRunSchema = monthQuery.extend({
+  notes: z.string().trim().max(500).optional().default(""),
+  /** Departments to pay in this run; none = every employee not already in another run of the month. */
+  departmentIds: z.array(objectId).max(200).optional().default([]),
+});
 export const payRunSchema = z.object({
   paidOn: z.string().trim().optional(),
   reference: z.string().trim().max(100).optional().default(""),
@@ -64,16 +68,22 @@ async function monthAttendance(businessId: Types.ObjectId, ids: Types.ObjectId[]
   return by;
 }
 
-/** Live month summary for every employee on the rolls, keyed by employee id. */
-async function liveSummaries(businessId: Types.ObjectId, year: number, month: number) {
+/** Live month summary for every employee a run pays (or would pay), keyed by employee id. */
+async function liveSummaries(businessId: Types.ObjectId, scope: RunScope) {
+  const { emps } = await runEmployees(businessId, scope);
+  return summariesFor(businessId, scope.year, scope.month, emps);
+}
+
+async function summariesFor(businessId: Types.ObjectId, year: number, month: number, emps: AnyDoc[]) {
   const { start, end } = monthRange(year, month);
   const days = eachDay(start, end);
-  const emps = await payrollEmployees(businessId, year, month);
-  const [cal, attendanceBy, penalties, rules] = await Promise.all([
-    loadCalendar(businessId, start, end),
-    monthAttendance(businessId, emps.map((e) => e._id), start, end),
+  const rules = await monthRules(businessId);
+  // The sandwich rule reads the week before the month too (only summarizeMonth uses these records).
+  const from = countingStart(start, rules);
+  const [cal, attendanceBy, penalties] = await Promise.all([
+    loadCalendar(businessId, from, end),
+    monthAttendance(businessId, emps.map((e) => e._id), from, end),
     monthPenalties(businessId, emps, year, month),
-    monthRules(businessId),
   ]);
   const out = new Map<string, { emp: AnyDoc; summary: MonthSummary }>();
   for (const e of emps) {
@@ -90,9 +100,14 @@ async function liveSummaries(businessId: Types.ObjectId, year: number, month: nu
 async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSession) {
   const { start, end, days: daysInMonth } = monthRange(run.year, run.month);
   const days = eachDay(start, end);
-  // Employees whose salary is on hold this month are left out.
-  const emps = await payrollEmployees(ctx.businessId, run.year, run.month, session);
-  if (emps.length === 0) throw AppError.badRequest(`No employees to pay in ${monthLabel(run.month, run.year)} (none on the rolls, or all on hold).`, "NO_EMPLOYEES");
+  // Employees whose salary is on hold this month are left out, and so is anyone outside the run's
+  // departments or already in another run of the month.
+  const { emps, inOtherRuns } = await runEmployees(ctx.businessId, runScope(run), session);
+  if (emps.length === 0) {
+    const where = (run.departmentIds ?? []).length > 0 ? ` in ${departmentsLabel(run.departmentNames)}` : "";
+    const why = inOtherRuns > 0 ? `${inOtherRuns} already in another payroll run of the month` : "none on the rolls, or all on hold";
+    throw AppError.badRequest(`No employees to pay${where} in ${monthLabel(run.month, run.year)} (${why}).`, "NO_EMPLOYEES");
+  }
   const ids = emps.map((e) => e._id);
 
   // Payroll Settings: hold the month back while a PF-deducted employee has no UAN / PF number.
@@ -108,9 +123,12 @@ async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSe
     }
   }
 
+  const monthRuleSet = await monthRules(ctx.businessId);
+  // The sandwich rule reads the week before the month too (only summarizeMonth uses these records).
+  const countFrom = countingStart(start, monthRuleSet);
   const [cal, attendanceBy, loans, claims, labels, salaries, variables, penalties] = await Promise.all([
-    loadCalendar(ctx.businessId, start, end),
-    monthAttendance(ctx.businessId, ids, start, end, session),
+    loadCalendar(ctx.businessId, countFrom, end),
+    monthAttendance(ctx.businessId, ids, countFrom, end, session),
     EmployeeLoan.find({
       businessId: ctx.businessId,
       employeeId: { $in: ids },
@@ -150,7 +168,6 @@ async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSe
   let totalEmployer = new Decimal(0);
   const slips = [];
 
-  const monthRuleSet = await monthRules(ctx.businessId);
   // The leave table of every payslip, as it stands when the draft is made.
   const leaveTables = await payslipLeaveDetails(ctx.businessId, run.year, run.month, emps.map((e) => ({ employeeId: e._id })));
 
@@ -268,10 +285,19 @@ async function generatePayslips(ctx: AuthContext, run: AnyDoc, session: ClientSe
   return slips.length;
 }
 
-/** Starts a month's payroll as a draft with every payslip computed. One live run per month. */
-export async function createRun(ctx: AuthContext, input: z.infer<typeof createRunSchema>) {
-  const live = await PayrollRun.findOne({ businessId: ctx.businessId, year: input.year, month: input.month, status: { $ne: "CANCELLED" } }).lean<AnyDoc>();
-  if (live) throw AppError.conflict(`Payroll for ${monthLabel(input.month, input.year)} already exists (${live.runNumber}).`, "PAYROLL_EXISTS");
+/** The employees a stored run covers. */
+function runScope(run: AnyDoc): RunScope {
+  return { year: run.year, month: run.month, departmentIds: run.departmentIds ?? [], runId: run._id };
+}
+
+/**
+ * Starts a month's payroll as a draft with every payslip computed: for chosen
+ * departments, or for everyone not yet in another run of the month.
+ */
+export async function createRun(ctx: AuthContext, input: Omit<z.infer<typeof createRunSchema>, "departmentIds"> & { departmentIds?: string[] }) {
+  const departments = await resolveDepartments(ctx.businessId, input.departmentIds);
+  const clash = await clashingRun(ctx.businessId, input.year, input.month, departments.ids);
+  if (clash) throw clashError(clash, input.year, input.month);
 
   const { start, end } = monthRange(input.year, input.month);
   await applyDueChanges(ctx.businessId);
@@ -281,7 +307,22 @@ export async function createRun(ctx: AuthContext, input: z.infer<typeof createRu
     await session.withTransaction(async () => {
       const runNumber = await nextHrNumber(ctx.businessId, "HR_PAYROLL", "PAY", session);
       const [run] = await PayrollRun.create(
-        [{ businessId: ctx.businessId, runNumber, month: input.month, year: input.year, periodStart: start, periodEnd: end, status: "DRAFT", notes: input.notes, createdBy: ctx.userId, updatedBy: ctx.userId }],
+        [
+          {
+            businessId: ctx.businessId,
+            runNumber,
+            month: input.month,
+            year: input.year,
+            periodStart: start,
+            periodEnd: end,
+            departmentIds: departments.ids,
+            departmentNames: departments.names,
+            status: "DRAFT",
+            notes: input.notes,
+            createdBy: ctx.userId,
+            updatedBy: ctx.userId,
+          },
+        ],
         { session }
       );
       out.count = await generatePayslips(ctx, run, session);
@@ -291,7 +332,7 @@ export async function createRun(ctx: AuthContext, input: z.infer<typeof createRu
   } finally {
     await session.endSession();
   }
-  await recordAudit({ businessId: ctx.businessId, userId: ctx.userId, action: "CREATE", module: "hr.payroll", documentType: "PayrollRun", documentId: out.id, newValue: { month: input.month, year: input.year, payslips: out.count } });
+  await recordAudit({ businessId: ctx.businessId, userId: ctx.userId, action: "CREATE", module: "hr.payroll", documentType: "PayrollRun", documentId: out.id, newValue: { month: input.month, year: input.year, departments: departmentsLabel(departments.names), payslips: out.count } });
   return { id: out.id!, runNumber: out.runNumber!, payslips: out.count! };
 }
 
@@ -324,7 +365,7 @@ function payrollApprovalRecord(run: AnyDoc) {
   return {
     id: run._id,
     number: run.runNumber,
-    summary: `${monthLabel(run.month, run.year)} · ${run.employeeCount} employee(s)`,
+    summary: `${monthLabel(run.month, run.year)} · ${departmentsLabel(run.departmentNames)} · ${run.employeeCount} employee(s)`,
     amount: d(run.totalNet).toFixed(2),
     requestedByUserId: run.createdBy ?? null,
     fingerprint: approvalFingerprint([run.year, run.month, run.employeeCount, d(run.totalGross).toFixed(2), d(run.totalDeductions).toFixed(2), d(run.totalNet).toFixed(2), d(run.totalEmployerContribution).toFixed(2)]),
@@ -340,11 +381,12 @@ export async function rejectRunApproval(ctx: AuthContext, id: string, note: stri
 }
 
 /** Payroll Settings → "Restrict salary if leaves are pending": refuses approval while leave in the month awaits a decision. */
-async function assertNoPendingLeave(ctx: AuthContext, run: AnyDoc) {
+async function assertNoPendingLeave(ctx: AuthContext, run: AnyDoc, slips: AnyDoc[]) {
   const settings = await getPayrollSettings(ctx.businessId);
   if (!settings.restrictIfLeavesPending) return;
   const { start, end } = monthRange(run.year, run.month);
-  const pending = await LeaveApplication.countDocuments({ businessId: ctx.businessId, status: "PENDING", fromDate: { $lte: end }, toDate: { $gte: start } });
+  // Only the leave of the people this run pays.
+  const pending = await LeaveApplication.countDocuments({ businessId: ctx.businessId, employeeId: { $in: slips.map((s) => s.employeeId) }, status: "PENDING", fromDate: { $lte: end }, toDate: { $gte: start } });
   if (pending > 0) {
     throw AppError.badRequest(
       `${pending} leave request${pending === 1 ? " is" : "s are"} still pending for ${monthLabel(run.month, run.year)}. Approve or reject ${pending === 1 ? "it" : "them"} first (or turn off the restriction in Payroll Settings).`,
@@ -360,7 +402,7 @@ export async function approveRun(ctx: AuthContext, id: string, input: { payUnmar
   const leaveTables = await payslipLeaveDetails(ctx.businessId, run.year, run.month, slips as { employeeId: unknown }[]);
   if (slips.length === 0) throw AppError.badRequest("This payroll has no payslips", "PAYROLL_EMPTY");
   const { unmarkedDays, unmarkedEmployees } = await assertAttendanceSettled(ctx, run, slips, input.payUnmarkedAsPresent === true);
-  await assertNoPendingLeave(ctx, run);
+  await assertNoPendingLeave(ctx, run, slips);
   // Approval scheme: only the last stage's approval locks the month and posts the payroll.
   const gate = await approvalGate(ctx, "hr-payroll", payrollApprovalRecord(run), "approve");
   if (!gate.proceed) return { id, status: "DRAFT", unmarkedDaysPaid: 0, approvalMessage: gate.message };
@@ -424,7 +466,7 @@ export async function approveRun(ctx: AuthContext, id: string, input: { payUnmar
  * approver explicitly chose to pay them as present.
  */
 async function assertAttendanceSettled(ctx: AuthContext, run: AnyDoc, slips: AnyDoc[], payUnmarkedAsPresent: boolean) {
-  const live = await liveSummaries(ctx.businessId, run.year, run.month);
+  const live = await liveSummaries(ctx.businessId, runScope(run));
   const slipBy = new Map(slips.map((s) => [String(s.employeeId), s]));
 
   const changed: string[] = [];
@@ -465,6 +507,7 @@ async function assertAttendanceSettled(ctx: AuthContext, run: AnyDoc, slips: Any
 function runDetails(run: AnyDoc) {
   return [
     { label: "Payroll", value: `${run.runNumber} · ${monthLabel(run.month, run.year)}` },
+    { label: "Departments", value: departmentsLabel(run.departmentNames) },
     { label: "Employees", value: String(run.employeeCount) },
     { label: "Gross", value: d(run.totalGross).toFixed(2) },
     { label: "Deductions", value: d(run.totalDeductions).toFixed(2) },
@@ -583,6 +626,8 @@ function runRow(r: AnyDoc) {
     month: r.month,
     year: r.year,
     period: monthLabel(r.month, r.year),
+    departmentIds: (r.departmentIds ?? []).map(String),
+    departments: departmentsLabel(r.departmentNames),
     status: r.status,
     employeeCount: r.employeeCount,
     totalGross: d(r.totalGross).toFixed(2),
@@ -607,6 +652,7 @@ export async function listRuns(ctx: AuthContext, params: { status?: string; year
   await addColumnFilters(filter, columns, {
     runNumber: {},
     month: {},
+    departments: { path: "departmentNames" },
     employeeCount: { type: "number" },
     totalGross: { type: "money" },
     totalDeductions: { type: "money" },
@@ -657,7 +703,7 @@ function slipRow(s: AnyDoc) {
 export async function getRun(ctx: AuthContext, id: string) {
   const run = await loadRun(ctx, id);
   const slips = await Payslip.find({ businessId: ctx.businessId, payrollRunId: run._id }).sort({ "employee.code": 1 }).lean<AnyDoc[]>();
-  return { run: runRow(run.toObject()), payslips: slips.map(slipRow), onHold: await heldList(ctx.businessId, run.year, run.month) };
+  return { run: runRow(run.toObject()), payslips: slips.map(slipRow), onHold: await heldList(ctx.businessId, run.year, run.month, run.departmentIds ?? []) };
 }
 
 /** A payslip with the business letterhead; through self-service only your own, and only once approved. */
@@ -714,9 +760,14 @@ export async function myPayslips(ctx: AuthContext) {
   return { items: slips.map((s) => ({ id: String(s._id), period: monthLabel(s.month, s.year), month: s.month, year: s.year, grossEarnings: d(s.grossEarnings).toFixed(2), totalDeductions: d(s.totalDeductions).toFixed(2), netPay: d(s.netPay).toFixed(2), status: s.status })) };
 }
 
-/** Employees whose salary is on hold for the month (left out of its payroll). */
-async function heldList(businessId: Types.ObjectId, year: number, month: number) {
-  const holds = await PayrollHold.find({ businessId, year, month }).lean<AnyDoc[]>();
+/** Employees whose salary is on hold for the month (left out of its payroll), of the given departments when there are any. */
+async function heldList(businessId: Types.ObjectId, year: number, month: number, departmentIds: unknown[] = []) {
+  let holds = await PayrollHold.find({ businessId, year, month }).lean<AnyDoc[]>();
+  if (departmentIds.length > 0 && holds.length > 0) {
+    const emps = await Employee.find({ businessId, _id: { $in: holds.map((h) => h.employeeId) } }, { departmentId: 1 }).lean<AnyDoc[]>();
+    const inScope = new Set(emps.filter((e) => inDepartments(departmentIds, e)).map((e) => String(e._id)));
+    holds = holds.filter((h) => inScope.has(String(h.employeeId)));
+  }
   const labels = await employeeLabels(businessId, holds.map((h) => h.employeeId));
   return holds.map((h) => ({ id: String(h.employeeId), name: labels.get(String(h.employeeId))?.name ?? "—", code: labels.get(String(h.employeeId))?.code ?? "", reason: h.reason as string }));
 }
@@ -727,23 +778,41 @@ export async function employeePayslips(ctx: AuthContext, employeeId: Types.Objec
   return slips.map((s) => ({ id: String(s._id), payrollRunId: String(s.payrollRunId), period: monthLabel(s.month, s.year), netPay: d(s.netPay).toFixed(2), status: s.status }));
 }
 
-/** What would make a month's payroll wrong — no salary, no bank details, pending leave, unmarked attendance — shown before running it. */
-export async function payrollReadiness(ctx: AuthContext, year: number, month: number) {
+/**
+ * What would make a month's payroll wrong — no salary, no bank details, pending leave, unmarked attendance —
+ * shown before running it, for the employees the run would pay (chosen departments, or everyone not yet in a run).
+ */
+export async function payrollReadiness(ctx: AuthContext, year: number, month: number, departmentIds: string[] = []) {
   const { start, end } = monthRange(year, month);
-  const live = await liveSummaries(ctx.businessId, year, month);
-  const emps = [...live.values()].map((v) => v.emp);
+  const departments = await resolveDepartments(ctx.businessId, departmentIds);
+  const scope: RunScope = { year, month, departmentIds: departments.ids };
+  const [{ emps, inOtherRuns }, clash, runs, allDepartments, holds] = await Promise.all([
+    runEmployees(ctx.businessId, scope),
+    clashingRun(ctx.businessId, year, month, departments.ids),
+    PayrollRun.find({ businessId: ctx.businessId, year, month, status: { $ne: "CANCELLED" } }, { runNumber: 1, status: 1, departmentNames: 1, employeeCount: 1 }).sort({ createdAt: 1 }).lean<AnyDoc[]>(),
+    HrDepartment.find({ businessId: ctx.businessId, deletedAt: null }, { name: 1 }).sort({ name: 1 }).lean<AnyDoc[]>(),
+    heldList(ctx.businessId, year, month, departments.ids),
+  ]);
+  const live = await summariesFor(ctx.businessId, year, month, emps);
   const unmarked = [...live.values()].filter(({ summary }) => summary.unmarked > 0);
   const noSalary = emps.filter((e) => structureGross(e).lte(0));
   const noBank = emps.filter((e) => (e.salaryPaymentMode ?? "BANK") === "BANK" && (!e.bankAccountNumber || !e.ifscCode));
-  const pendingLeaves = await mongoose.model("LeaveApplication").countDocuments({ businessId: ctx.businessId, status: "PENDING", fromDate: { $lte: end }, toDate: { $gte: start } });
+  const pendingLeaves = await LeaveApplication.countDocuments({ businessId: ctx.businessId, employeeId: { $in: emps.map((e) => e._id) }, status: "PENDING", fromDate: { $lte: end }, toDate: { $gte: start } });
   return {
     employees: emps.length,
+    /** Employees of the chosen departments already in another run of the month (left out of this one). */
+    inOtherRuns,
+    /** The run this one would overlap; a run can't be made while there is one. */
+    clash: clash ? { runNumber: clash.runNumber as string, status: clash.status as string, departments: departmentsLabel(clash.departmentNames) } : null,
+    /** The month's live runs so far. */
+    runs: runs.map((r) => ({ runNumber: r.runNumber as string, status: r.status as string, departments: departmentsLabel(r.departmentNames), employeeCount: r.employeeCount as number })),
+    departments: allDepartments.map((d) => ({ id: String(d._id), name: d.name as string })),
     noSalary: noSalary.map((e) => ({ id: String(e._id), code: e.employeeCode, name: e.name })),
     noBank: noBank.map((e) => ({ id: String(e._id), code: e.employeeCode, name: e.name })),
     pendingLeaves,
     unmarked: unmarked.map(({ emp, summary }) => ({ id: String(emp._id), code: emp.employeeCode, name: emp.name, days: summary.unmarked })),
     unmarkedDays: unmarked.reduce((t, { summary }) => t + summary.unmarked, 0),
-    blocked: await heldList(ctx.businessId, year, month),
+    blocked: holds,
     totalEmployees: await Employee.countDocuments({ businessId: ctx.businessId, deletedAt: null }),
   };
 }

@@ -2,9 +2,9 @@ import { NextRequest } from "next/server";
 import { withApiHandler } from "@/lib/http/withApiHandler";
 import { ok } from "@/lib/http/response";
 import { AppError } from "@/lib/errors/AppError";
-import { getAuthContext, requirePermission } from "@/lib/auth/context";
+import { getAuthContext, requireAnyPermission } from "@/lib/auth/context";
 import { getResource } from "@/lib/resources/registry";
-import { getImportDefinition } from "@/lib/import/registry";
+import { importDefinitionFor } from "@/lib/import/definitions";
 import { parseImportFile, previewImport } from "@/lib/import/service";
 import "@/models";
 
@@ -16,12 +16,13 @@ const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
  */
 export const POST = withApiHandler(async (req: NextRequest, { params }) => {
   const { resource } = await params;
-  const def = getImportDefinition(resource);
+  const def = importDefinitionFor(resource);
   const resourceDef = getResource(resource);
   if (!def || !resourceDef) throw AppError.notFound("This module does not support import");
 
   const ctx = getAuthContext(req);
-  requirePermission(ctx, resourceDef.permissions.create);
+  // Adding needs create, changing saved records edit (an Update sheet may only change them).
+  requireAnyPermission(ctx, [resourceDef.permissions.create, resourceDef.permissions.edit]);
 
   const form = await req.formData();
   const file = form.get("file");

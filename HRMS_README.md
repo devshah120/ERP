@@ -36,11 +36,11 @@ People, attendance, leave and payroll for Indian SMEs, sold as a separate produc
 
 ## 2. Selling an account (super admin)
 
-The product owner manages customers from the **Admin Portal** at `/superadmin/login`.
+The product owner manages customers from the **Platform console** at `/superadmin/login` (see [USER_AND_SUPERADMIN_README.md](USER_AND_SUPERADMIN_README.md) for administrators, roles, two-step verification and the audit log).
 
 ### Create a customer account
 
-1. Go to **+ New account** (`/superadmin/companies/new`).
+1. Go to **Organizations → New organization** (`/superadmin/companies/new`), or **Create** in the top bar.
 2. **What are they buying?** Tick **HRMS** (and/or ERP), choose a **plan**, set the **employee limit** and **valid until** date.
 3. Fill in the company and the owner's name, sign-in email and a temporary password (one is generated for you).
 4. Click **Create account**, then **Copy details** and send them to the customer.

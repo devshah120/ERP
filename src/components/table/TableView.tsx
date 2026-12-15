@@ -55,6 +55,8 @@ export interface TableViewState {
   applyHidden: (hidden: string[]) => void;
   /** Column keys shown, for an export that follows the screen. */
   visible: string[];
+  /** `visible` as the export's `columns` parameter; undefined while every column is shown. */
+  columnsParam: string | undefined;
   pickerRef: RefObject<HTMLButtonElement | null>;
   tableProps: { "data-view": string };
   /** Some rows are loaded but none passes the filters. */
@@ -73,6 +75,7 @@ function useView<T>(id: string, columns: ViewColumn<T>[], choicesOf: (c: ViewCol
   const hidden = stored.filter((k) => columns.some((c, i) => c.key === k && i > 0 && !c.fixed));
   const filterable = columns.some((c) => !c.fixed && !c.noFilter);
   const active = activeFilters(filters);
+  const visible = columns.filter((c) => !c.fixed && !hidden.includes(c.key)).map((c) => c.key);
 
   useShortcutScope({
     onToggleFilters: filterable ? () => setOpen((o) => !o) : undefined,
@@ -94,7 +97,8 @@ function useView<T>(id: string, columns: ViewColumn<T>[], choicesOf: (c: ViewCol
       // A filter on a column nobody can see would hide rows for no visible reason.
       setFilters((f) => Object.fromEntries(Object.entries(f).filter(([k]) => !next.includes(k))));
     },
-    visible: columns.filter((c) => !c.fixed && !hidden.includes(c.key)).map((c) => c.key),
+    visible,
+    columnsParam: hidden.length > 0 ? [...new Set(visible)].join(",") : undefined,
     pickerRef,
     tableProps: { "data-view": id },
     noMatches: noMatches(active),

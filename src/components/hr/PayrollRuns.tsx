@@ -23,6 +23,8 @@ interface Run {
   id: string;
   runNumber: string;
   period: string;
+  /** "Production, Packing", or "All departments". */
+  departments: string;
   status: string;
   employeeCount: number;
   totalGross: string;
@@ -34,6 +36,13 @@ interface Run {
 
 interface Readiness {
   employees: number;
+  /** Employees of the chosen department already in another run of the month (left out of this one). */
+  inOtherRuns: number;
+  /** The run this one would overlap; none can be made while it exists. */
+  clash: { runNumber: string; status: string; departments: string } | null;
+  /** The month's runs so far. */
+  runs: { runNumber: string; status: string; departments: string; employeeCount: number }[];
+  departments: { id: string; name: string }[];
   noSalary: { id: string; code: string; name: string }[];
   noBank: { id: string; code: string; name: string }[];
   pendingLeaves: number;
@@ -53,7 +62,7 @@ const VIEWS: Record<PayrollView, { title: string; status: string; create: boolea
     create: true,
     action: "Open",
     help: "payroll",
-    description: "One run per month. Draft → review payslips → approve (locks attendance, recovers loans, pays claims) → disburse.",
+    description: "One run per month for everyone, or one per department. Draft → review payslips → approve (locks attendance, recovers loans, pays claims) → disburse.",
   },
   approve: {
     title: "Approve / reject payroll",
@@ -101,9 +110,13 @@ export default function PayrollRuns({ view }: { view: PayrollView }) {
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [period, setPeriod] = useState(lastMonth());
-  // Readiness is kept with the month it was checked for, so a stale answer never shows for a newly picked month.
+  /** Department to pay in this run; "" = all departments (everyone not already in another run of the month). */
+  const [departmentId, setDepartmentId] = useState("");
+  // Readiness is kept with the month and department it was checked for, so a stale answer never shows for a new choice.
   const [checked, setChecked] = useState<{ key: string; data: Readiness | null } | null>(null);
-  const periodKey = `${period.year}-${period.month}`;
+  // The department list comes with readiness; it stays while a new check runs.
+  const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
+  const periodKey = `${period.year}-${period.month}:${departmentId}`;
   const readiness = checked?.key === periodKey ? checked.data : null;
   const [busy, setBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -113,6 +126,7 @@ export default function PayrollRuns({ view }: { view: PayrollView }) {
     [
       { key: "runNumber", label: "Run", server: true },
       { key: "month", label: "Month", server: true, options: MONTH_NAMES.map((label, i) => ({ value: String(i + 1), label })) },
+      { key: "departments", label: "Departments", server: true },
       { key: "employeeCount", label: "Employees", type: "number", server: true },
       { key: "totalGross", label: "Gross", type: "money", server: true },
       { key: "totalDeductions", label: "Deductions", type: "money", server: true },
@@ -147,10 +161,14 @@ export default function PayrollRuns({ view }: { view: PayrollView }) {
   useEffect(() => {
     if (!creating) return;
     let cancelled = false;
-    const key = `${period.year}-${period.month}`;
-    apiFetch<Readiness>(`/api/hr/payroll/readiness?year=${period.year}&month=${period.month}`)
+    const key = `${period.year}-${period.month}:${departmentId}`;
+    const p = new URLSearchParams({ year: String(period.year), month: String(period.month) });
+    if (departmentId) p.set("departmentId", departmentId);
+    apiFetch<Readiness>(`/api/hr/payroll/readiness?${p.toString()}`)
       .then((r) => {
-        if (!cancelled) setChecked({ key, data: r });
+        if (cancelled) return;
+        setChecked({ key, data: r });
+        setDepartments(r.departments);
       })
       .catch(() => {
         if (!cancelled) setChecked({ key, data: null });
@@ -158,16 +176,20 @@ export default function PayrollRuns({ view }: { view: PayrollView }) {
     return () => {
       cancelled = true;
     };
-  }, [creating, period]);
+  }, [creating, period, departmentId]);
 
   const canProcess = hasPermission("hr-payroll.process") && v.create;
+  const departmentName = departments.find((d) => d.id === departmentId)?.name ?? "";
   useShortcutScope({ onNew: canProcess ? () => setCreating(true) : undefined, onRefresh: load });
 
   async function create() {
     setBusy(true);
     setCreateError(null);
     try {
-      const res = await apiFetch<{ id: string; runNumber: string; payslips: number }>("/api/hr/payroll", { method: "POST", body: JSON.stringify(period) });
+      const res = await apiFetch<{ id: string; runNumber: string; payslips: number }>("/api/hr/payroll", {
+        method: "POST",
+        body: JSON.stringify({ ...period, departmentIds: departmentId ? [departmentId] : [] }),
+      });
       toast.success(`Payroll ${res.runNumber} drafted`, `${res.payslips} payslip(s). Review them, then approve.`);
       router.push(`/hr/payroll/${res.id}`);
     } catch (err) {
@@ -224,6 +246,7 @@ export default function PayrollRuns({ view }: { view: PayrollView }) {
             <tr>
               <th>Run</th>
               <th>Month</th>
+              <th>Departments</th>
               <th className="numCell">Employees</th>
               <th className="numCell">Gross</th>
               <th className="numCell">Deductions</th>
@@ -235,17 +258,17 @@ export default function PayrollRuns({ view }: { view: PayrollView }) {
             <FilterRow view={tv} />
           </thead>
           <tbody>
-            {!result && !error && <SkeletonRows columns={9} rows={4} />}
+            {!result && !error && <SkeletonRows columns={10} rows={4} />}
             {error !== null && (
               <tr>
-                <td colSpan={9}>
+                <td colSpan={10}>
                   <ErrorState message={error instanceof ApiError ? error.message : "Could not load payroll runs."} onRetry={load} />
                 </td>
               </tr>
             )}
             {result && result.items.length === 0 && (
               <tr>
-                <td colSpan={9}>
+                <td colSpan={10}>
                   <EmptyState
                     title={tv.activeCount > 0 ? "No payroll matches these filters" : view === "all" ? "No payroll yet" : view === "approve" ? "Nothing waiting for approval" : "Nothing waiting here"}
                     description={view === "all" ? "Make sure every employee has a salary structure, then run payroll for a month." : "Payroll runs appear here when they reach this step."}
@@ -268,6 +291,7 @@ export default function PayrollRuns({ view }: { view: PayrollView }) {
                   </Link>
                 </td>
                 <td>{r.period}</td>
+                <td>{r.departments}</td>
                 <td className="numCell">{r.employeeCount}</td>
                 <td className="numCell">{formatMoney(r.totalGross)}</td>
                 <td className="numCell">{formatMoney(r.totalDeductions)}</td>
@@ -302,26 +326,52 @@ export default function PayrollRuns({ view }: { view: PayrollView }) {
               <button type="button" className="button buttonSecondary" onClick={() => setCreating(false)} disabled={busy}>
                 Cancel
               </button>
-              <button type="button" className="button buttonPrimary" onClick={create} disabled={busy}>
+              <button type="button" className="button buttonPrimary" onClick={create} disabled={busy || !readiness || Boolean(readiness.clash) || readiness.employees === 0}>
                 {busy && <span className="spinner" />} Draft payroll for {MONTH_NAMES[period.month - 1]}
+                {departmentName ? ` · ${departmentName}` : ""}
               </button>
             </>
           }
         >
           <div className="toolbar" style={{ marginBottom: "0.75rem" }}>
             <MonthPicker year={period.year} month={period.month} onChange={setPeriod} />
+            <Select className="select" style={{ width: "auto", minWidth: "12rem" }} value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} aria-label="Department">
+              <option value="">All departments</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </Select>
           </div>
+          {readiness && readiness.runs.length > 0 && (
+            <p className="hrMuted" style={{ marginTop: 0 }}>
+              Already run for {MONTH_NAMES[period.month - 1]}: {readiness.runs.map((r) => `${r.departments} (${r.runNumber}, ${r.status.toLowerCase()}, ${r.employeeCount})`).join("; ")}.
+            </p>
+          )}
           {createError && (
             <div className="banner bannerError" style={{ marginBottom: "0.75rem" }}>
               <span>{createError}</span>
             </div>
           )}
           {!readiness ? (
-            <p className="hrMuted">Checking employees…</p>
+            <p className="hrMuted">{checked?.key === periodKey ? "Could not check the employees for this choice." : "Checking employees…"}</p>
           ) : (
             <>
+              {readiness.clash && (
+                <div className="banner bannerError" style={{ marginBottom: "0.5rem" }}>
+                  <span>
+                    {readiness.clash.departments === "All departments"
+                      ? `${readiness.clash.runNumber} already pays all departments for this month.`
+                      : `${readiness.clash.runNumber} already pays ${readiness.clash.departments} for this month.`}{" "}
+                    Delete that draft or roll it back first, or choose another department.
+                  </span>
+                </div>
+              )}
               <p style={{ marginTop: 0 }}>
-                <strong>{readiness.employees}</strong> employee{readiness.employees === 1 ? "" : "s"} on the rolls in {MONTH_NAMES[period.month - 1]} {period.year}.
+                <strong>{readiness.employees}</strong> employee{readiness.employees === 1 ? "" : "s"}
+                {departmentName ? ` in ${departmentName}` : ""} to pay for {MONTH_NAMES[period.month - 1]} {period.year}
+                {readiness.inOtherRuns > 0 ? ` (${readiness.inOtherRuns} more already in another payroll run of the month)` : ""}.
               </p>
               {readiness.noSalary.length > 0 && (
                 <div className="banner bannerWarning" style={{ marginBottom: "0.5rem" }}>
@@ -375,7 +425,7 @@ export default function PayrollRuns({ view }: { view: PayrollView }) {
                   </span>
                 </div>
               )}
-              {readiness.noSalary.length === 0 && readiness.noBank.length === 0 && readiness.pendingLeaves === 0 && readiness.unmarkedDays === 0 && readiness.employees > 0 && (
+              {readiness.noSalary.length === 0 && readiness.noBank.length === 0 && readiness.pendingLeaves === 0 && readiness.unmarkedDays === 0 && readiness.employees > 0 && !readiness.clash && (
                 <div className="banner bannerSuccess">
                   <span>Everything looks ready.</span>
                 </div>

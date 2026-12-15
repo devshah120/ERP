@@ -73,7 +73,7 @@ const onSheet = (r: OvertimeRow) => d(r.payableDays).gt(0) || r.overtimeMinutes 
 
 /** Everything a worker's pay is worked out from. */
 const wageKey = (r: AnyDoc) =>
-  [r.presentDays, r.halfDays, d(r.dailyWage).toFixed(2), r.overtimeMinutes, d(r.overtimeRate).toFixed(2), d(r.incentiveDays).toString(), d(r.incentiveAmount).toFixed(2)].join("|");
+  [r.presentDays, r.halfDays, r.paidOffDays ?? 0, d(r.dailyWage).toFixed(2), r.overtimeMinutes, d(r.overtimeRate).toFixed(2), d(r.incentiveDays).toString(), d(r.incentiveAmount).toFixed(2)].join("|");
 
 /** Workers whose draft wages no longer match the attendance, wage, overtime terms or incentive as they are now. */
 function staleWorkers(slips: AnyDoc[], live: OvertimeRow[]): string[] {
@@ -103,6 +103,7 @@ function slipDoc(businessId: Types.ObjectId, runId: Types.ObjectId | null, r: Ov
     presentDays: r.presentDays,
     halfDays: r.halfDays,
     absentDays: r.absentDays,
+    paidOffDays: r.paidOffDays,
     payableDays: Number(r.payableDays),
     dailyWage: toDecimal128(d(r.dailyWage)),
     wages: toDecimal128(d(r.wages)),
@@ -654,6 +655,7 @@ export async function getLabourRun(ctx: AuthContext, id: string) {
       presentDays: s.presentDays as number,
       halfDays: s.halfDays as number,
       absentDays: s.absentDays as number,
+      paidOffDays: (s.paidOffDays ?? 0) as number,
       payableDays: s.payableDays as number,
       dailyWage: d(s.dailyWage).toFixed(2),
       wages: d(s.wages).toFixed(2),

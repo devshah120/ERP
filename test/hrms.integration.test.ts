@@ -204,7 +204,7 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     const res = await login({ email: "ravi@peoplefirst.test", password: "Welc0me!2026" } as never, {});
     const p = verifyAccessToken(res.accessToken);
     // The portal role holds every My Workspace right (one per sub-menu) and nothing else.
-    expect([...p.permissions].sort()).toEqual(["hr-self-advances.view", "hr-self-attendance.view", "hr-self-claims.view", "hr-self-leave.view", "hr-self-payslips.view", "hr-self-team.view", "hr-self.view"]);
+    expect([...p.permissions].sort()).toEqual(["hr-self-advances.view", "hr-self-attendance.view", "hr-self-claims.view", "hr-self-geofence.view", "hr-self-leave.view", "hr-self-payslips.view", "hr-self-team.view", "hr-self.view"]);
     const self = { ...ctx, userId: new Types.ObjectId(p.sub), roleId: new Types.ObjectId(p.roleId), permissions: p.permissions };
 
     expect((await punch(self)).action).toBe("CHECK_IN");
@@ -244,7 +244,7 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
   });
 
   it("approving locks the month and records recoveries; cancelling reverses them", async () => {
-    const { approveRun, cancelRun, recomputeRun, payrollReadiness } = await import("@/lib/hr/payroll");
+    const { approveRun, cancelRun, recomputeRun, getRun } = await import("@/lib/hr/payroll");
     const { saveDailySheet } = await import("@/lib/hr/attendance");
     const { EmployeeLoan, ExpenseClaim, PayrollRun } = await import("@/models/hr");
 
@@ -256,7 +256,9 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     await expect(approveRun(ctx, runId, { payUnmarkedAsPresent: true })).rejects.toMatchObject({ code: "PAYROLL_STALE", statusCode: 409 });
     await recomputeRun(ctx, runId);
 
-    const ready = await payrollReadiness(ctx, 2026, 10);
+    // Readiness only counts people a new run would pay, so read the unmarked days from the run's own payslips.
+    const slips = (await getRun(ctx, runId)).payslips;
+    const ready = { unmarked: slips.filter((p) => p.unmarkedDays > 0).map((p) => ({ name: p.employee.name })), unmarkedDays: slips.reduce((t, p) => t + p.unmarkedDays, 0) };
     expect(ready.unmarked.map((u) => u.name).sort()).toEqual(["Asha Rao", "Ravi Kumar"].sort());
     const approved = await approveRun(ctx, runId, { payUnmarkedAsPresent: true });
     expect(approved.unmarkedDaysPaid).toBe(ready.unmarkedDays);
@@ -997,12 +999,14 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     // The worked half of a half-day leave: the times change, the leave stays on the day.
     await setPolicy({ applyOnHalfDayLeave: true });
     const lop = await LeaveType.findOne({ businessId, code: "LOP" }).lean<{ _id: Types.ObjectId }>();
-    const half = await applyLeave(ctx, { employeeId: String(emp.asha), leaveTypeId: String(lop!._id), fromDate: "2026-11-12", toDate: "2026-11-12", halfDay: true, reason: "" }, { self: false });
+    const half = await applyLeave(ctx, { employeeId: String(emp.asha), leaveTypeId: String(lop!._id), fromDate: "2026-11-12", toDate: "2026-11-12", halfDay: true, leaveHalf: "SECOND", reason: "" }, { self: false });
     await approveLeave(ctx, half.id, "");
+    // The 2nd half is the leave, so the day says the 1st half is worked.
+    expect(await Attendance.findOne({ businessId, employeeId: emp.asha, date: d("2026-11-12") }).lean<{ status: string; presentHalf: string }>()).toMatchObject({ status: "HALF_DAY", presentHalf: "FIRST" });
     const halfReq = await requestCorrection(self, { date: "2026-11-12", status: "HALF_DAY", checkIn: "09:30", checkOut: "13:30", reasonId: String(forgot!._id) });
     await approveCorrection(ctx, halfReq.id, "");
     const day = await Attendance.findOne({ businessId, employeeId: emp.asha, date: d("2026-11-12") }).lean<{ status: string; checkIn: string; leaveApplicationId: Types.ObjectId }>();
-    expect(day).toMatchObject({ status: "HALF_DAY", checkIn: "09:30" });
+    expect(day).toMatchObject({ status: "HALF_DAY", checkIn: "09:30", presentHalf: "FIRST" });
     expect(String(day!.leaveApplicationId)).toBe(half.id);
 
     await setPolicy({});
@@ -1489,6 +1493,55 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     // May payroll leaves it for June; June pays it.
     expect(await reimbursed(5)).toBe("0.00");
     expect(await reimbursed(6)).toBe("750.00");
+  });
+
+  it("runs a month's payroll department by department, locking only the people already approved", async () => {
+    const { createRun, getRun, approveRun, cancelRun, payrollReadiness } = await import("@/lib/hr/payroll");
+    const { saveDailySheet } = await import("@/lib/hr/attendance");
+    const { monthPayrollState } = await import("@/lib/hr/payrollLocks");
+    const { Employee, HrDepartment } = await import("@/models/hr");
+    const bId = new Types.ObjectId(businessId);
+    const period = { month: 3, year: 2031, notes: "" };
+
+    const [stitching, packing] = await HrDepartment.create([
+      { businessId: bId, code: "DW-STI", name: "DW Stitching" },
+      { businessId: bId, code: "DW-PAC", name: "DW Packing" },
+    ]);
+    const person = (code: string, name: string, departmentId: Types.ObjectId) =>
+      Employee.create({ businessId: bId, employeeCode: code, name, departmentId, dateOfJoining: new Date("2031-01-01"), employmentStatus: "CONFIRMED", basic: "15000" });
+    const stitcher = await person("EMP-DW-01", "Dept Stitcher", stitching._id);
+    const packer = await person("EMP-DW-02", "Dept Packer", packing._id);
+
+    // Readiness for one department counts only its people.
+    const ready = await payrollReadiness(ctx, 2031, 3, [String(stitching._id)]);
+    expect(ready.employees).toBe(1);
+    expect(ready.clash).toBeNull();
+
+    const first = await createRun(ctx, { ...period, departmentIds: [String(stitching._id)] });
+    expect(first.payslips).toBe(1);
+    expect((await getRun(ctx, first.id)).run.departments).toBe("DW Stitching");
+    await expect(createRun(ctx, { ...period, departmentIds: [String(stitching._id)] })).rejects.toMatchObject({ code: "PAYROLL_EXISTS" });
+
+    // "All departments" pays everyone else, not the stitcher again.
+    const rest = await createRun(ctx, period);
+    const restIds = (await getRun(ctx, rest.id)).payslips.map((s) => s.employeeId);
+    expect(restIds).toContain(String(packer._id));
+    expect(restIds).not.toContain(String(stitcher._id));
+    expect((await payrollReadiness(ctx, 2031, 3, [String(packing._id)])).clash?.runNumber).toBe(rest.runNumber);
+    await expect(createRun(ctx, { ...period, departmentIds: [String(packing._id)] })).rejects.toMatchObject({ code: "PAYROLL_EXISTS" });
+
+    // Approving the stitching run locks the stitcher only; the packer's draft can still be corrected.
+    await approveRun(ctx, first.id, { payUnmarkedAsPresent: true });
+    const day = { date: "2031-03-10", checkIn: "", checkOut: "", notes: "" };
+    await expect(saveDailySheet(ctx, { ...day, rows: [{ employeeId: String(stitcher._id), status: "ABSENT", ...day }] })).rejects.toMatchObject({ code: "PAYROLL_LOCKED" });
+    await expect(saveDailySheet(ctx, { ...day, rows: [{ employeeId: String(packer._id), status: "ABSENT", ...day }] })).resolves.toBeTruthy();
+    const state = await monthPayrollState(bId, 2031, 3);
+    expect(state.locked).toBe(false);
+    expect(state.isLocked(stitcher._id)).toBe(true);
+    expect(state.isLocked(packer._id)).toBe(false);
+
+    await cancelRun(ctx, rest.id, "test");
+    await cancelRun(ctx, first.id, "test");
   });
 
   it("reports yearly attendance by financial year and who worked on a weekly off or holiday", async () => {

@@ -4,6 +4,7 @@ import { getSettings } from "@/lib/settings/service";
 import type { AttendanceRegularizationSettings } from "@/lib/settings/definitions";
 import { addDays, dayKey } from "./calendar";
 import type { MonthRules } from "./attendance";
+import type { SandwichKinds } from "./sandwich";
 
 /*
  * Attendance Settings, the rules outside regularization. The screen stores
@@ -27,7 +28,27 @@ export function attendancePolicy(businessId: Types.ObjectId): Promise<Attendance
 /** The settings summarizeMonth follows; every caller that counts a month passes them, so register, payroll and F&F agree. */
 export async function monthRules(businessId: Types.ObjectId): Promise<MonthRules> {
   const p = await attendancePolicy(businessId);
-  return { weeklyOffUnpaidIfAbsent: Boolean(p.weeklyOffUnpaidIfAbsentMonth) };
+  const kinds = sandwichKinds(p);
+  return {
+    weeklyOffUnpaidIfAbsent: Boolean(p.weeklyOffUnpaidIfAbsentMonth),
+    ...(p.sandwichAbsent && (kinds.weeklyOffs || kinds.holidays) ? { sandwich: kinds } : {}),
+  };
+}
+
+/** Which off days the sandwich rule reaches (Attendance Settings → Sandwich rule). */
+export function sandwichKinds(p: Pick<AttendancePolicy, "sandwichWeeklyOffs" | "sandwichHolidays">): SandwichKinds {
+  return { weeklyOffs: p.sandwichWeeklyOffs !== false, holidays: p.sandwichHolidays !== false };
+}
+
+/**
+ * The sandwich rule for leave of this type: the off days it counts inside a request, or null when the
+ * rule is off, the type is not on its list, or it reaches no kind of off day.
+ */
+export function leaveSandwich(p: Pick<AttendancePolicy, "sandwichLeave" | "sandwichLeaveTypes" | "sandwichWeeklyOffs" | "sandwichHolidays">, leaveTypeId: unknown): SandwichKinds | null {
+  if (!p.sandwichLeave) return null;
+  if ((p.sandwichLeaveTypes ?? []).length > 0 && !p.sandwichLeaveTypes.includes(String(leaveTypeId ?? ""))) return null;
+  const kinds = sandwichKinds(p);
+  return kinds.weeklyOffs || kinds.holidays ? kinds : null;
 }
 
 /* ------------------------------------------------------------------ */

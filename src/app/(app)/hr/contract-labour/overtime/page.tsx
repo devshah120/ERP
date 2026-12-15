@@ -24,6 +24,7 @@ interface Row {
   presentDays: number;
   halfDays: number;
   absentDays: number;
+  paidOffDays?: number;
   payableDays: string;
   dailyWage: string;
   wages: string;
@@ -45,7 +46,7 @@ interface Report {
   totals: { overtimeHours: string; wages: string; overtimeAmount: string; incentiveAmount: string; total: string };
 }
 
-/** Overtime Calculation: a month's labour wages (days, overtime and incentive) per worker, by contractor. */
+/** Labour Overtime Calculation: a month's labour wages (days, overtime and incentive) per worker, by contractor. */
 export default function OvertimePage() {
   const { hasPermission } = useAuth();
   const now = new Date();
@@ -111,7 +112,7 @@ export default function OvertimePage() {
   return (
     <>
       <PageHeader
-        title="Overtime calculation"
+        title="Labour overtime calculation"
         description="Hours beyond the shift's full day, paid at the worker's own rate, else the contractor's fixed rate, else day wage ÷ shift hours × the contractor's multiple. Incentive comes from Labour Incentive."
         actions={
           <>
@@ -126,10 +127,10 @@ export default function OvertimePage() {
                 Labour payroll
               </Link>
             )}
-            <a className="button buttonSecondary" href={downloadHref("/api/hr/contract-labour/overtime", params, "xlsx")}>
+            <a className="button buttonSecondary" href={downloadHref("/api/hr/contract-labour/overtime", { ...params, columns: tv.columnsParam }, "xlsx")}>
               <IconDownload /> Excel
             </a>
-            <a className="button buttonSecondary" href={downloadHref("/api/hr/contract-labour/overtime", params, "csv")}>
+            <a className="button buttonSecondary" href={downloadHref("/api/hr/contract-labour/overtime", { ...params, columns: tv.columnsParam }, "csv")}>
               <IconDownload /> CSV
             </a>
           </>
@@ -248,7 +249,7 @@ export default function OvertimePage() {
                   <div className="hrMuted">{r.workerCode}</div>
                 </td>
                 <td>{r.contractor}</td>
-                <td className="numCell" title={`${r.presentDays} present, ${r.halfDays} half, ${r.absentDays} absent`}>
+                <td className="numCell" title={`${r.presentDays} present, ${r.halfDays} half, ${r.absentDays} absent${r.paidOffDays ? `, ${r.paidOffDays} paid weekly off / holiday` : ""}`}>
                   {r.payableDays}
                 </td>
                 <td className="numCell">{formatMoney(r.dailyWage)}</td>

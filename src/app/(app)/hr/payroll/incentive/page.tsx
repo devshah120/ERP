@@ -155,7 +155,7 @@ export default function AttendanceIncentivePage() {
   const thisYear = new Date().getFullYear();
   const years = Array.from({ length: 6 }, (_, i) => thisYear - 4 + i);
   const locked = result?.payout.payroll && result.payout.payroll.status !== "DRAFT";
-  const exportParams = { matrixId: params.matrixId, year: params.year, departmentId: params.departmentId };
+  const exportParams = { matrixId: params.matrixId, year: params.year, departmentId: params.departmentId, columns: tv.columnsParam };
 
   return (
     <>

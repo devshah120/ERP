@@ -3,7 +3,9 @@ import { Types } from "mongoose";
 import { z } from "zod";
 import { withApiHandler } from "@/lib/http/withApiHandler";
 import { ok } from "@/lib/http/response";
-import { getSAContext } from "@/lib/auth/superAdminContext";
+import { requirePlatform } from "@/lib/platform/auth";
+import { recordPlatformAudit } from "@/lib/platform/audit";
+import { Business } from "@/models/Business";
 import { AppError } from "@/lib/errors/AppError";
 import { hashPassword, isPasswordStrongEnough } from "@/lib/auth/password";
 import { recordAudit } from "@/lib/services/auditService";
@@ -25,7 +27,7 @@ const schema = z.object({
  * asks for a password change at next sign-in.
  */
 export const POST = withApiHandler(async (req: NextRequest, { params }) => {
-  getSAContext(req);
+  const ctx = await requirePlatform(req, "orgs.owner-password");
   const { id } = await params;
   if (!Types.ObjectId.isValid(id)) throw AppError.notFound("Company not found");
   const { password } = schema.parse(await req.json());
@@ -53,6 +55,14 @@ export const POST = withApiHandler(async (req: NextRequest, { params }) => {
     documentType: "User",
     documentId: owner._id,
     reason: "Owner password reset by the product owner",
+  });
+  const business = await Business.findById(businessId, { legalName: 1 }).lean<{ legalName: string }>();
+  await recordPlatformAudit(ctx, {
+    action: "org.owner-password-reset",
+    targetType: "User",
+    targetId: owner._id,
+    targetLabel: `${owner.email} (${business?.legalName ?? id})`,
+    businessId,
   });
 
   return ok({ email: owner.email }, "Owner password reset");

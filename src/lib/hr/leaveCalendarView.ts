@@ -9,6 +9,8 @@ export interface LeaveDay {
   code: string;
   name: string;
   half: boolean;
+  /** On a half day, the half taken off ("" when not known). */
+  halfOff?: "FIRST" | "SECOND" | "";
   /** Asked for, not approved yet. */
   pending: boolean;
   leaveNumber: string;
@@ -27,8 +29,11 @@ export interface LeaveCalendarMonth {
 /** "2026-12-05" → "d5", the report's column for that day. */
 export const dayColumn = (date: string) => `d${Number(date.slice(8))}`;
 
-/** A day as the report's cell: "CL", "CL ½", "CL ?" (pending). */
-export const leaveCellText = (l: LeaveDay) => `${l.code}${l.half ? " ½" : ""}${l.pending ? " ?" : ""}`;
+const halfMark = (l: LeaveDay) => (!l.half ? "" : l.halfOff === "FIRST" ? " ½₁" : l.halfOff === "SECOND" ? " ½₂" : " ½");
+
+/** A day as the report's cell: "CL", "CL ½" (½₁ / ½₂: 1st / 2nd half off), "CL ?" (pending). */
+export const leaveCellText = (l: LeaveDay) => `${l.code}${halfMark(l)}${l.pending ? " ?" : ""}`;
 
 /** The same in words, for tooltips and lists. */
-export const leaveWords = (l: LeaveDay) => `${l.name}${l.half ? ", half day" : ""}${l.pending ? ", waiting for approval" : ""}`;
+export const leaveWords = (l: LeaveDay) =>
+  `${l.name}${!l.half ? "" : l.halfOff === "FIRST" ? ", 1st half off" : l.halfOff === "SECOND" ? ", 2nd half off" : ", half day"}${l.pending ? ", waiting for approval" : ""}`;

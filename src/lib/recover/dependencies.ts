@@ -39,7 +39,6 @@ import {
   WORKING_STATUSES,
 } from "@/models/hr";
 import { salaryHeadUsage } from "@/lib/hr/salaryHeads";
-import { rotationsUsingShift } from "@/lib/hr/shiftRotation";
 import { rosterDaysUsingShift } from "@/lib/hr/shiftRoster";
 
 /*
@@ -117,12 +116,18 @@ const account: DeleteRule = {
 const payComponent: DeleteRule = {
   advice: "Clear it from Variable Pay for months not yet paid, or mark the component inactive.",
   check: async (businessId, doc) => {
-    const rows = await PayrollVariable.find({ businessId, componentId: doc._id }, { year: 1, month: 1 }).lean<Doc[]>();
+    const rows = await PayrollVariable.find({ businessId, componentId: doc._id }, { year: 1, month: 1, employeeId: 1 }).lean<Doc[]>();
     if (rows.length === 0) return [];
-    // Months whose payroll is approved or paid already carry the amount in their payslips.
-    const closed = await PayrollRun.find({ businessId, status: { $in: ["APPROVED", "PAID"] } }, { year: 1, month: 1 }).lean<Doc[]>();
-    const done = new Set(closed.map((r) => `${r.year}-${r.month}`));
-    return found([{ label: "variable pay amount(s) in months not yet approved", count: rows.filter((r) => !done.has(`${r.year}-${r.month}`)).length }]);
+    // Amounts whose payroll is approved or paid are already in the payslips: the employee's own payslip
+    // (payroll may be approved department by department), or a month closed by a run for all departments.
+    const [closedSlips, closedRuns] = await Promise.all([
+      Payslip.find({ businessId, status: { $in: ["APPROVED", "PAID"] }, employeeId: { $in: rows.map((r) => r.employeeId) } }, { employeeId: 1, year: 1, month: 1 }).lean<Doc[]>(),
+      PayrollRun.find({ businessId, status: { $in: ["APPROVED", "PAID"] } }, { year: 1, month: 1, departmentIds: 1 }).lean<Doc[]>(),
+    ]);
+    const done = new Set(closedSlips.map((r) => `${r.employeeId}:${r.year}-${r.month}`));
+    const wholeMonths = new Set(closedRuns.filter((r) => ((r.departmentIds as unknown[] | undefined) ?? []).length === 0).map((r) => `${r.year}-${r.month}`));
+    const open = rows.filter((r) => !done.has(`${r.employeeId}:${r.year}-${r.month}`) && !wholeMonths.has(`${r.year}-${r.month}`));
+    return found([{ label: "variable pay amount(s) in months not yet approved", count: open.length }]);
   },
 };
 
@@ -333,21 +338,19 @@ const grade: DeleteRule = {
 };
 
 const shift: DeleteRule = {
-  advice: "Assign another shift first (and take it out of shift rotations and the day-wise shift roster), or mark it inactive.",
+  advice: "Assign another shift first (and take it off the shift rotation), or mark it inactive.",
   check: async (businessId, doc) => {
-    const [employees, contractors, workers, rotations, rosterDays] = await Promise.all([
+    const [employees, contractors, workers, rosterDays] = await Promise.all([
       staffUsing(businessId, "shiftId", doc._id),
       Contractor.countDocuments({ businessId, shiftId: doc._id, deletedAt: null }),
       ContractWorker.countDocuments({ businessId, shiftId: doc._id, deletedAt: null }),
-      rotationsUsingShift(businessId, doc._id),
       rosterDaysUsingShift(businessId, doc._id),
     ]);
     const blockers = found([
       { label: "employee(s) on it", count: employees },
       { label: "contractor(s) on it", count: contractors },
       { label: "contract worker(s) on it", count: workers },
-      { label: "shift rotation(s) using it", count: rotations },
-      { label: "day(s) on the shift roster using it", count: rosterDays },
+      { label: "day(s) on the shift rotation using it", count: rosterDays },
     ]);
     if (doc.isDefault && (await Shift.countDocuments({ businessId, deletedAt: null, _id: { $ne: doc._id } })) > 0) {
       blockers.unshift({ label: "it is the default shift (make another one default first)", count: 0 });

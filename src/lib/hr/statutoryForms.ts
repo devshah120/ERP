@@ -65,11 +65,11 @@ export function statutoryLeave(input: { daysWorked: number; daysCounted: number;
 
 export async function form10(ctx: AuthContext, year: number, month: number): Promise<HrReportPayload> {
   const { start, end } = monthRange(year, month);
-  const [empOt, labourOt, labour, run] = await Promise.all([
+  const [empOt, labourOt, labour, runs] = await Promise.all([
     Attendance.find({ businessId: ctx.businessId, date: { $gte: start, $lte: end }, overtimeMinutes: { $gt: 0 } }, { employeeId: 1, date: 1, overtimeMinutes: 1 }).sort({ date: 1 }).lean<AnyDoc[]>(),
     ContractAttendance.find({ businessId: ctx.businessId, date: { $gte: start, $lte: end }, overtimeMinutes: { $gt: 0 } }, { workerId: 1, contractorId: 1, date: 1, overtimeMinutes: 1 }).sort({ date: 1 }).lean<AnyDoc[]>(),
     overtimeReport(ctx, year, month),
-    PayrollRun.findOne({ businessId: ctx.businessId, year, month, status: { $ne: "CANCELLED" } }, { status: 1, paidAt: 1 }).lean<AnyDoc>(),
+    PayrollRun.find({ businessId: ctx.businessId, year, month, status: { $ne: "CANCELLED" } }, { status: 1, paidAt: 1 }).lean<AnyDoc[]>(),
   ]);
 
   const group = (rows: AnyDoc[], key: (r: AnyDoc) => string) => {
@@ -88,11 +88,17 @@ export async function form10(ctx: AuthContext, year: number, month: number): Pro
     employeeLabels(ctx.businessId, emps.map((e) => e._id)),
     salaryForMonth(ctx.businessId, emps, start, end),
     loadCalendar(ctx.businessId, start, end),
-    run ? Payslip.find({ businessId: ctx.businessId, payrollRunId: run._id, employeeId: { $in: emps.map((e) => e._id) } }, { employeeId: 1, earnings: 1 }).lean<AnyDoc[]>() : Promise.resolve([] as AnyDoc[]),
+    // Every run of the month: payroll may be paid department by department.
+    runs.length ? Payslip.find({ businessId: ctx.businessId, payrollRunId: { $in: runs.map((r) => r._id) }, employeeId: { $in: emps.map((e) => e._id) } }, { employeeId: 1, earnings: 1, payrollRunId: 1 }).lean<AnyDoc[]>() : Promise.resolve([] as AnyDoc[]),
   ]);
   const slipBy = new Map(slips.map((s) => [String(s.employeeId), s]));
   const FIXED = new Set(["BASIC", "HRA", "CONV", "SPECIAL", "OTHER"]);
-  const paidOn = run?.status === "PAID" ? fmt(run.paidAt) : "";
+  // The paid date of the run each payslip is in.
+  const runBy = new Map(runs.map((r) => [String(r._id), r]));
+  const paidOnFor = (slip: AnyDoc | undefined) => {
+    const r = slip ? runBy.get(String(slip.payrollRunId)) : undefined;
+    return r?.status === "PAID" ? fmt(r.paidAt) : "";
+  };
 
   const rows: Record<string, unknown>[] = [];
   for (const e of emps) {
@@ -121,7 +127,7 @@ export async function form10(ctx: AuthContext, year: number, month: number): Pro
       concession: "",
       total: (earned ?? ZERO).plus(ot).toFixed(2),
       paidInPayroll: otPaid.gt(0) ? otPaid.toFixed(2) : "",
-      paidOn: otPaid.gt(0) ? paidOn : "",
+      paidOn: otPaid.gt(0) ? paidOnFor(slip) : "",
     });
   }
 

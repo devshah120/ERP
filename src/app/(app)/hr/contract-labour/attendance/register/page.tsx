@@ -25,7 +25,7 @@ interface Register {
     name: string;
     contractors: string;
     codes: string[];
-    summary: { present: number; halfDays: number; absent: number; unmarked: number; payableDays: number };
+    summary: { present: number; halfDays: number; absent: number; unmarked: number; paidOffDays?: number; payableDays: number };
     overtimeHours: string;
   }[];
 }
@@ -101,7 +101,7 @@ export default function LabourRegisterPage() {
     <>
       <PageHeader
         title="Labour attendance register"
-        description={`Contract workers' muster roll for ${MONTH_NAMES[period.month - 1]} ${period.year}. Payable days here are what Overtime Calculation pays wages on.`}
+        description={`Contract workers' muster roll for ${MONTH_NAMES[period.month - 1]} ${period.year}. Payable days here are what Labour Overtime Calculation pays wages on.`}
         actions={
           <>
             {canMark && (
@@ -109,7 +109,7 @@ export default function LabourRegisterPage() {
                 Mark attendance
               </Link>
             )}
-            <a href={downloadHref("/api/hr/contract-labour/attendance/register", params, "xlsx")} className="button buttonSecondary">
+            <a href={downloadHref("/api/hr/contract-labour/attendance/register", { ...params, columns: tv.columnsParam }, "xlsx")} className="button buttonSecondary">
               <IconDownload /> Excel
             </a>
           </>
@@ -194,7 +194,9 @@ export default function LabourRegisterPage() {
                   <td className="regTotal" style={r.summary.unmarked ? { color: "var(--danger)" } : undefined}>
                     {r.summary.unmarked}
                   </td>
-                  <td className="regTotal">{r.summary.payableDays}</td>
+                  <td className="regTotal" title={r.summary.paidOffDays ? `Includes ${r.summary.paidOffDays} paid weekly off / holiday day(s) (contractor's terms)` : undefined}>
+                    {r.summary.payableDays}
+                  </td>
                   <td className="regTotal">{r.overtimeHours}</td>
                 </tr>
               ))}

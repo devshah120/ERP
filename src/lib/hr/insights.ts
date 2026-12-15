@@ -26,12 +26,31 @@ import { assetRegister, listAllocations } from "./assets";
 import { activeAnnouncements } from "./people";
 import { monthLabel } from "./payroll";
 import { pfEcr } from "./ecr";
-import { payrollInRange, reportRange, runsNote } from "./payrollRange";
+import { payrollInRange, reportRange, runsNote, monthPayroll, combinedStatus } from "./payrollRange";
 import { isSingleMonth, monthName, rangeLabel, type YearMonth } from "./periodRange";
 import { salaryBreakdown } from "./salaryBreakdown";
 import { leaveCalendarReport } from "./leaveCalendar";
 import { form10, form12, form15, form16LeaveBook } from "./statutoryForms";
 import { employeeLabels, businessTimeZone, type AnyDoc } from "./common";
+import {
+  pfLeftEmployees,
+  pfForm2,
+  pfForm5,
+  pfForm10c,
+  pfForm19,
+  pfLedger,
+  pfSummary,
+  pfLoanRegister,
+  pfLoanOutstanding,
+  pfLoanDeduction,
+  pfLoanBankStatement,
+  esicRegister,
+  esicReturn,
+  ptReturn,
+  advanceRegister,
+  bonusRegister,
+} from "./complianceReports";
+import { form24q, taxCalculationSheet, taxDeclarationReport, taxProjection } from "./taxReports";
 
 const d = (v: unknown) => new Decimal(v ? String(v) : "0");
 
@@ -63,7 +82,7 @@ export async function hrDashboard(ctx: AuthContext) {
     Attendance.find({ businessId: ctx.businessId, date: today }, { status: 1 }).lean<AnyDoc[]>(),
     LeaveApplication.find({ businessId: ctx.businessId, status: "PENDING" }).sort({ createdAt: -1 }).limit(6).lean<AnyDoc[]>(),
     ExpenseClaim.find({ businessId: ctx.businessId, status: "PENDING" }, { amount: 1 }).lean<AnyDoc[]>(),
-    PayrollRun.find({ businessId: ctx.businessId, status: { $ne: "CANCELLED" } }).sort({ year: -1, month: -1 }).limit(6).lean<AnyDoc[]>(),
+    PayrollRun.find({ businessId: ctx.businessId, status: { $ne: "CANCELLED" } }).sort({ year: -1, month: -1, createdAt: 1 }).limit(120).lean<AnyDoc[]>(),
     Holiday.find({ businessId: ctx.businessId, deletedAt: null, status: "ACTIVE", date: { $gte: today } }).sort({ date: 1 }).limit(50).lean<AnyDoc[]>(), // the dashboard card scrolls through these
     HrDepartment.find({ businessId: ctx.businessId, deletedAt: null }, { name: 1 }).lean<AnyDoc[]>(),
     Employee.countDocuments({ businessId: ctx.businessId, deletedAt: null, dateOfJoining: { $gte: monthStart, $lte: monthEnd } }),
@@ -99,7 +118,27 @@ export async function hrDashboard(ctx: AuthContext) {
     .sort((x, y) => x.date.localeCompare(y.date))
     .slice(0, 8);
 
-  const latest = runs[0];
+  // A month may be paid in several runs (one per department): the card and trend show months, each summed.
+  const months: AnyDoc[] = [];
+  for (const r of runs) {
+    const last = months[months.length - 1];
+    if (last && last.year === r.year && last.month === r.month) last.runs.push(r);
+    else if (months.length < 6) months.push({ year: r.year, month: r.month, runs: [r] });
+  }
+  const sum = (rs: AnyDoc[], k: string) => rs.reduce((t, r) => t.plus(d(r[k])), new Decimal(0)).toFixed(2);
+  const latestMonth = months[0];
+  const latest = latestMonth
+    ? {
+        _id: latestMonth.runs[0]._id,
+        runNumber: latestMonth.runs.map((r: AnyDoc) => r.runNumber).join(", "),
+        month: latestMonth.month,
+        year: latestMonth.year,
+        status: combinedStatus(latestMonth.runs),
+        totalNet: sum(latestMonth.runs, "totalNet"),
+        totalGross: sum(latestMonth.runs, "totalGross"),
+        employeeCount: latestMonth.runs.reduce((t: number, r: AnyDoc) => t + (r.employeeCount ?? 0), 0),
+      }
+    : null;
   return {
     today: dayKey(today),
     headcount: emps.length,
@@ -134,7 +173,7 @@ export async function hrDashboard(ctx: AuthContext) {
     latestPayroll: latest
       ? { id: String(latest._id), runNumber: latest.runNumber, period: monthLabel(latest.month, latest.year), status: latest.status, totalNet: d(latest.totalNet).toFixed(2), totalGross: d(latest.totalGross).toFixed(2), employeeCount: latest.employeeCount }
       : null,
-    payrollTrend: [...runs].reverse().map((r) => ({ period: monthLabel(r.month, r.year).slice(0, 3) + " " + String(r.year).slice(2), gross: d(r.totalGross).toFixed(2), net: d(r.totalNet).toFixed(2) })),
+    payrollTrend: [...months].reverse().map((m) => ({ period: monthLabel(m.month, m.year).slice(0, 3) + " " + String(m.year).slice(2), gross: sum(m.runs, "totalGross"), net: sum(m.runs, "totalNet") })),
     // Headcount by department and type: shown by the mobile app, not the web dashboard.
     departments: [...byDept.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
     employmentTypes: [...byType.entries()].map(([type, count]) => ({ type, count })),
@@ -154,11 +193,9 @@ import type { HrReportKey, HrReportPayload } from "./reportCatalog";
 const money = (v: unknown) => d(v).toFixed(2);
 const fmtDate = (v: unknown) => (v ? dayKey(toDay(v as Date)) : "");
 
+/** The month's payroll: every live run (it may be paid department by department) and their payslips. */
 async function liveRun(ctx: AuthContext, year: number, month: number) {
-  const run = await PayrollRun.findOne({ businessId: ctx.businessId, year, month, status: { $ne: "CANCELLED" } }).lean<AnyDoc>();
-  if (!run) throw AppError.notFound(`There is no payroll for ${monthLabel(month, year)} yet.`, "NO_PAYROLL");
-  const slips = await Payslip.find({ businessId: ctx.businessId, payrollRunId: run._id }).sort({ "employee.code": 1 }).lean<AnyDoc[]>();
-  return { run, slips };
+  return monthPayroll(ctx.businessId, year, month);
 }
 
 const lineAmount = (lines: AnyDoc[] | undefined, code: string) => d((lines ?? []).find((l) => l.code === code)?.amount);
@@ -461,7 +498,7 @@ export async function hrReport(
           single
             ? { label: "Employees", value: String(rows.length), of: "count" }
             : { label: "Employees", value: String(new Set(rows.map((r) => r.employeeCode)).size), of: "distinct:employeeCode" },
-          ...(single ? [] : [{ label: "Months with payroll", value: String(runs.length), of: "distinct:period" }]),
+          ...(single ? [] : [{ label: "Months with payroll", value: String(new Set(runs.map((r) => `${r.year}-${r.month}`)).size), of: "distinct:period" }]),
           { label: "Net payable", value: money(runs.reduce((t, r) => t.plus(d(r.totalNet)), new Decimal(0))), of: "sum:net" },
           { label: "Employer contribution", value: money(runs.reduce((t, r) => t.plus(d(r.totalEmployerContribution)), new Decimal(0))) },
         ],
@@ -636,31 +673,51 @@ export async function hrReport(
     }
 
     case "esi-statement": {
-      const { slips } = await liveRun(ctx, year, month);
-      const rows = slips
-        .filter((s) => lineAmount(s.deductions, "ESI").gt(0))
-        .map((s) => ({
-          esiNumber: s.employee?.esiNumber ?? "",
-          name: s.employee?.name ?? "",
-          payableDays: s.payableDays,
-          esiWages: money(s.esiWages),
-          employee: money(lineAmount(s.deductions, "ESI")),
-          employer: money(lineAmount(s.employerContributions, "ESI_ER")),
-        }));
-      return {
-        title: `ESI Statement ${monthLabel(month, year)}`,
-        columns: [
-          { key: "esiNumber", label: "IP number" },
-          { key: "name", label: "IP name" },
-          { key: "payableDays", label: "Days paid", type: "number" },
-          { key: "esiWages", label: "Total wages", type: "money" },
-          { key: "employee", label: "Employee 0.75%", type: "money" },
-          { key: "employer", label: "Employer 3.25%", type: "money" },
-        ],
-        rows,
-        totals: sumColumns(rows, ["esiWages", "employee", "employer"]),
-      };
+      const { slips, run } = await liveRun(ctx, year, month);
+      return esicReturn(ctx, year, month, slips, `${run.runNumber} · ${run.status.toLowerCase()}.`);
     }
+
+    case "pt-return": {
+      const { slips, run } = await liveRun(ctx, year, month);
+      return ptReturn(ctx, year, month, slips, `${run.runNumber} · ${run.status.toLowerCase()}.`);
+    }
+
+    case "pf-left-employees":
+      return pfLeftEmployees(ctx, year, month);
+    case "pf-form-2":
+      return pfForm2(ctx);
+    case "pf-form-5":
+      return pfForm5(ctx, year, month);
+    case "pf-form-10c":
+      return pfForm10c(ctx, year, Boolean(params.financial));
+    case "pf-form-19":
+      return pfForm19(ctx, year, Boolean(params.financial));
+    case "pf-ledger":
+      return pfLedger(ctx, year, params.employeeId);
+    case "pf-summary":
+      return pfSummary(ctx, year);
+    case "pf-loan-register":
+      return pfLoanRegister(ctx, year, Boolean(params.financial));
+    case "pf-loan-outstanding":
+      return pfLoanOutstanding(ctx);
+    case "pf-loan-deduction":
+      return pfLoanDeduction(ctx, year, month);
+    case "pf-loan-bank-statement":
+      return pfLoanBankStatement(ctx, year, Boolean(params.financial));
+    case "esic-register":
+      return esicRegister(ctx);
+    case "advance-register":
+      return advanceRegister(ctx, year, Boolean(params.financial));
+    case "bonus-register":
+      return bonusRegister(ctx, year);
+    case "form-24q":
+      return form24q(ctx, year);
+    case "tax-calculation-sheet":
+      return taxCalculationSheet(ctx, year, params.employeeId);
+    case "tax-projection":
+      return taxProjection(ctx, year);
+    case "tax-declaration":
+      return taxDeclarationReport(ctx, year);
 
     case "bank-transfer": {
       const { run, slips } = await liveRun(ctx, year, month);

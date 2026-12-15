@@ -22,7 +22,7 @@ interface Register {
     name: string;
     department: string;
     codes: string[];
-    summary: { present: number; absent: number; halfDays: number; paidLeave: number; unpaidLeave: number; holidays: number; weeklyOffs: number; unmarked: number; lateDays: number; lopDays: number; penaltyDays?: number; unpaidWeeklyOffs?: number };
+    summary: { present: number; absent: number; halfDays: number; paidLeave: number; unpaidLeave: number; holidays: number; weeklyOffs: number; unmarked: number; lateDays: number; lopDays: number; penaltyDays?: number; unpaidWeeklyOffs?: number; sandwichDays?: number };
     payableDays: number;
     /** OT-applicable employees only. */
     overtime: { as: "OVERTIME" | "LEAVE"; minutes: number; otDays: number; matrix: boolean } | null;
@@ -94,7 +94,7 @@ export default function AttendanceRegisterPage() {
             <Link href="/hr/attendance" className="button buttonSecondary">
               Mark attendance
             </Link>
-            <a href={downloadHref("/api/hr/attendance/register", params, "xlsx")} className="button buttonSecondary">
+            <a href={downloadHref("/api/hr/attendance/register", { ...params, columns: tv.columnsParam }, "xlsx")} className="button buttonSecondary">
               <IconDownload /> Excel
             </a>
           </>
@@ -179,6 +179,7 @@ export default function AttendanceRegisterPage() {
                       [
                         r.summary.penaltyDays ? `Includes ${r.summary.penaltyDays} day(s) for late coming / early leaving (Attendance Settings)` : "",
                         r.summary.unpaidWeeklyOffs ? `Includes ${r.summary.unpaidWeeklyOffs} weekly off(s) not paid: absent the whole month (Attendance Settings)` : "",
+                        r.summary.sandwichDays ? `Includes ${r.summary.sandwichDays} weekly off / holiday day(s) between two absences (SW, sandwich rule in Attendance Settings)` : "",
                       ]
                         .filter(Boolean)
                         .join(". ") || undefined

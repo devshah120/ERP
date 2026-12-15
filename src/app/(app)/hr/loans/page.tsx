@@ -24,6 +24,7 @@ const config: SimpleListConfig = {
     { key: "loanType", label: "Type", filter: [
         { value: "ADVANCE", label: "Advance" },
         { value: "LOAN", label: "Loan" },
+        { value: "PF_LOAN", label: "PF loan" },
       ] },
     { key: "issueDate", label: "Issued", type: "date", filter: true },
     { key: "amount", label: "Amount", type: "money", filter: true },

@@ -165,7 +165,7 @@ describe("payslip with HR settings", () => {
     const b = computePayslip({ ...base, structure: structure({ basic: "18000" }), rules });
     expect(ded(a, "PF")).toBe("1800.00");
     expect(ded(b, "PF")).toBe("1800.00");
-    expect(hrEsicSettingsSchema.parse({})).toEqual({ esicApplicable: true, grossLimit: 21000, employeeRate: 0.75, employerRate: 3.25 });
+    expect(hrEsicSettingsSchema.parse({})).toEqual({ esicApplicable: true, esiOn: "GROSS", grossLimit: 21000, employeeRate: 0.75, employerRate: 3.25 });
     expect(hrPayrollSettingsSchema.parse({}).salaryAmountBasis).toBe("MONTHLY");
   });
 

@@ -12,7 +12,7 @@ import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
 import SearchSelect from "@/components/resource/SearchSelect";
 import ConfirmDialog from "@/components/table/ConfirmDialog";
-import { MonthPicker, WEEKDAY_SHORT, minutesLabel, MONTH_NAMES } from "@/components/hr/HrKit";
+import { MonthPicker, WEEKDAY_SHORT, minutesLabel, MONTH_NAMES, HALF_DAY_MARKS, markValue, readMark, halfText, otherHalfOf } from "@/components/hr/HrKit";
 import { IconCheck, IconChevronLeft, IconChevronRight, IconSave } from "@/components/icons";
 import Select from "@/components/ui/Select";
 import AttendanceImportButton from "@/components/hr/AttendanceImportButton";
@@ -27,7 +27,7 @@ interface Day {
   shift?: string | null;
   employed: boolean;
   suggested: string;
-  record: { status: string; checkIn: string; checkOut: string; workedMinutes: number; lateMinutes: number; notes: string; source: string; fromLeave: boolean } | null;
+  record: { status: string; checkIn: string; checkOut: string; workedMinutes: number; lateMinutes: number; notes: string; source: string; fromLeave: boolean; presentHalf?: string } | null;
 }
 
 interface Sheet {
@@ -41,6 +41,7 @@ interface Sheet {
 }
 
 interface Draft {
+  /** The picker's value: a status, or "HALF_DAY:FIRST" / "HALF_DAY:SECOND" (the half present). */
   status: string;
   checkIn: string;
   checkOut: string;
@@ -55,7 +56,10 @@ const STATUSES = [
   { value: "WEEKLY_OFF", label: "Weekly off" },
   { value: "HOLIDAY", label: "Holiday" },
 ];
+/** The picker: a half day says which half was worked ("Half day" alone only for a day saved without it). */
+const MARKS = [...STATUSES.slice(0, 2), ...HALF_DAY_MARKS, ...STATUSES.slice(2)];
 const WORKING = new Set(["PRESENT", "HALF_DAY", "ON_DUTY"]);
+const isWorking = (value: string) => WORKING.has(readMark(value).status);
 
 function thisMonth() {
   const d = new Date();
@@ -107,7 +111,7 @@ export default function EmployeeMonthAttendancePage() {
       const next: Record<string, Draft> = {};
       for (const d of data.days) {
         next[d.date] = d.record
-          ? { status: d.record.status, checkIn: d.record.checkIn, checkOut: d.record.checkOut, notes: d.record.notes }
+          ? { status: markValue(d.record.status, d.record.presentHalf), checkIn: d.record.checkIn, checkOut: d.record.checkOut, notes: d.record.notes }
           : { status: d.suggested, checkIn: "", checkOut: "", notes: "" };
       }
       setDrafts(next);
@@ -157,7 +161,7 @@ export default function EmployeeMonthAttendancePage() {
   function applyToSelected() {
     const next = { ...drafts };
     const changed = new Set(dirty);
-    const working = WORKING.has(bulk.status);
+    const working = isWorking(bulk.status);
     for (const date of selected) {
       const d = next[date];
       next[date] = {
@@ -177,7 +181,7 @@ export default function EmployeeMonthAttendancePage() {
     if (!sheet?.employee || dirty.size === 0) return;
     setSaving(true);
     try {
-      const rows = sheet.days.filter((d) => dirty.has(d.date) && editable(d)).map((d) => ({ date: d.date, ...drafts[d.date] }));
+      const rows = sheet.days.filter((d) => dirty.has(d.date) && editable(d)).map((d) => ({ date: d.date, ...drafts[d.date], ...readMark(drafts[d.date].status) }));
       const res = await apiFetch<{ saved: number; skipped: number }>("/api/hr/attendance/employee", {
         method: "PUT",
         body: JSON.stringify({ employeeId: sheet.employee.id, year: sheet.year, month: sheet.month, rows }),
@@ -208,7 +212,7 @@ export default function EmployeeMonthAttendancePage() {
         title="Monthly attendance"
         description={
           sheet?.employee
-            ? `${sheet.employee.name} · ${sheet.employee.code}${sheet.employee.department ? ` · ${sheet.employee.department}` : ""} · ${sheet.employee.rotating ? "Shift rotation (shift shown per day)" : `${sheet.employee.shift.name} ${sheet.employee.shift.startTime}–${sheet.employee.shift.endTime}`}`
+            ? `${sheet.employee.name} · ${sheet.employee.code}${sheet.employee.department ? ` · ${sheet.employee.department}` : ""} · ${sheet.employee.rotating ? "Day-wise shift rotation (shift shown per day)" : `${sheet.employee.shift.name} ${sheet.employee.shift.startTime}–${sheet.employee.shift.endTime}`}`
             : "Mark one employee's whole month at once. Days nobody marks are paid as present."
         }
         actions={
@@ -291,13 +295,13 @@ export default function EmployeeMonthAttendancePage() {
             <strong>{selected.size}</strong> day{selected.size === 1 ? "" : "s"} selected
           </span>
           <Select className="select" style={{ width: "auto" }} value={bulk.status} onChange={(e) => setBulk({ ...bulk, status: e.target.value })} aria-label="Status for the selected days">
-            {STATUSES.map((st) => (
+            {MARKS.filter((st) => st.value !== "HALF_DAY").map((st) => (
               <option key={st.value} value={st.value}>
                 {st.label}
               </option>
             ))}
           </Select>
-          {WORKING.has(bulk.status) && (
+          {isWorking(bulk.status) && (
             <>
               <input type="time" className="input attTime" value={bulk.checkIn} onChange={(e) => setBulk({ ...bulk, checkIn: e.target.value })} aria-label="Check in for the selected days" title="In time (blank keeps each day's own)" />
               <input type="time" className="input attTime" value={bulk.checkOut} onChange={(e) => setBulk({ ...bulk, checkOut: e.target.value })} aria-label="Check out for the selected days" title="Out time (blank keeps each day's own)" />
@@ -361,7 +365,7 @@ export default function EmployeeMonthAttendancePage() {
                 if (!dr) return null;
                 const leave = d.record?.fromLeave;
                 const locked = !canEdit || !editable(d);
-                const working = WORKING.has(dr.status);
+                const working = isWorking(dr.status);
                 const off = d.dayKind !== "WORKING";
                 return (
                   <tr key={d.date} data-off={off || undefined} style={dirty.has(d.date) ? { background: "var(--accent-soft)" } : undefined}>
@@ -394,12 +398,12 @@ export default function EmployeeMonthAttendancePage() {
                         <span className="hrMuted">Not employed</span>
                       ) : leave ? (
                         <span className="badge badgeInfo" title={d.record?.notes}>
-                          {d.record?.status === "HALF_DAY" ? "Half-day leave" : "On leave"}
+                          {d.record?.status === "HALF_DAY" ? `Half-day leave${d.record.presentHalf ? ` · ${halfText(otherHalfOf(d.record.presentHalf))} off` : ""}` : "On leave"}
                         </span>
                       ) : (
                         <>
                           <Select className="select attStatusSelect" value={dr.status} disabled={locked} onChange={(e) => setDraft(d.date, { status: e.target.value })} aria-label={`Status on ${d.date}`}>
-                            {STATUSES.map((st) => (
+                            {MARKS.filter((st) => st.value !== "HALF_DAY" || dr.status === "HALF_DAY").map((st) => (
                               <option key={st.value} value={st.value}>
                                 {st.label}
                               </option>

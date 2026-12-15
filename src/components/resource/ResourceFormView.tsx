@@ -63,10 +63,16 @@ function buildInitialState(config: ResourceUi): FormState {
   return state;
 }
 
-/** False while a field's `showWhen` condition is not met. */
-function isShown(field: FieldConfig, state: FormState): boolean {
+/**
+ * False while a field's `showWhen` condition is not met, or while the field it depends on is itself
+ * hidden (e.g. the OT day matrix follows "OT applicable as", which follows "OT applicable").
+ */
+function isShown(field: FieldConfig, state: FormState, config?: ResourceUi, depth = 0): boolean {
   if (!field.showWhen) return true;
-  return field.showWhen.values.includes(String(getPath(state, field.showWhen.field) ?? ""));
+  if (!field.showWhen.values.includes(String(getPath(state, field.showWhen.field) ?? ""))) return false;
+  if (!config || depth > 5) return true;
+  const parent = config.sections.flatMap((s) => s.fields).find((f) => f.name === field.showWhen!.field);
+  return parent ? isShown(parent, state, config, depth + 1) : true;
 }
 
 /** Copies a loaded record's values into form state, normalising dates to
@@ -92,7 +98,7 @@ function buildPayload(config: ResourceUi, state: FormState): Record<string, unkn
 
   for (const section of config.sections) {
     for (const field of section.fields) {
-      if (!isShown(field, state)) continue;
+      if (!isShown(field, state, config)) continue;
       if (field.type === "image") continue; // uploaded on its own after the record is saved
       if (field.compute) continue; // worked out on the server from the other fields
       const value = getPath(state, field.name);
@@ -157,7 +163,7 @@ function goToField(name: string | undefined) {
 function missingRequired(config: ResourceUi, state: FormState): FieldConfig[] {
   return config.sections
     .flatMap((s) => s.fields)
-    .filter((f) => f.required && isShown(f, state) && !["checkbox", "lines", "variants", "multiReference", "image"].includes(f.type))
+    .filter((f) => f.required && isShown(f, state, config) && !["checkbox", "lines", "variants", "multiReference", "image"].includes(f.type))
     .filter((f) => String(getPath(state, f.name) ?? "").trim() === "");
 }
 
@@ -165,7 +171,7 @@ function missingRequired(config: ResourceUi, state: FormState): FieldConfig[] {
 function badPhones(config: ResourceUi, state: FormState): [FieldConfig, string][] {
   return config.sections
     .flatMap((s) => s.fields)
-    .filter((f) => f.type === "tel" && isShown(f, state))
+    .filter((f) => f.type === "tel" && isShown(f, state, config))
     .flatMap((f): [FieldConfig, string][] => {
       const value = String(getPath(state, f.name) ?? "").trim();
       const problem = value === "" ? null : phoneProblem(value);
@@ -570,7 +576,7 @@ export default function ResourceFormView({
   }
 
   function renderField(field: FieldConfig) {
-    if (!isShown(field, state)) return null;
+    if (!isShown(field, state, config)) return null;
     // With a structure chosen the heads are worked out, not typed: one earnings / deductions sheet stands in for them.
     if (salary && (SALARY_HEADS.some((f) => f === field.name) || field.name === "extraHeads")) {
       if (field.name !== SALARY_HEADS[0]) return null;

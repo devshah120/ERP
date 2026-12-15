@@ -164,7 +164,6 @@ export const ACTION_EXECUTORS: Record<string, ActionRunner> = {
     return `${"updated" in r ? r.updated : 0} contractor(s) moved to ${"structure" in r && r.structure ? r.structure : "no salary structure"}`;
   },
   "hr-shift-change": (ctx, p) => runResource(ctx, p),
-  "hr-shift-rotation": (ctx, p) => runResource(ctx, p),
   "hr-shift-roster": async (ctx, p) => {
     const r = done(await saveShiftRoster(ctx, rosterSaveSchema.parse(p), APPROVED));
     return `Shift roster saved: ${"saved" in r ? r.saved : 0} day(s) set, ${"cleared" in r ? r.cleared : 0} back to the usual shift`;

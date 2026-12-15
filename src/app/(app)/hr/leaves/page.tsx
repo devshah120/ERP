@@ -31,6 +31,8 @@ interface Row {
   fromDate: string;
   toDate: string;
   halfDay: boolean;
+  /** On a half day, the half taken off. */
+  leaveHalf?: string;
   days: number;
   reason: string;
   status: string;
@@ -234,7 +236,7 @@ function LeaveRequests() {
                 <td>
                   {fmtDate(r.fromDate)}
                   {r.toDate !== r.fromDate ? ` – ${fmtDate(r.toDate)}` : ""}
-                  {r.halfDay && <div className="hrMuted">Half day</div>}
+                  {r.halfDay && <div className="hrMuted">Half day{r.leaveHalf === "FIRST" ? " · 1st half off" : r.leaveHalf === "SECOND" ? " · 2nd half off" : ""}</div>}
                 </td>
                 <td className="numCell">{r.days}</td>
                 <td style={{ maxWidth: "16rem" }}>

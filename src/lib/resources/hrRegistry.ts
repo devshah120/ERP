@@ -8,7 +8,6 @@ import { linkedUserFrom, checkUserLink, linkUser } from "@/lib/hr/employeeLogin"
 import { ensureAttendanceReasons } from "@/lib/hr/regularization";
 import { keepSingleDefault } from "@/lib/hr/holidayCalendars";
 import { shiftHours } from "@/lib/hr/shiftHours";
-import { assertRotation } from "@/lib/hr/shiftRotation";
 import { syncLegacyAssets, assertStatusChange } from "@/lib/hr/assets";
 import { migrateLegacyGradeGroups, assertGradeGroupAllowed } from "@/lib/hr/leaveGroups";
 import { assertWithinLimit } from "@/lib/licence/limits";
@@ -16,13 +15,12 @@ import { assertContractorParent, assertWorkerContractors, dropDeletedContractors
 import { prepareEmployeeSalary } from "@/lib/hr/payrollSettings";
 import { structureProblems, normalizeExtraHeads, HEAD_CODE_PATTERN, type StructureLine } from "@/lib/hr/salaryStructureMath";
 import { assertStructureHeads, assertHeadCode, assertNotHeadCode } from "@/lib/hr/salaryHeads";
-import { Contractor, ContractWorker, LabourIncentiveMatrix, CONTRACT_STATUSES, SKILL_CATEGORIES, OVERTIME_RATE_TYPES, LABOUR_INCENTIVE_PERIODS, LABOUR_INCENTIVE_BASES, PAYOUT_SAME_MONTH, PAYOUT_NEXT_MONTH } from "@/models/contractLabour";
+import { Contractor, ContractWorker, LabourIncentiveMatrix, CONTRACT_STATUSES, SKILL_CATEGORIES, OVERTIME_RATE_TYPES, LABOUR_SANDWICH_RULES, LABOUR_INCENTIVE_PERIODS, LABOUR_INCENTIVE_BASES, PAYOUT_SAME_MONTH, PAYOUT_NEXT_MONTH } from "@/models/contractLabour";
 import {
   HrDepartment,
   Designation,
   HrGrade,
   Shift,
-  ShiftRotation,
   Holiday,
   HolidayCalendar,
   LeaveType,
@@ -34,6 +32,7 @@ import {
   OvertimeSetting,
   OtDayMatrix,
   OT_APPLICABLE_AS,
+  OT_MATRIX_PERIODS,
   JobOpening,
   Candidate,
   HrAsset,
@@ -61,6 +60,8 @@ import {
   SalaryHead,
   STRUCTURE_CALC_TYPES,
   PtSlab,
+  TaxDeclaration,
+  TAX_REGIMES,
 } from "@/models/hr";
 import { LetterTemplate } from "@/models/letters";
 import { LETTER_TYPES } from "@/lib/hr/letterFields";
@@ -254,39 +255,6 @@ const shifts = define("hr-shifts", "Shift", {
   },
 });
 
-/** Shift Rotation: an employee's shifts in turn over a date range (manual or Excel import), with its own permissions. */
-const shiftRotations: ResourceDefinition = {
-  ...define("hr-shift-rotations", "Shift rotation", {
-    model: ShiftRotation,
-    fields: {
-      employeeId: idRef("Choose the employee"),
-      shift1Id: idRef("Choose the first shift"),
-      shift2Id: optionalRef,
-      shift3Id: optionalRef,
-      shift4Id: optionalRef,
-      rotateEveryDays: z.coerce.number({ error: "Enter the number of days" }).int("Whole days only").min(1, "At least 1 day").max(366, "At most 366 days").default(7),
-      fromDate: requiredDate,
-      toDate: optionalDate,
-      notes: optionalText(500),
-      status,
-    },
-    refine: dateOrder("fromDate", "toDate", "The end date is before the start date"),
-    searchFields: ["notes"],
-    filterFields: {},
-    refFilters: {
-      employee: { path: "employeeId", model: Employee, field: "name" },
-      shift: { path: "shift1Id", model: Shift, field: "name" },
-    },
-    sortableFields: ["fromDate", "toDate", "rotateEveryDays", "createdAt"],
-    defaultSort: "fromDate",
-    defaultSortDir: "desc",
-    validateCreate: async (ctx, _side, input) => assertRotation(ctx.businessId, input),
-    validateUpdate: async (ctx, _side, before, input) => assertRotation(ctx.businessId, { ...before, ...input }),
-    toDocument: documentConverter({ refs: ["employeeId", "shift1Id", "shift2Id", "shift3Id", "shift4Id"], dates: ["fromDate", "toDate"] }),
-  }),
-  permissions: permissionsFor("hr-shift-rotations"),
-};
-
 const holidays = define("hr-holidays", "Holiday", {
   model: Holiday,
   fields: {
@@ -462,11 +430,26 @@ const otSettings: ResourceDefinition = {
   permissions: permissionsFor("hr-ot-settings"),
 };
 
-/** A slab of an OT day matrix: at least `minHours` of overtime in a day earns `otDays`. */
+/**
+ * A slab of an OT day matrix: at least `minHours` of overtime earns `otDays`. The bounds here fit a
+ * month; a matrix read per day is held to a day's (24 h, 3 days) by `assertOtMatrixSlabs`.
+ */
 const otDaySlab = z.object({
-  minHours: z.coerce.number().min(0, "Can't be negative").max(24, "A day has 24 hours"),
-  otDays: z.coerce.number().min(0, "Can't be negative").max(3, "At most 3 days for one day's overtime"),
+  minHours: z.coerce.number().min(0, "Can't be negative").max(744, "A month has at most 744 hours"),
+  otDays: z.coerce.number().min(0, "Can't be negative").max(31, "At most 31 days in a month"),
 });
+
+/** A matrix read per day: slabs within one day (24 hours, at most 3 OT days). Checked on create and on edit. */
+function assertOtMatrixSlabs(period: unknown, slabs: unknown): void {
+  if (period === "MONTH" || !Array.isArray(slabs)) return;
+  const rows = slabs as { minHours: number; otDays: number }[];
+  if (rows.some((r) => Number(r.minHours) > 24)) {
+    throw AppError.badRequest("A day has 24 hours. For slabs on the month's overtime, set \"Slabs are read on\" to the month's total.", "OT_MATRIX_SLAB_INVALID");
+  }
+  if (rows.some((r) => Number(r.otDays) > 3)) {
+    throw AppError.badRequest("At most 3 OT days for one day's overtime. For slabs on the month's overtime, set \"Slabs are read on\" to the month's total.", "OT_MATRIX_SLAB_INVALID");
+  }
+}
 
 /** OT Day Matrix (overtime hours in a day → OT days), with its own permissions. */
 const otMatrices: ResourceDefinition = {
@@ -476,6 +459,7 @@ const otMatrices: ResourceDefinition = {
     fields: {
       code: optionalCode,
       name: z.string().trim().min(2).max(100),
+      period: z.enum(OT_MATRIX_PERIODS).default("DAY"),
       // Checked on the array itself so edits are held to it too (refine runs on create only).
       slabs: z
         .array(otDaySlab)
@@ -497,8 +481,15 @@ const otMatrices: ResourceDefinition = {
     sortableFields: ["code", "name", "createdAt"],
     defaultSort: "name",
     defaultSortDir: "asc",
-    validateCreate: async (ctx, _side, input) => assertOtMatrixLeaveType(ctx, input),
-    validateUpdate: async (ctx, _side, _before, input) => assertOtMatrixLeaveType(ctx, input),
+    validateCreate: async (ctx, _side, input) => {
+      assertOtMatrixSlabs(input.period ?? "DAY", input.slabs);
+      await assertOtMatrixLeaveType(ctx, input);
+    },
+    validateUpdate: async (ctx, _side, before, input) => {
+      const was = before as Record<string, unknown> | null;
+      assertOtMatrixSlabs(input.period ?? was?.period ?? "DAY", input.slabs ?? was?.slabs);
+      await assertOtMatrixLeaveType(ctx, input);
+    },
     toDocument: documentConverter({ refs: ["leaveTypeId"] }),
   }),
   permissions: permissionsFor("hr-ot-matrices"),
@@ -574,7 +565,7 @@ const employeeDocument = documentConverter({
   money: ["basic", "hra", "conveyance", "specialAllowance", "otherAllowance", "professionalTax", "monthlyTds", "salaryAmount"],
   lines: { extraHeads: { money: ["amount"] }, previousExperience: { dates: ["fromDate", "toDate"] }, qualifications: {} },
   refs: ["departmentId", "designationId", "gradeId", "reportingManagerId", "shiftId", "holidayCalendarId", "branchId", "salaryStructureId", "otSettingId", "otMatrixId"],
-  dates: ["dateOfBirth", "dateOfJoining", "probationEndDate", "confirmationDate", "dateOfExit"],
+  dates: ["dateOfBirth", "dateOfJoining", "probationEndDate", "confirmationDate", "dateOfExit", "nomineeDateOfBirth"],
 });
 
 const employees = define("hr-employees", "Employee", {
@@ -634,6 +625,11 @@ const employees = define("hr-employees", "Employee", {
     uanNumber: z.string().trim().regex(/^(\d{12})?$/, "UAN is 12 digits").optional(),
     pfNumber: optionalText(30),
     esiNumber: optionalText(20),
+    nomineeName: optionalText(150),
+    nomineeRelation: optionalText(60),
+    nomineeDateOfBirth: optionalDate,
+    nomineeAddress: optionalText(500),
+    nomineeShare: z.coerce.number().min(0, "0 to 100").max(100, "0 to 100").default(100),
 
     salaryPaymentMode: z.enum(SALARY_PAYMENT_MODES).default("BANK"),
     bankName: optionalText(120),
@@ -682,7 +678,12 @@ const employees = define("hr-employees", "Employee", {
   defaultSortDir: "asc",
   beforeCreate: assertEmployeeSeats,
   // A salary structure + amount fills the salary heads; Payroll Settings' mandatory fields are checked here too.
-  prepareWrite: prepareEmployeeSalary,
+  prepareWrite: async (ctx, input, before) => {
+    // The OT day matrix is chosen only for OT taken as leave: saving the form as paid Overtime clears it,
+    // so a matrix left over from Leave doesn't go on paying OT by days instead of hours.
+    if (input.otApplicableAs === "OVERTIME") input.otMatrixId = "";
+    await prepareEmployeeSalary(ctx, input, before);
+  },
   // The "Existing user" picker: linking a team member has its own permission and checks, so it is not a plain field write.
   sideFields: ["userId"],
   validateCreate: async (ctx, side, input) => {
@@ -770,6 +771,9 @@ const contractors = define("hr-contractors", "Contractor", {
     overtimeMultiplier: z.coerce.number().min(0).max(10).default(2),
     overtimeRatePerHour: money,
     minOvertimeMinutes: z.coerce.number().int().min(0).max(600).default(0),
+    weeklyOffPaid: z.coerce.boolean().default(false),
+    holidayPaid: z.coerce.boolean().default(false),
+    sandwichRule: z.enum(LABOUR_SANDWICH_RULES).default("NONE"),
     notes,
     status,
   },
@@ -1196,17 +1200,73 @@ const ptSlabs: ResourceDefinition = {
   permissions: permissionsFor("hr-pt-slabs"),
 };
 
+/** One live declaration per employee and financial year. */
+async function assertOneDeclaration(ctx: { businessId: Types.ObjectId }, employeeId: unknown, financialYear: unknown, exceptId?: unknown) {
+  if (!employeeId || !financialYear) return;
+  const clash = await TaxDeclaration.findOne({
+    businessId: ctx.businessId,
+    employeeId,
+    financialYear: Number(financialYear),
+    deletedAt: null,
+    ...(exceptId ? { _id: { $ne: exceptId } } : {}),
+  }, { code: 1 }).lean<{ code: string }>();
+  if (clash) {
+    const fy = Number(financialYear);
+    throw AppError.conflict(`This employee already has a declaration for FY ${fy}-${String((fy + 1) % 100).padStart(2, "0")} (${clash.code}). Edit that one.`, "TAX_DECLARATION_EXISTS");
+  }
+}
+
+/** Income-tax declarations: the regime and, for the old regime, what the employee invests and pays (Payroll → Tax Declarations). */
+const taxDeclarations = define("hr-tax-declarations", "Tax declaration", {
+  model: TaxDeclaration,
+  autoCode: { field: "code", prefix: "ITD", entityType: "HR_TAX_DECLARATION" },
+  fields: {
+    code: optionalCode,
+    employeeId: z.string({ error: "Choose the employee" }).trim().min(1, "Choose the employee"),
+    financialYear: z.coerce.number({ error: "Enter the year the financial year starts" }).int().min(2015, "Enter the year the financial year starts, e.g. 2026").max(2100),
+    regime: z.enum(TAX_REGIMES).default("NEW"),
+    rentPaid: money,
+    metroCity: z.coerce.boolean().default(false),
+    sec80C: money,
+    sec80CCD1B: money,
+    sec80D: money,
+    sec80E: money,
+    sec80G: money,
+    sec80TTA: money,
+    homeLoanInterest: money,
+    otherDeductions: money,
+    otherIncome: money,
+    previousEmployerSalary: money,
+    previousEmployerTds: money,
+    verified: z.coerce.boolean().default(false),
+    notes,
+    status,
+  },
+  searchFields: ["code"],
+  filterFields: { code: "code", regime: "regime" },
+  sortableFields: ["code", "financialYear", "createdAt"],
+  defaultSort: "createdAt",
+  defaultSortDir: "desc",
+  validateCreate: async (ctx, _side, input) => assertOneDeclaration(ctx, input.employeeId, input.financialYear),
+  validateUpdate: async (ctx, _side, before, input) =>
+    assertOneDeclaration(ctx, input.employeeId ?? before.employeeId, input.financialYear ?? before.financialYear, before._id),
+  toDocument: documentConverter({
+    refs: ["employeeId"],
+    money: ["rentPaid", "sec80C", "sec80CCD1B", "sec80D", "sec80E", "sec80G", "sec80TTA", "homeLoanInterest", "otherDeductions", "otherIncome", "previousEmployerSalary", "previousEmployerTds"],
+  }),
+});
+
 export const HR_RESOURCES: Record<string, ResourceDefinition> = {
   "hr-salary-structures": salaryStructures,
   "hr-salary-heads": salaryHeads,
   "hr-pt-slabs": ptSlabs,
+  "hr-tax-declarations": taxDeclarations,
   "hr-pay-components": payComponents,
   "hr-incentive-matrices": incentiveMatrices,
   "hr-departments": departments,
   "hr-designations": designations,
   "hr-grades": grades,
   "hr-shifts": shifts,
-  "hr-shift-rotations": shiftRotations,
   "hr-holidays": holidays,
   "hr-holiday-calendars": holidayCalendars,
   "hr-leave-types": leaveTypes,

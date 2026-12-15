@@ -82,7 +82,7 @@ export default function SalaryBreakdown({
               ? "Off in ESIC Settings"
               : line("ESI")
                 ? `${pct(r.esiEmployeeRate)} of ₹${fmt(payslip!.esiWages)}`
-                : `Gross above ₹${fmt(new Decimal(r.esiGrossLimit))}`,
+                : `${r.esiOn === "BASIC" ? "Basic" : "Gross"} above ₹${fmt(new Decimal(r.esiGrossLimit))}`,
         },
         {
           key: "PT",

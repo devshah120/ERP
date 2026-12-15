@@ -45,3 +45,5 @@ export * from "./contractLabour";
 export * from "./customReport";
 export * from "./letters";
 export * from "./approval";
+export * from "./geofence";
+export * from "./platform";

@@ -21,7 +21,7 @@ async function leaveMonth(ctx: AuthContext, year: number, month: number) {
     employeeLabels(businessId, emps.map((e) => e._id)),
     LeaveApplication.find(
       { businessId, employeeId: { $in: emps.map((e) => e._id) }, status: { $in: ["APPROVED", "PENDING"] }, fromDate: { $lte: end }, toDate: { $gte: start } },
-      { employeeId: 1, leaveTypeId: 1, fromDate: 1, toDate: 1, halfDay: 1, status: 1, leaveNumber: 1 }
+      { employeeId: 1, leaveTypeId: 1, fromDate: 1, toDate: 1, halfDay: 1, leaveHalf: 1, status: 1, leaveNumber: 1 }
     ).lean<AnyDoc[]>(),
     LeaveType.find({ businessId }, { code: 1, name: 1 }).lean<AnyDoc[]>(),
   ]);
@@ -49,7 +49,7 @@ async function leaveMonth(ctx: AuthContext, year: number, month: number) {
       const a = own.find((x) => toDay(x.fromDate) <= d && toDay(x.toDate) >= d);
       if (!a) continue;
       const type = typeOf.get(String(a.leaveTypeId));
-      leave[dayKey(d)] = { code: type?.code ?? "Leave", name: type?.name ?? "Leave", half: Boolean(a.halfDay), pending: a.status === "PENDING", leaveNumber: a.leaveNumber };
+      leave[dayKey(d)] = { code: type?.code ?? "Leave", name: type?.name ?? "Leave", half: Boolean(a.halfDay), halfOff: a.halfDay ? ((a.leaveHalf as "FIRST" | "SECOND" | "") ?? "") : "", pending: a.status === "PENDING", leaveNumber: a.leaveNumber };
     }
     const label = labels.get(String(e._id));
     return { employeeId: String(e._id), employeeCode: e.employeeCode as string, name: e.name as string, department: label?.department ?? "", leave, rest };

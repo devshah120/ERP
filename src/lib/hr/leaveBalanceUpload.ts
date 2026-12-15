@@ -51,7 +51,7 @@ export async function leaveBalanceTemplate(ctx: AuthContext, year: number): Prom
   info.getCell("A1").value = `Leave balances — ${year}`;
   info.getCell("A1").font = { bold: true, size: 14 };
   const notes = [
-    "Change the figures on the Data sheet and upload the file on Upload Leave Balances. Keep the header row.",
+    "Change the figures on the Data sheet and upload the file with Import on Leave Balances. Keep the header row.",
     "<code> Granted = days granted for the year (replaces the leave group's quota for that employee).",
     "<code> Carried = days carried forward from the previous year.",
     "Available = Granted + Carried − leave already approved in the year.",

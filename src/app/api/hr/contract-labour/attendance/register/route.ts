@@ -7,6 +7,7 @@ import { labourRegister } from "@/lib/hr/labourMonth";
 import { monthQuery } from "@/lib/hr/common";
 import { monthLabel } from "@/lib/hr/payroll";
 import { buildExportResponse } from "@/lib/export/exporter";
+import { screenColumns } from "@/lib/export/shared";
 
 /** ?year=&month=[&contractorId=]: month grid of day codes per contract worker; ?format=xlsx|csv downloads it. */
 export const GET = withApiHandler(async (req: NextRequest) => {
@@ -26,18 +27,22 @@ export const GET = withApiHandler(async (req: NextRequest) => {
         filterNote:
           `${contractor ? `Contractor: ${contractor.name}. ` : ""}P present, A absent, HD half day, H holiday, WO weekly off, - not marked (not paid)` +
           `${contractorId ? ", OC worked for another contractor (not counted here)" : ""}. Payable = present + half of each half day.`,
-        columns: [
-          { key: "workerCode", label: "Worker code" },
-          { key: "name", label: "Worker" },
-          { key: "contractors", label: "Contractor" },
-          ...reg.days.map((d) => ({ key: `d${d.day}`, label: String(d.day) })),
+        // `view`: the register's column on screen, so the file has the columns chosen there.
+        columns: screenColumns(
+          [
+          { key: "workerCode", label: "Worker code", view: "worker" },
+          { key: "name", label: "Worker", view: "worker" },
+          { key: "contractors", label: "Contractor", view: "worker" },
+          ...reg.days.map((d) => ({ key: `d${d.day}`, label: String(d.day), view: "days" })),
           { key: "present", label: "Present", type: "number" as const },
           { key: "halfDays", label: "Half days", type: "number" as const },
           { key: "absent", label: "Absent", type: "number" as const },
           { key: "unmarked", label: "Not marked", type: "number" as const },
           { key: "payableDays", label: "Payable", type: "number" as const },
           { key: "overtimeHours", label: "OT hours", type: "number" as const },
-        ],
+          ],
+          sp
+        ),
         rows: reg.rows.map((r) => ({
           workerCode: r.workerCode,
           name: r.name,

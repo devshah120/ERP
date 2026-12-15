@@ -37,8 +37,7 @@ const CATEGORIES: HubGroup[] = [
     cards: [
       { href: "/hr-shifts", title: "Shifts", description: "Shift timings, grace and weekly offs.", tab: "Shifts" },
       { href: "/hr/shifts/assign/employees", title: "Assign Shift to Employees", description: "Put employees on a shift in bulk.", tab: "Shifts" },
-      { href: "/hr-shift-rotations", title: "Shift Rotation", description: "Rotate employees between shifts by date, by hand or from Excel.", tab: "Shifts" },
-      { href: "/hr/shifts/roster", title: "Day-wise Shift Roster", description: "Pick each employee's shift, weekly off and location day by day.", tab: "Shifts" },
+      { href: "/hr/shifts/roster", title: "Shift Rotation", description: "Pick each employee's shift, weekly off and location day by day.", tab: "Shifts" },
       { href: "/hr-holiday-calendars", title: "Holiday Calendars", description: "Holiday lists per state or location.", tab: "Holidays" },
       { href: "/hr/holidays/assign", title: "Assign Holiday Calendar", description: "Which employees follow which calendar.", tab: "Holidays" },
       { href: "/hr-leave-types", title: "Leave Types", description: "Casual, sick, earned leave and their quotas.", tab: "Leave" },
@@ -47,6 +46,7 @@ const CATEGORIES: HubGroup[] = [
       { href: "/hr/attendance/settings", title: "Attendance Settings", description: "Half days, backdated marking, correction rules and shift rounding.", tab: "Attendance" },
       { href: "/hr-attendance-reasons", title: "Attendance Reg. Reasons", description: "Reasons offered on correction requests.", tab: "Attendance" },
       { href: "/hr-ot-settings", title: "OT Settings", description: "Overtime pay rules to assign to employees.", tab: "Attendance" },
+      { href: "/hr-ot-matrices", title: "OT Day Matrix", description: "Turn a day's overtime hours into OT days, paid or credited as comp-off.", tab: "Attendance" },
     ],
   },
   {
@@ -67,6 +67,7 @@ const CATEGORIES: HubGroup[] = [
       { href: "/hr-contractors", title: "Contractors", description: "Labour agencies, wage and overtime terms.", tab: "Masters" },
       { href: "/hr-contract-workers", title: "Workers", description: "Daily-wage workers and their contractors.", tab: "Masters" },
       { href: "/hr/shifts/assign/contractors", title: "Assign Shift to Contractors", description: "Shift timings that decide overtime.", tab: "Rules" },
+      { href: "/hr/contract-labour/salary-structure", title: "Assign Salary Structure", description: "Split contractors' day wages into heads (basic, DA…) on the wage sheet.", tab: "Rules" },
       { href: "/hr-labour-incentive-matrices", title: "Labour Incentive Matrix", description: "Extra days' wages for days worked, e.g. 30 days → 1 day.", tab: "Rules" },
     ],
   },

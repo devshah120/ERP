@@ -290,41 +290,6 @@ const leaveGroups = master("hr-leave-groups", "Leave Groups", "Leave group", {
   ],
 });
 
-const ROTATION_SHIFT_REF = { resource: "hr-shifts", labelField: "name" };
-
-const shiftRotations = master("hr-shift-rotations", "Shift Rotation", "Shift rotation", {
-  columns: [
-    { key: "employeeId", label: "Employee", type: "reference", reference: EMPLOYEE_REF, filterParam: "employee" },
-    { key: "shift1Id", label: "1st shift", type: "reference", reference: ROTATION_SHIFT_REF, filterParam: "shift" },
-    { key: "shift2Id", label: "2nd shift", type: "reference", reference: ROTATION_SHIFT_REF },
-    { key: "shift3Id", label: "3rd shift", type: "reference", reference: ROTATION_SHIFT_REF },
-    { key: "shift4Id", label: "4th shift", type: "reference", reference: ROTATION_SHIFT_REF },
-    { key: "rotateEveryDays", label: "Changes every (days)", type: "number", sortField: "rotateEveryDays" },
-    { key: "fromDate", label: "From", type: "date", sortField: "fromDate" },
-    { key: "toDate", label: "To", type: "date", sortField: "toDate" },
-    statusColumn,
-  ],
-  sections: [
-    {
-      label: "Rotation",
-      description:
-        "The employee works the 1st shift, then the 2nd, and so on, changing every so many days from the start date, then starts again with the 1st. Leave the 2nd–4th shifts blank for a fixed shift over these dates. While a rotation covers a day it replaces the employee's own shift (timings, late marks and weekly offs); where two overlap, the one starting later wins. Several employees at once: Import from Excel.",
-      fields: [
-        { name: "employeeId", label: "Employee", type: "reference", reference: EMPLOYEE_REF, required: true },
-        { name: "rotateEveryDays", label: "Change shift every (days)", type: "number", required: true, defaultValue: 7, hint: "7 = weekly rotation, 1 = daily" },
-        { name: "fromDate", label: "From date", type: "date", required: true, hint: "The 1st shift starts on this day" },
-        { name: "toDate", label: "To date", type: "date", hint: "Blank = until changed", sendBlank: true },
-        { name: "shift1Id", label: "1st shift", type: "reference", reference: ROTATION_SHIFT_REF, required: true },
-        { name: "shift2Id", label: "2nd shift", type: "reference", reference: ROTATION_SHIFT_REF, hint: "Optional", sendBlank: true },
-        { name: "shift3Id", label: "3rd shift", type: "reference", reference: ROTATION_SHIFT_REF, hint: "Optional", sendBlank: true },
-        { name: "shift4Id", label: "4th shift", type: "reference", reference: ROTATION_SHIFT_REF, hint: "Optional", sendBlank: true },
-        statusField,
-        { name: "notes", label: "Notes", type: "textarea", fullWidth: true },
-      ],
-    },
-  ],
-});
-
 const gradeLeaveGroups = master("hr-grade-leave-groups", "Assign Leave Group to Grade", "Leave group assignment", {
   columns: [
     { key: "leaveGroupId", label: "Leave group", type: "reference", reference: LEAVE_GROUP_REF, filterParam: "leaveGroup" },
@@ -390,10 +355,13 @@ const otSettings = master("hr-ot-settings", "OT Settings", "OT setting", {
   ],
 });
 
+const OT_MATRIX_PERIOD_LABELS = { DAY: "Each day's overtime (days added up)", MONTH: "The month's total overtime" };
+
 const otMatrices = master("hr-ot-matrices", "OT Day Matrix", "OT day matrix", {
   columns: [
     { key: "code", label: "Code", filterParam: "code", sortField: "code" },
     { key: "name", label: "Matrix", filterParam: "name", sortField: "name" },
+    { key: "period", label: "Slabs read on", type: "label", labels: OT_MATRIX_PERIOD_LABELS },
     { key: "slabs", label: "Slabs", type: "count" },
     { key: "leaveTypeId", label: "Credited to", type: "reference", reference: { resource: "hr-leave-types", labelField: "name" } },
     statusColumn,
@@ -411,14 +379,26 @@ const otMatrices = master("hr-ot-matrices", "OT Day Matrix", "OT day matrix", {
           type: "reference",
           reference: { resource: "hr-leave-types", labelField: "name" },
           hint: "For employees whose OT is applicable as Leave, e.g. Comp Off. Not used for OT paid as overtime",
+          sendBlank: true,
         },
         statusField,
       ],
     },
     {
       label: "Slabs",
-      description: "The highest slab a day's overtime reaches gives that day's OT days, e.g. 4 hours → 0.5 day, 8 hours → 1 day. Less than the lowest slab gives none. The month's OT days are the days added up.",
+      description:
+        "The highest slab the overtime reaches gives the OT days; less than the lowest slab gives none. Each day: every day's overtime is read on its own (e.g. 4 hours → 0.5 day, 8 hours → 1 day) and the month's OT days are the days added up. Month's total: the month's overtime is read once (e.g. 20 hours → 4 days).",
       fields: [
+        {
+          name: "period",
+          label: "Slabs are read on",
+          type: "select",
+          defaultValue: "DAY",
+          options: [
+            { value: "DAY", label: OT_MATRIX_PERIOD_LABELS.DAY },
+            { value: "MONTH", label: OT_MATRIX_PERIOD_LABELS.MONTH },
+          ],
+        },
         {
           name: "slabs",
           label: "Slabs",
@@ -606,8 +586,11 @@ const employees = master("hr-employees", "Employee Records", "Employee", {
           label: "OT day matrix",
           type: "reference",
           reference: OT_MATRIX_REF,
-          hint: "Turns each day's overtime hours into OT days. Needed for Leave; for Overtime it pays OT days instead of hours",
-          showWhen: { field: "otApplicable", values: ["true"] },
+          hint: "Turns overtime hours into OT days to credit as leave",
+          required: true,
+          showWhen: { field: "otApplicableAs", values: ["LEAVE"] },
+          // "— none —" is sent, so taking the matrix off an employee clears it.
+          sendBlank: true,
         },
         { name: "permanentWfh", label: "Permanent WFH", type: "checkbox" },
       ],
@@ -681,6 +664,17 @@ const employees = master("hr-employees", "Employee Records", "Employee", {
         { name: "esiNumber", label: "ESI IP number", type: "text" },
         statusField,
         { name: "notes", label: "Notes", type: "textarea", fullWidth: true },
+      ],
+    },
+    {
+      label: "Nominee",
+      description: "The person the PF and pension amounts go to. Printed on PF Form 2 and the ESIC employee register.",
+      fields: [
+        { name: "nomineeName", label: "Nominee name", type: "text" },
+        { name: "nomineeRelation", label: "Relationship", type: "text", placeholder: "Wife, son, mother…" },
+        { name: "nomineeDateOfBirth", label: "Nominee's date of birth", type: "date" },
+        { name: "nomineeShare", label: "Share (%)", type: "number", defaultValue: 100 },
+        { name: "nomineeAddress", label: "Nominee's address", type: "textarea", fullWidth: true },
       ],
     },
     {
@@ -786,6 +780,26 @@ const contractors = master("hr-contractors", "Contractors", "Contractor", {
         { name: "overtimeMultiplier", label: "Multiple of hourly wage", type: "number", defaultValue: 2, hint: "2 = double rate", showWhen: { field: "overtimeRateType", values: ["MULTIPLIER"] } },
         { name: "overtimeRatePerHour", label: "Overtime rate per hour", type: "money", defaultValue: "0", showWhen: { field: "overtimeRateType", values: ["FIXED"] } },
         { name: "minOvertimeMinutes", label: "Least overtime paid (minutes)", type: "number", defaultValue: 0, hint: "Shorter overtime in a day is ignored" },
+      ],
+    },
+    {
+      label: "Weekly offs, holidays & sandwich rule",
+      description: "Whether the workers' weekly offs and holidays are paid, and when a paid one is withheld because the days around it were not worked.",
+      fields: [
+        { name: "weeklyOffPaid", label: "Pay weekly offs", type: "checkbox", hint: "A day wage for each weekly off of the worker's shift, to workers who worked in the month. Off: only days worked are paid" },
+        { name: "holidayPaid", label: "Pay holidays", type: "checkbox", hint: "A day wage for each holiday, to workers who worked in the month" },
+        {
+          name: "sandwichRule",
+          label: "Sandwich rule",
+          type: "select",
+          defaultValue: "NONE",
+          options: [
+            { value: "NONE", label: "None: always pay them" },
+            { value: "BOTH_SIDES", label: "Not paid when absent on both sides" },
+            { value: "EITHER_SIDE", label: "Not paid when absent on either side" },
+          ],
+          hint: "Absent = not present or half day on the working day just before / after the weekly offs and holidays (an unmarked day counts as absent, as it is unpaid). The day before may be in the previous month; at the end of a month only days within it count",
+        },
       ],
     },
     {
@@ -1178,6 +1192,62 @@ const ptSlabs = master("hr-pt-slabs", "PT Slabs", "PT slab", {
   ],
 });
 
+const REGIME_LABELS: Record<string, string> = { NEW: "New regime", OLD: "Old regime" };
+
+const taxDeclarations = master("hr-tax-declarations", "Tax Declarations", "Tax declaration", {
+  titleField: "code",
+  columns: [
+    { key: "code", label: "Code", filterParam: "code", sortField: "code" },
+    { key: "employeeId", label: "Employee", type: "reference", reference: EMPLOYEE_REF },
+    { key: "financialYear", label: "FY starting", type: "number", sortField: "financialYear" },
+    { key: "regime", label: "Regime", type: "label", labels: REGIME_LABELS },
+    { key: "sec80C", label: "80C", type: "money" },
+    { key: "sec80D", label: "80D", type: "money" },
+    { key: "rentPaid", label: "Rent paid", type: "money" },
+    { key: "verified", label: "Proofs checked", type: "yesno" },
+    statusColumn,
+  ],
+  sections: [
+    {
+      label: "Declaration",
+      description:
+        "One per employee and financial year, amounts for the whole year. Under the new regime only the standard deduction and the employer's NPS apply, so the investment fields are ignored. The Tax Calculation Sheet, Tax Projection and Tax Declaration reports read this.",
+      fields: [
+        { name: "employeeId", label: "Employee", type: "reference", reference: EMPLOYEE_REF, required: true },
+        { name: "financialYear", label: "Financial year starting (April of)", type: "number", required: true, placeholder: "2026", hint: "2026 = FY 2026-27" },
+        { name: "regime", label: "Tax regime", type: "select", defaultValue: "NEW", options: opts(REGIME_LABELS) },
+        { name: "code", label: "Code", type: "text", hint: "Leave blank to number automatically" },
+        { name: "verified", label: "Proofs checked by HR", type: "checkbox", defaultValue: false },
+        statusField,
+      ],
+    },
+    {
+      label: "Exemptions & deductions (old regime)",
+      fields: [
+        { name: "rentPaid", label: "Rent paid in the year (₹)", type: "money", defaultValue: "0", hint: "For the HRA exemption" },
+        { name: "metroCity", label: "Lives in a metro (Delhi, Mumbai, Kolkata, Chennai)", type: "checkbox", defaultValue: false },
+        { name: "sec80C", label: "80C: PPF, LIC, ELSS, tuition, principal… (₹)", type: "money", defaultValue: "0", hint: "Employee PF is added from payroll; capped at ₹1,50,000 together" },
+        { name: "sec80CCD1B", label: "80CCD(1B): own NPS (₹)", type: "money", defaultValue: "0", hint: "Up to ₹50,000" },
+        { name: "sec80D", label: "80D: health insurance (₹)", type: "money", defaultValue: "0" },
+        { name: "sec80E", label: "80E: education loan interest (₹)", type: "money", defaultValue: "0" },
+        { name: "sec80G", label: "80G: donations, qualifying amount (₹)", type: "money", defaultValue: "0" },
+        { name: "sec80TTA", label: "80TTA: savings interest (₹)", type: "money", defaultValue: "0", hint: "Up to ₹10,000" },
+        { name: "homeLoanInterest", label: "Home loan interest, 24(b) (₹)", type: "money", defaultValue: "0", hint: "Self-occupied: up to ₹2,00,000" },
+        { name: "otherDeductions", label: "Other deductions (₹)", type: "money", defaultValue: "0" },
+      ],
+    },
+    {
+      label: "Other income & previous employer",
+      fields: [
+        { name: "otherIncome", label: "Other income to tax here (₹)", type: "money", defaultValue: "0" },
+        { name: "previousEmployerSalary", label: "Salary from a previous employer this year (₹)", type: "money", defaultValue: "0" },
+        { name: "previousEmployerTds", label: "TDS by the previous employer (₹)", type: "money", defaultValue: "0" },
+        { name: "notes", label: "Notes", type: "textarea", fullWidth: true },
+      ],
+    },
+  ],
+});
+
 const payComponents = master("hr-pay-components", "Pay Components", "Pay component", {
   help: "hr-pay-components",
   columns: [
@@ -1369,13 +1439,13 @@ export const HR_RESOURCE_UI: Record<string, ResourceUi> = {
   "hr-salary-structures": salaryStructures,
   "hr-salary-heads": salaryHeads,
   "hr-pt-slabs": ptSlabs,
+  "hr-tax-declarations": taxDeclarations,
   "hr-pay-components": payComponents,
   "hr-incentive-matrices": incentiveMatrices,
   "hr-departments": departments,
   "hr-designations": designations,
   "hr-grades": grades,
   "hr-shifts": shifts,
-  "hr-shift-rotations": shiftRotations,
   "hr-holidays": holidays,
   "hr-holiday-calendars": holidayCalendars,
   "hr-leave-types": leaveTypes,

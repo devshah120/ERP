@@ -14,6 +14,11 @@ import { GENDERS_HR, PAYROLL_STATUSES, SALARY_PAYMENT_MODES } from "./hr";
 export const CONTRACT_STATUSES = ["ACTIVE", "SUSPENDED", "ENDED"] as const;
 export const SKILL_CATEGORIES = ["UNSKILLED", "SEMI_SKILLED", "SKILLED", "HIGHLY_SKILLED"] as const;
 export const OVERTIME_RATE_TYPES = ["MULTIPLIER", "FIXED"] as const;
+/**
+ * When a paid weekly off / holiday is withheld (src/lib/hr/labourSandwich.ts): NONE never; BOTH_SIDES when the
+ * worker did not work on the working day before it and the one after; EITHER_SIDE when they missed either.
+ */
+export const LABOUR_SANDWICH_RULES = ["NONE", "BOTH_SIDES", "EITHER_SIDE"] as const;
 
 const money = { type: Schema.Types.Decimal128, default: "0" };
 
@@ -76,6 +81,11 @@ export const Contractor = defineMasterModel(
     overtimeRatePerHour: money,
     /** Overtime shorter than this many minutes in a day is not paid. */
     minOvertimeMinutes: { type: Number, default: 0, min: 0 },
+    /** Weekly offs / holidays paid a day wage to workers who worked in the month (off: only days worked are paid). */
+    weeklyOffPaid: { type: Boolean, default: false },
+    holidayPaid: { type: Boolean, default: false },
+    /** The sandwich rule for those paid off days (LABOUR_SANDWICH_RULES). */
+    sandwichRule: { type: String, enum: LABOUR_SANDWICH_RULES, default: "NONE" },
 
     notes: { type: String, trim: true },
   },
@@ -292,6 +302,8 @@ const labourWageSlipSchema = new Schema(
     workerId: { type: Schema.Types.ObjectId, ref: "ContractWorker", required: true },
     worker: { code: String, name: String },
     presentDays: { type: Number, default: 0 },
+    /** Weekly offs / holidays paid by the contractor's terms (in payableDays). */
+    paidOffDays: { type: Number, default: 0 },
     halfDays: { type: Number, default: 0 },
     absentDays: { type: Number, default: 0 },
     payableDays: { type: Number, default: 0 },

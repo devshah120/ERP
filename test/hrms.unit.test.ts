@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import Decimal from "decimal.js";
 import { productForPermission, productForHref, normalizeProducts, grants, homePathFor } from "@/lib/products";
-import { computePayslip, type SalaryStructure } from "@/lib/hr/payrollMath";
-import { computeTimes, statusFromHours, summarizeMonth } from "@/lib/hr/attendance";
+import { computePayslip, DEFAULT_RULES, type SalaryStructure } from "@/lib/hr/payrollMath";
+import { computeTimes, statusFromHours, summarizeMonth, halfFromTimes, otherHalf } from "@/lib/hr/attendance";
 import { eachDay, monthRange, toDay, dayKey, dayKind, shiftFor, type HrCalendar, type ShiftRule } from "@/lib/hr/calendar";
 import { toForest } from "@/lib/hr/orgTree";
 import { assertStatusChange } from "@/lib/hr/assets";
@@ -102,6 +102,28 @@ describe("payslip arithmetic", () => {
     expect(high.deductions.find((d) => d.code === "ESI")).toBeUndefined();
   });
 
+  it("takes ESI on basic alone when ESIC Settings say so, the limit included", () => {
+    const rules = { ...DEFAULT_RULES, esiOn: "BASIC" as const };
+    // Gross 25,000 is above the limit, but basic 15,000 is within it: ESI on 27 days' basic 13,500.
+    const r = computePayslip({
+      structure: structure({ esiApplicable: true }),
+      daysInMonth: 30,
+      lopDays: 3,
+      loans: [],
+      reimbursements: "0",
+      rules,
+      variables: [{ code: "OT", label: "Overtime pay", kind: "EARNING", amount: "1000", esiApplicable: true }],
+    });
+    expect(r.esiWages.toFixed(2)).toBe("13500.00");
+    // 13,500 × 0.75% = 101.25 → 102; employer 3.25% = 438.75 → 439.
+    expect(r.deductions.find((d) => d.code === "ESI")?.amount.toFixed(2)).toBe("102.00");
+    expect(r.employerContributions.find((d) => d.code === "ESI_ER")?.amount.toFixed(2)).toBe("439.00");
+
+    // Basic above the limit: no ESI, whatever the gross.
+    const high = computePayslip({ structure: structure({ basic: "22000", hra: "0", conveyance: "0", specialAllowance: "0", esiApplicable: true }), daysInMonth: 30, lopDays: 0, loans: [], reimbursements: "0", rules });
+    expect(high.deductions.find((d) => d.code === "ESI")).toBeUndefined();
+  });
+
   it("recovers loans last, never beyond what the salary can bear, and adds reimbursements", () => {
     const r = computePayslip({
       structure: structure({ basic: "5000", hra: "0", conveyance: "0", specialAllowance: "0", pfApplicable: false, ptApplicable: false }),
@@ -162,7 +184,8 @@ describe("attendance rules", () => {
       ["2026-11-04", { status: "HALF_DAY" }],
       ["2026-11-05", { status: "LEAVE", leaveApplicationId: "l1", leaveIsPaid: true }],
       ["2026-11-06", { status: "LEAVE", leaveApplicationId: "l2", leaveIsPaid: false }],
-      ["2026-11-10", { status: "HALF_DAY", leaveApplicationId: "l3", leaveIsPaid: true }],
+      ["2026-11-10", { status: "HALF_DAY", leaveApplicationId: "l3", leaveIsPaid: true, presentHalf: "SECOND" }],
+      ["2026-11-11", { status: "HALF_DAY", presentHalf: "FIRST" }],
     ]);
     // Joined on the 2nd, so the 1st is not employed.
     const { codes, summary } = summarizeMonth({ dateOfJoining: toDay("2026-11-02"), shiftId: "s" }, cal, days, records);
@@ -171,12 +194,14 @@ describe("attendance rules", () => {
     expect(codes.slice(1, 6)).toEqual(["P", "A", "HD", "L", "LOP"]);
     expect(codes[8]).toBe("H");
     expect(codes[7]).toBe("WO");
+    // A half day with its half known shows which one was worked.
+    expect(codes.slice(9, 11)).toEqual(["HD2", "HD1"]);
     expect(summary.notEmployed).toBe(1);
     expect(summary.weeklyOffs).toBe(4);
     expect(summary.holidays).toBe(1);
     expect(summary.lateDays).toBe(1);
-    // 1 not employed + 1 absent + 0.5 unpaid half day + 1 unpaid leave; the paid half-day leave costs nothing.
-    expect(summary.lopDays).toBe(3.5);
+    // 1 not employed + 1 absent + 2 × 0.5 unpaid half days + 1 unpaid leave; the paid half-day leave costs nothing.
+    expect(summary.lopDays).toBe(4);
     expect(summary.paidLeave).toBe(1.5);
     expect(dayKey(days[29])).toBe("2026-11-30");
   });
@@ -441,7 +466,7 @@ describe("attendance incentive matrix", () => {
   });
 
   it("counts present days with the matrix's options", () => {
-    const s = { present: 240.5, absent: 3, halfDays: 1, paidLeave: 6, unpaidLeave: 0, holidays: 10, weeklyOffs: 52, onDuty: 4, unmarked: 5, lateDays: 0, notEmployed: 0, lopDays: 3.5, penaltyDays: 0, unpaidWeeklyOffs: 0 };
+    const s = { present: 240.5, absent: 3, halfDays: 1, paidLeave: 6, unpaidLeave: 0, holidays: 10, weeklyOffs: 52, onDuty: 4, unmarked: 5, lateDays: 0, notEmployed: 0, lopDays: 3.5, penaltyDays: 0, unpaidWeeklyOffs: 0, sandwichDays: 0 };
     expect(eligibleDays(s, { countOnDuty: true, countUnmarked: true, countPaidLeave: false })).toBe(249.5);
     expect(eligibleDays(s, { countOnDuty: true, countUnmarked: true, countPaidLeave: true })).toBe(255.5);
     expect(eligibleDays(s, { countOnDuty: false, countUnmarked: false, countPaidLeave: false })).toBe(240.5);
@@ -568,7 +593,7 @@ describe("labour month", () => {
     ];
     const all = summarizeLabourMonth(days);
     expect(all.codes).toEqual(["P", "HD", "A", "-", "", "WO", "P", "", "P"]);
-    expect(all.summary).toEqual({ present: 3, halfDays: 1, absent: 1, weeklyOffs: 1, holidays: 0, unmarked: 1, otherContractor: 0, payableDays: 3.5, overtimeMinutes: 90 });
+    expect(all.summary).toEqual({ present: 3, halfDays: 1, absent: 1, weeklyOffs: 1, holidays: 0, unmarked: 1, otherContractor: 0, paidOffDays: 0, payableDays: 3.5, overtimeMinutes: 90 });
     const a = summarizeLabourMonth(days, "A");
     expect(a.codes).toEqual(["P", "HD", "A", "-", "", "WO", "OC", "", "OC"]);
     expect(a.summary).toMatchObject({ present: 1, payableDays: 1.5, otherContractor: 2, overtimeMinutes: 60 });
@@ -586,5 +611,33 @@ describe("factory forms", () => {
     expect(statutoryLeave({ ...year, daysWorked: 230, daysCounted: 240 })).toEqual({ qualifies: true, days: 12 });
     // Joined on 1 October: 92 days left, two-thirds is 62.
     expect(statutoryLeave({ daysWorked: 70, daysCounted: 70, daysFromJoining: 92, joinedDuringYear: true })).toEqual({ qualifies: true, days: 4 });
+  });
+});
+
+describe("half days: which half was worked", () => {
+  const day = { startTime: "09:30", endTime: "18:30" };
+  const night = { startTime: "22:00", endTime: "06:00" };
+
+  it("reads the half from the punches", () => {
+    expect(halfFromTimes(day, "09:30", "14:00")).toBe("FIRST");
+    expect(halfFromTimes(day, "14:00", "18:30")).toBe("SECOND");
+    expect(halfFromTimes(day, "08:45", "13:15")).toBe("FIRST");
+    // More of the time in the 2nd half (the middle is 14:00).
+    expect(halfFromTimes(day, "12:00", "19:00")).toBe("SECOND");
+    // Only a check-in: the half it falls in.
+    expect(halfFromTimes(day, "15:00", "")).toBe("SECOND");
+    expect(halfFromTimes(day, "", "")).toBe("");
+  });
+
+  it("reads night shifts on their own clock", () => {
+    expect(halfFromTimes(night, "22:00", "02:00")).toBe("FIRST");
+    expect(halfFromTimes(night, "02:00", "06:00")).toBe("SECOND");
+    expect(halfFromTimes(night, "01:30", "")).toBe("FIRST");
+  });
+
+  it("swaps halves", () => {
+    expect(otherHalf("FIRST")).toBe("SECOND");
+    expect(otherHalf("SECOND")).toBe("FIRST");
+    expect(otherHalf("")).toBe("");
   });
 });

@@ -50,6 +50,9 @@ interface RunView {
     month: number;
     year: number;
     period: string;
+    /** "Production, Packing", or "All departments". */
+    departments: string;
+    departmentIds: string[];
     status: string;
     employeeCount: number;
     totalGross: string;
@@ -177,7 +180,7 @@ export default function PayrollRunPage() {
             {run.period} <StatusBadge status={run.status} />
           </span>
         }
-        description={`${run.runNumber}${run.paymentReference ? ` · paid, ref ${run.paymentReference}` : ""}${run.cancelReason ? ` · cancelled: ${run.cancelReason}` : ""}`}
+        description={`${run.runNumber} · ${run.departments}${run.paymentReference ? ` · paid, ref ${run.paymentReference}` : ""}${run.cancelReason ? ` · cancelled: ${run.cancelReason}` : ""}`}
         actions={
           <>
             {run.status !== "CANCELLED" && (

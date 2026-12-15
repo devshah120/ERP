@@ -10,7 +10,8 @@ import { DEFAULT_BUILT_IN_HEAD_RULES, orderHeads, type BuiltInHead, type BuiltIn
  * - Earnings are prorated by payable days: amount × payable ÷ days in month.
  * - PF: 12% of earned basic, on wages capped at ₹15,000; employer matches 12%.
  * - ESI: when the full-month gross is ₹21,000 or less — employee 0.75% and
- *   employer 3.25% of earned gross, each rounded up to the rupee.
+ *   employer 3.25% of earned gross, each rounded up to the rupee (or on basic
+ *   alone, limit included, when ESIC Settings say so: `esiOn: "BASIC"`).
  * - Professional tax: a fixed monthly amount per employee (state slabs vary).
  * - TDS: a fixed monthly amount entered on the employee.
  * - Loan instalments are taken last and only up to what the salary can bear.
@@ -37,6 +38,12 @@ export interface StatutoryRules {
   esiGrossLimit: Decimal.Value;
   esiEmployeeRate: Decimal.Value;
   esiEmployerRate: Decimal.Value;
+  /**
+   * What ESI is worked out on (ESIC Settings → ESI calculated on). GROSS (default): the gross limit is checked
+   * on the full-month gross of the heads in ESI wages, and ESI is on their earned amount plus variable pay
+   * that counts for ESI. BASIC: both on basic alone (full-month basic for the limit, earned basic for ESI).
+   */
+  esiOn?: "GROSS" | "BASIC";
   /** Professional-tax slabs on earned gross; empty = each employee's fixed monthly amount. */
   ptSlabs: { minGross: Decimal.Value; maxGross: Decimal.Value; amount: Decimal.Value; februaryAmount: Decimal.Value }[];
   /** Names and PF / ESI treatment of the built-in heads (Salary Heads); left out, basic alone is in PF wages and every built-in head in ESI wages. */
@@ -53,6 +60,7 @@ export const DEFAULT_RULES: StatutoryRules = {
   esiGrossLimit: ESI_GROSS_LIMIT,
   esiEmployeeRate: ESI_EMPLOYEE_RATE,
   esiEmployerRate: ESI_EMPLOYER_RATE,
+  esiOn: "GROSS",
   ptSlabs: [],
 };
 
@@ -169,9 +177,14 @@ export function computePayslip(input: PayslipInput): PayslipResult {
     employer.push({ code: "PF_ER", label: "Employer PF", amount: rupee(pfWages.times(r.pfEmployerRate)) });
   }
 
+  // ESI on basic (ESIC Settings): the limit and the ESI wages are basic alone.
+  const basicHead = heads.find((h) => h.code === "BASIC");
+  const onBasic = r.esiOn === "BASIC";
+  const esiLimitBase = onBasic ? basicHead?.full ?? new Decimal(0) : fullGross;
+  const esiBase = onBasic ? basicHead?.amount ?? new Decimal(0) : gross.minus(esiExcluded);
   let esiWages = new Decimal(0);
-  if (r.esiEnabled && s.esiApplicable && fullGross.lte(new Decimal(r.esiGrossLimit)) && gross.minus(esiExcluded).gt(0)) {
-    esiWages = gross.minus(esiExcluded);
+  if (r.esiEnabled && s.esiApplicable && esiLimitBase.lte(new Decimal(r.esiGrossLimit)) && esiBase.gt(0)) {
+    esiWages = esiBase;
     deductions.push({ code: "ESI", label: "ESI", amount: rupeeUp(esiWages.times(r.esiEmployeeRate)) });
     employer.push({ code: "ESI_ER", label: "Employer ESI", amount: rupeeUp(esiWages.times(r.esiEmployerRate)) });
   }

@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 import { AppError } from "@/lib/errors/AppError";
-import { Employee, PayrollRun, Payslip } from "@/models/hr";
+import { Employee } from "@/models/hr";
+import { monthPayroll } from "./payrollRange";
 import type { AuthContext } from "@/lib/auth/context";
 import { addDays, dayKey, employeesDuring, eachDay, monthRange, toDay } from "./calendar";
 import { statutoryRules } from "./payrollSettings";
@@ -147,11 +148,10 @@ export interface ReportIssue {
 /** The wage month's ECR lines from its payroll, what is wrong with them, and the challan they come to. */
 export async function pfEcr(ctx: AuthContext, year: number, month: number) {
   const period = monthLabel(month, year);
-  const run = await PayrollRun.findOne({ businessId: ctx.businessId, year, month, status: { $ne: "CANCELLED" } }).lean<AnyDoc>();
-  if (!run) throw AppError.notFound(`There is no payroll for ${period} yet.`, "NO_PAYROLL");
+  // Every live run of the month: payroll may be run department by department, and the return covers them all.
+  const { runs, slips, run } = await monthPayroll(ctx.businessId, year, month);
   const { start, end, days } = monthRange(year, month);
-  const [slips, rules, onRolls, settled] = await Promise.all([
-    Payslip.find({ businessId: ctx.businessId, payrollRunId: run._id }).sort({ "employee.code": 1 }).lean<AnyDoc[]>(),
+  const [rules, onRolls, settled] = await Promise.all([
     statutoryRules(ctx.businessId),
     employeesDuring(ctx.businessId, start, end),
     settledEmployeeIds(ctx.businessId, year, month),
@@ -219,7 +219,8 @@ export async function pfEcr(ctx: AuthContext, year: number, month: number) {
   for (const r of rows.filter((x) => x.problem)) byProblem.set(r.problem, [...(byProblem.get(r.problem) ?? []), `${r.name || "—"} (${r.employeeCode})`]);
   for (const [problem, names] of byProblem) issues.push({ level: "error", message: `${problem}: ${listed(names)}. Correct it on the employee's record.` });
 
-  if (run.status === "DRAFT") issues.push({ level: "warning", message: `${run.runNumber} is still a draft. Approve the payroll before filing, so the return matches what was paid.` });
+  const drafts = runs.filter((r) => r.status === "DRAFT").map((r) => r.runNumber as string);
+  if (drafts.length > 0) issues.push({ level: "warning", message: `${drafts.join(", ")} ${drafts.length === 1 ? "is" : "are"} still a draft. Approve the payroll before filing, so the return matches what was paid.` });
   const ceiling = statutoryPfCeiling(end);
   if (rules.pfEnabled && rules.pfCapAtCeiling && ceiling.gt(rules.pfWageCeiling) && aboveCeiling > 0) {
     issues.push({
@@ -247,7 +248,7 @@ export async function pfEcr(ctx: AuthContext, year: number, month: number) {
   };
 
   return {
-    run: { runNumber: run.runNumber as string, status: run.status as string },
+    run,
     period,
     ceiling: ceiling.toFixed(0),
     rows,

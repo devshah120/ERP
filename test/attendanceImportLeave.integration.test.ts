@@ -157,4 +157,49 @@ describe("Attendance upload: L becomes a leave request", () => {
     const preview = await previewAttendanceImport(ctx, target, await sheetWith({ "EMP-L-1": { [working[5]]: "CL" } }));
     expect(preview.rows.flatMap((r) => r.errors.map((e) => e.message)).some((m) => /Not enough Casual Leave/.test(m))).toBe(true);
   });
+
+  it("counts the sandwiched weekly off against the balance in the preview, as filing does", async () => {
+    const { previewAttendanceImport, commitAttendanceImport, readAttendanceGrid } = await import("@/lib/hr/attendanceImport");
+    const { parseImportGrid } = await import("@/lib/import/service");
+    const { getSettings, updateSettings } = await import("@/lib/settings/service");
+    const { Employee, LeaveType, LeaveAllocation, LeaveApplication } = await import("@/models/hr");
+    const target = { kind: "monthly" as const, year, month };
+    const setPolicy = async (changes: Record<string, unknown>) => {
+      const current = await getSettings<Record<string, unknown>>(businessId, "attendance-regularization");
+      await updateSettings(businessId, ctx.userId, "attendance-regularization", { ...current, ...changes });
+    };
+
+    // Chirag has 2 CL and takes the working days either side of a weekly off.
+    const empC = (await Employee.create({ businessId, employeeCode: "EMP-L-3", name: "Chirag Leave", dateOfJoining: new Date("2020-01-01") }))._id;
+    const cl = await LeaveType.findOne({ businessId, code: "CL" }).lean<{ _id: Types.ObjectId }>();
+    const lop = await LeaveType.findOne({ businessId, code: "LOP" }).lean<{ _id: Types.ObjectId }>();
+    await LeaveAllocation.create({ businessId, employeeId: empC, leaveTypeId: cl!._id, year, allocated: 2 });
+    const template = lines.find((l) => l.startsWith("EMP-L-1,"))!.split(",");
+    const days = template.slice(4);
+    const pair = working.slice(0, -1).map((a, i) => [a, working[i + 1]] as const).find(([a, b]) => b - a > 1 && days.slice(a, b - 1).every((c) => c === "W"));
+    expect(pair).toBeTruthy();
+    const [before, after] = pair!;
+    const row = ["EMP-L-3", "Chirag Leave", ...template.slice(2)];
+    row[4 + before - 1] = "CL";
+    row[4 + after - 1] = "CL";
+    const sheet = readAttendanceGrid(await parseImportGrid(csvFile([lines[0], row.join(",")])), { year, month });
+    const messages = async () => (await previewAttendanceImport(ctx, target, sheet)).rows.flatMap((r) => r.errors.map((e) => e.message));
+
+    try {
+      // Sandwich rule on for every leave type: the weekly off is a third CL day, more than the 2 he has.
+      await setPolicy({ sandwichLeave: true, sandwichLeaveTypes: [], sandwichWeeklyOffs: true });
+      expect((await messages()).some((m) => /Not enough Casual Leave .*sandwich rule/.test(m))).toBe(true);
+      await expect(commitAttendanceImport(ctx, target, sheet)).rejects.toThrow(/Cannot import/);
+
+      // On for LOP only: the 2 typed days fit, and the import files 2 days of CL.
+      await setPolicy({ sandwichLeaveTypes: [String(lop!._id)] });
+      expect(await messages()).toEqual([]);
+      await commitAttendanceImport(ctx, target, sheet);
+      const apps = await LeaveApplication.find({ businessId, employeeId: empC }).lean<{ days: number; sandwichDays: number }[]>();
+      expect(apps).toHaveLength(1);
+      expect(apps[0]).toMatchObject({ days: 2, sandwichDays: 0 });
+    } finally {
+      await setPolicy({ sandwichLeave: false, sandwichLeaveTypes: [] });
+    }
+  });
 });

@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import Decimal from "decimal.js";
-import { dmy } from "@/lib/format/excelDate";
+import { dmy, isWholeDay } from "@/lib/format/excelDate";
 import mongoose, { Types } from "mongoose";
 import { AppError } from "@/lib/errors/AppError";
 import { getResource } from "@/lib/resources/registry";
@@ -11,7 +11,8 @@ import { setPath, getPath } from "@/lib/resources/ui/paths";
 import { serializeDoc } from "@/lib/resources/serialize";
 import { onlySentFields } from "@/lib/validation/partial";
 import { copyEdit } from "@/lib/recover/store";
-import { getImportDefinition } from "./registry";
+import { importDefinitionFor } from "./definitions";
+import { RECORD_ID_HEADER } from "./types";
 import type {
   ImportCommitResult,
   ImportDefinition,
@@ -274,8 +275,8 @@ export async function previewImport(
   sheet: ParsedSheet,
   ctx: AuthContext
 ): Promise<ImportPreviewResult> {
-  const def = getImportDefinition(resource);
-  const resourceDef = getResource(resource === "customers" ? "customers" : resource);
+  const def = importDefinitionFor(resource);
+  const resourceDef = getResource(resource);
   if (!def) throw AppError.notFound("This module does not support import");
 
   if (sheet.rows.length > MAX_IMPORT_ROWS) {
@@ -307,7 +308,7 @@ export async function previewImport(
     if (!lookupDef) continue;
 
     const repo = new TenantRepository(lookupDef.model);
-    const docs = await repo.find(ctx.businessId, { deletedAt: null });
+    const docs = await repo.find(ctx.businessId, { deletedAt: null, ...lookupDef.baseFilter });
     const map = new Map<string, string>();
     const names = new Map<string, string>();
     const matchFields = Array.isArray(field.lookup.matchField) ? field.lookup.matchField : [field.lookup.matchField];
@@ -323,13 +324,14 @@ export async function previewImport(
     lookupNames.set(field.lookup.resource, names);
   }
 
-  // Existing records: a row with the same key updates that record (or is skipped).
+  // Existing records: a row with the same key (or, on an Update sheet, its Record ID) updates that record (or is skipped).
   const dupKeys = def.duplicateKey ? [def.duplicateKey, ...(def.extraDuplicateKeys ?? [])] : [];
+  const byRecordId = sheet.headers.includes(RECORD_ID_HEADER);
   const existingIds = new Map<string, string>();
   const existingDocs = new Map<string, Record<string, unknown>>();
-  if (dupKeys.length > 0 && resourceDef) {
+  if ((dupKeys.length > 0 || byRecordId) && resourceDef) {
     const repo = new TenantRepository(resourceDef.model);
-    const docs = await repo.find(ctx.businessId, { deletedAt: null });
+    const docs = await repo.find(ctx.businessId, { deletedAt: null, ...resourceDef.baseFilter });
     for (const d of docs) {
       const plain = (d.toObject ? d.toObject() : d) as Record<string, unknown>;
       existingDocs.set(String(plain._id), plain);
@@ -355,6 +357,21 @@ export async function previewImport(
     }
     const [id, keys] = [...hits.entries()][0] ?? [];
     return { id, keyPaths: new Set((keys ?? []).map((k) => k.path)) };
+  };
+
+  /** An Update sheet row: the record its Record ID names, refused when that is gone or a key it gives (name, code…) belongs to another record. */
+  const matchRecordId = (recordId: string, values: Record<string, unknown>, rowNumber: number): Match => {
+    if (!existingDocs.has(recordId)) {
+      return { keyPaths: new Set(), error: { row: rowNumber, column: RECORD_ID_HEADER, message: `No saved record has Record ID "${recordId}" (it was deleted, or the sheet is from another workspace). Clear the cell to add the row as a new record.` } };
+    }
+    for (const k of dupKeys) {
+      const value = String(getPath(values, k.path) ?? "").trim();
+      const owner = value ? existingIds.get(`${k.path}:${value.toLowerCase()}`) : undefined;
+      if (owner && owner !== recordId) {
+        return { keyPaths: new Set(), error: { row: rowNumber, column: k.header, message: `${k.header} "${value}" already belongs to another record. Each record keeps its own.` } };
+      }
+    }
+    return { id: recordId, keyPaths: new Set() };
   };
 
   /** How a value reads in the preview: names for lookups, Yes / No, DD-MM-YYYY. */
@@ -429,9 +446,11 @@ export async function previewImport(
   };
 
   const seenInFile = new Set<string>();
+  const seenRecordIds = new Set<string>();
   const rows: ImportPreviewRow[] = [];
 
   for (const raw of sheet.rows) {
+    const recordId = byRecordId ? (raw.cells[RECORD_ID_HEADER] ?? "").trim() : "";
     const errors: ImportRowError[] = [];
     // Left out until the row turns out to be new: a row for an existing record needs only what changes.
     const missing: ImportRowError[] = [];
@@ -514,9 +533,14 @@ export async function previewImport(
       payload = setPath(payload, field.path, coerce(cell, field.type));
     }
 
-    // A row whose key (code, name, mobile…) is already in use is for that record.
+    // A row whose key (code, name, mobile…) is already in use is for that record; on an Update sheet,
+    // the record its Record ID names (whose name or code may then change, unless another record has it).
     let match: Match = errors.length === 0 ? matchExisting(payload, raw.rowNumber) : { keyPaths: new Set() };
+    if (recordId && errors.length === 0) match = matchRecordId(recordId, payload, raw.rowNumber);
     let row: ImportPreviewRow | null = null;
+    if (!match.id && !match.error && def.updateOnly) {
+      errors.push({ row: raw.rowNumber, column: RECORD_ID_HEADER, message: `New ${def.title.toLowerCase()} are added on the form: this sheet only updates saved records. Download the Update sheet and keep each row's Record ID.` });
+    }
     if (match.error) {
       errors.push(match.error);
     } else if (!match.id && errors.length === 0 && missing.length > 0) {
@@ -564,7 +588,11 @@ export async function previewImport(
     }
     row ??= { row: raw.rowNumber, values: payload, errors };
 
-    // The same key twice in the file: which row should win is anyone's guess.
+    // The same key (or record) twice in the file: which row should win is anyone's guess.
+    if (recordId) {
+      if (seenRecordIds.has(recordId)) row.errors.push({ row: raw.rowNumber, column: RECORD_ID_HEADER, message: "This record appears more than once in this file" });
+      seenRecordIds.add(recordId);
+    }
     for (const k of dupKeys) {
       const value = String(getPath(payload, k.path) ?? "").trim().toLowerCase();
       if (!value) continue;
@@ -634,7 +662,7 @@ export async function commitImport(
   ctx: AuthContext,
   options: { existing: ExistingRows }
 ): Promise<ImportCommitResult> {
-  const def = getImportDefinition(resource);
+  const def = importDefinitionFor(resource);
   const resourceDef = getResource(resource);
   if (!def || !resourceDef) throw AppError.notFound("This module does not support import");
 
@@ -655,6 +683,7 @@ export async function commitImport(
     return { resource, imported: 0, updated: 0, skippedDuplicates: skipped };
   }
   if (toUpdate.length > 0) requirePermission(ctx, resourceDef.permissions.edit);
+  if (toInsert.length > 0) requirePermission(ctx, resourceDef.permissions.create);
 
   if (toInsert.length > 0 && resourceDef.beforeCreate) await resourceDef.beforeCreate(ctx.businessId, toInsert.length);
 
@@ -663,15 +692,17 @@ export async function commitImport(
   // Employees keep their edits in employment history instead of Recover (see updateResourceRecord).
   const recoverable = resourceDef.key !== "hr-employees";
   const updated: { before: Record<string, unknown>; doc: Record<string, unknown>; rawBefore: unknown; update: Record<string, unknown> }[] = [];
+  const created: Record<string, unknown>[] = [];
 
   try {
     await session.withTransaction(async () => {
       // A retried transaction starts over.
       updated.length = 0;
+      created.length = 0;
       imported = 0;
       for (const row of toUpdate) {
         const id = new Types.ObjectId(row.existingId);
-        const before = await resourceDef.model.findOne({ _id: id, businessId: ctx.businessId, deletedAt: null }).session(session);
+        const before = await resourceDef.model.findOne({ _id: id, businessId: ctx.businessId, deletedAt: null, ...resourceDef.baseFilter }).session(session);
         if (!before) throw AppError.conflict(`Row ${row.row}: the record it updates was deleted meanwhile. Upload the file again — nothing has been saved.`, "IMPORT_STALE");
         const rawBefore = recoverable ? await resourceDef.model.collection.findOne({ _id: id, businessId: ctx.businessId }, { session }) : null;
         const input = structuredClone(row.values);
@@ -695,11 +726,13 @@ export async function commitImport(
           });
         }
 
+        Object.assign(payload, resourceDef.baseFilter);
         payload.businessId = ctx.businessId;
         payload.createdBy = ctx.userId;
         payload.updatedBy = ctx.userId;
 
-        await resourceDef.model.create([payload], { session });
+        const [doc] = await resourceDef.model.create([payload], { session });
+        created.push(doc);
         imported += 1;
       }
     });
@@ -715,6 +748,12 @@ export async function commitImport(
     documentType: def.title,
     newValue: { imported, updated: updated.length, skippedDuplicates: skipped },
   });
+
+  // Modules imported through their form's columns keep their side records in step as the form does
+  // (e.g. one default holiday calendar). The hand-written imports keep their own rules for new rows.
+  if (def.derived && resourceDef.afterWrite) {
+    for (const doc of created) await resourceDef.afterWrite(ctx, "CREATE", doc, undefined, {});
+  }
 
   // Each update as an edit on the form leaves it: audit, the resource's own follow-up (employee history…) and Recover.
   for (const u of updated) {
@@ -740,66 +779,101 @@ export async function commitImport(
 /* Template                                                            */
 /* ------------------------------------------------------------------ */
 
+/** The saved records as rows of an Update sheet: Record ID first, then the import columns as text. */
+export interface UpdateSheetRows {
+  ids: string[];
+  rows: Record<string, string>[];
+}
+
 /** Sample .xlsx template: an instructions sheet plus a Data sheet with the
- *  exact headers the importer expects and one example row. */
-export async function buildImportTemplate(def: ImportDefinition, ctx?: AuthContext): Promise<Buffer> {
+ *  exact headers the importer expects and one example row. With `update`, the
+ *  Update sheet instead: a Record ID column and a row per saved record. */
+export async function buildImportTemplate(def: ImportDefinition, ctx?: AuthContext, update?: UpdateSheetRows): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
 
   // The workspace's own values for every lookup column (departments, grades, …), when the module asks for them.
   const lists = def.workspaceLists && ctx ? await workspaceLists(def, ctx) : new Map<string, string[]>();
 
   const info = wb.addWorksheet("Instructions");
-  info.getCell("A1").value = `${def.title} — import template`;
+  info.getCell("A1").value = `${def.title} — ${update ? "update sheet" : "import template"}`;
   info.getCell("A1").font = { bold: true, size: 14 };
-  info.getCell("A3").value =
-    "Fill in the Data sheet. Keep the header row exactly as it is — columns are matched by header name.";
-  info.getCell("A4").value =
-    "The example row is for reference only; delete it before uploading. Required columns (red headers) must not be blank.";
-  if (def.duplicateKey) {
-    const keys = [def.duplicateKey, ...(def.extraDuplicateKeys ?? [])].map((k) => k.header).join(" or ");
-    info.getCell("A5").value = `A row whose ${keys} already exists updates that record: only its filled-in cells change, and required columns may be left blank.`;
-  }
+  const notes = update
+    ? [
+        `Every saved record is a row (${update.rows.length}). Change the cells you want, then upload the file with Import. Keep the header row exactly as it is.`,
+        `The ${RECORD_ID_HEADER} column (grey) says which record a row is for: never change it. A row's name or code may be changed; a blank cell keeps what is saved.`,
+        "Delete the rows you are not changing if you like; rows that read as saved are left as they are. The preview shows every change before anything is saved.",
+        def.updateOnly
+          ? `New ${def.title.toLowerCase()} are added on the form; this sheet only updates saved ones.`
+          : `To add a record, fill a row with ${RECORD_ID_HEADER} left blank.`,
+        update.rows.length > MAX_IMPORT_ROWS ? `One upload takes at most ${MAX_IMPORT_ROWS} rows: split the sheet into smaller files.` : "",
+      ]
+    : [
+        "Fill in the Data sheet. Keep the header row exactly as it is — columns are matched by header name.",
+        "The example row is for reference only; delete it before uploading. Required columns (red headers) must not be blank.",
+        def.duplicateKey
+          ? `A row whose ${[def.duplicateKey, ...(def.extraDuplicateKeys ?? [])].map((k) => k.header).join(" or ")} already exists updates that record: only its filled-in cells change, and required columns may be left blank.`
+          : "To change saved records, download the Update sheet instead: it lists them with their Record ID.",
+      ];
+  notes.filter(Boolean).forEach((text, i) => (info.getCell(`A${3 + i}`).value = text));
   info.getColumn(1).width = 28;
   info.getColumn(2).width = 12;
   info.getColumn(3).width = 90;
 
-  info.getRow(6).values = ["Column", "Required", "Notes"];
-  info.getRow(6).font = { bold: true };
+  const head = 4 + notes.filter(Boolean).length;
+  info.getRow(head).values = ["Column", "Required", "Notes"];
+  info.getRow(head).font = { bold: true };
+  const described = [
+    ...(update ? [{ header: RECORD_ID_HEADER, required: false, text: "Which saved record the row is for. Do not change; blank = a new record" }] : []),
+    ...def.fields.map((f) => {
+      const choices = f.type === "boolean" ? "Yes or No" : f.options ? `One of: ${f.options.join(", ")}` : "";
+      return { header: f.header, required: Boolean(f.required), text: [f.hint, choices].filter(Boolean).join(". ") };
+    }),
+  ];
+  described.forEach((d, i) => (info.getRow(head + 1 + i).values = [d.header, d.required ? (update ? "For new rows" : "Yes") : "No", d.text]));
 
-  def.fields.forEach((f, i) => {
-    const row = info.getRow(7 + i);
-    const choices = f.type === "boolean" ? "Yes or No" : f.options ? `One of: ${f.options.join(", ")}` : "";
-    row.values = [f.header, f.required ? "Yes" : "No", [f.hint, choices].filter(Boolean).join(". ")];
-  });
-
+  // The Record ID takes column A on an Update sheet; the import columns follow it.
+  const offset = update ? 1 : 0;
   const data = wb.addWorksheet("Data");
-  data.columns = def.fields.map((f) => ({
-    header: f.header,
-    key: f.header,
-    width: Math.min(32, Math.max(14, f.header.length + 4)),
-  }));
+  data.columns = [
+    ...(update ? [{ header: RECORD_ID_HEADER, key: RECORD_ID_HEADER, width: 27 }] : []),
+    ...def.fields.map((f) => ({
+      header: f.header,
+      key: f.header,
+      width: Math.min(32, Math.max(14, f.header.length + 4)),
+    })),
+  ];
   // Text and date columns stay text, so a phone, Aadhaar or account number keeps its leading zeros.
+  if (update) data.getColumn(1).numFmt = "@";
   def.fields.forEach((f, i) => {
-    if (f.type === "text" || f.type === "date") data.getColumn(i + 1).numFmt = "@";
+    if (f.type === "text" || f.type === "date") data.getColumn(offset + i + 1).numFmt = "@";
   });
   data.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
   data.getRow(1).eachCell((cell, col) => {
-    const required = def.fields[col - 1]?.required;
-    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: required ? "FFB3261E" : "FF3B4A6B" } };
+    const required = def.fields[col - 1 - offset]?.required;
+    const fill = update && col === 1 ? "FF8A94A6" : required ? "FFB3261E" : "FF3B4A6B";
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: fill } };
   });
-  data.views = [{ state: "frozen", ySplit: 1 }];
+  data.views = [{ state: "frozen", ySplit: 1, ...(update ? { xSplit: 2 } : {}) }];
 
-  const example: Record<string, string> = {};
-  for (const f of def.fields) {
-    // A lookup example that exists in this workspace beats a made-up name the import would refuse.
-    // (A lookup left blank in the definition stays blank in the sample.)
-    example[f.header] = f.lookup && f.example && lists.has(f.header) ? (lists.get(f.header)?.[0] ?? "") : (f.example ?? "");
-    // Dates in every template read DD-MM-YYYY.
-    if (f.type === "date") example[f.header] = dmy(example[f.header]);
+  if (update) {
+    update.rows.forEach((r, i) => {
+      const row = data.addRow({ ...r, [RECORD_ID_HEADER]: update.ids[i] });
+      row.getCell(1).font = { color: { argb: "FF5F6B7A" } };
+    });
+  } else {
+    const example: Record<string, string> = {};
+    for (const f of def.fields) {
+      // A lookup example that exists in this workspace beats a made-up name the import would refuse.
+      // (A lookup left blank in the definition stays blank in the sample.)
+      example[f.header] = f.lookup && f.example && lists.has(f.header) ? (lists.get(f.header)?.[0] ?? "") : (f.example ?? "");
+      // Dates in every template read DD-MM-YYYY.
+      if (f.type === "date") example[f.header] = dmy(example[f.header]);
+    }
+    data.addRow(example);
   }
-  data.addRow(example);
 
-  // Drop-downs: fixed choices, Yes/No, and (with lists) the workspace's own values.
+  // Drop-downs: fixed choices, Yes/No, and (with lists) the workspace's own values, on the rows a file may use.
+  const lastRow = Math.max(1001, (update?.rows.length ?? 0) + 201);
   if (lists.size > 0) {
     const sheet = wb.addWorksheet("Lists");
     let col = 1;
@@ -815,21 +889,23 @@ export async function buildImportTemplate(def: ImportDefinition, ctx?: AuthConte
       col += 1;
     }
     def.fields.forEach((f, i) => {
+      // A cell listing several (comma-separated) can't be a one-value drop-down.
       const ref = refs.get(f.header);
-      if (ref) applyList(data, i + 1, [ref]);
+      if (ref && !f.lookup?.multiple) applyList(data, offset + i + 1, [ref], lastRow);
     });
   }
   def.fields.forEach((f, i) => {
-    if (f.type === "boolean") applyList(data, i + 1, ['"Yes,No"']);
-    else if (f.options) applyList(data, i + 1, [`"${f.options.join(",")}"`]);
+    if (f.type === "boolean") applyList(data, offset + i + 1, ['"Yes,No"'], lastRow);
+    // Excel refuses a typed list longer than 255 characters; the preview still checks the value.
+    else if (f.options && f.options.join(",").length <= 250) applyList(data, offset + i + 1, [`"${f.options.join(",")}"`], lastRow);
   });
 
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
 /** Drop-down on a Data column for the rows a file may use. Blank stays allowed. */
-function applyList(sheet: ExcelJS.Worksheet, col: number, formulae: string[]) {
-  for (let r = 2; r <= 1001; r++) {
+function applyList(sheet: ExcelJS.Worksheet, col: number, formulae: string[], lastRow = 1001) {
+  for (let r = 2; r <= lastRow; r++) {
     sheet.getCell(r, col).dataValidation = { type: "list", allowBlank: true, showErrorMessage: false, formulae };
   }
 }
@@ -850,17 +926,90 @@ async function workspaceLists(def: ImportDefinition, ctx: AuthContext): Promise<
   return out;
 }
 
-/** The same columns as a CSV file: header row and one example row. UTF-8 with a BOM so Excel reads it right. */
-export function buildCsvTemplate(def: ImportDefinition, examples?: Map<string, string>): Buffer {
+/** The same columns as a CSV file: header row and one example row (or, with `update`, the Update sheet's rows). UTF-8 with a BOM so Excel reads it right. */
+export function buildCsvTemplate(def: ImportDefinition, examples?: Map<string, string>, update?: UpdateSheetRows): Buffer {
   const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const header = def.fields.map((f) => cell(f.header)).join(",");
+  const header = [...(update ? [RECORD_ID_HEADER] : []), ...def.fields.map((f) => f.header)].map(cell).join(",");
+  if (update) {
+    const lines = update.rows.map((r, i) => [update.ids[i], ...def.fields.map((f) => r[f.header] ?? "")].map(cell).join(","));
+    return Buffer.from(`\uFEFF${[header, ...lines].join("\r\n")}\r\n`, "utf8");
+  }
   const sample = def.fields
     .map((f) => {
       const v = examples?.get(f.header) ?? f.example ?? "";
       return cell(f.type === "date" ? dmy(v) : v);
     })
     .join(",");
-  return Buffer.from(`﻿${header}\r\n${sample}\r\n`, "utf8");
+  return Buffer.from(`\uFEFF${header}\r\n${sample}\r\n`, "utf8");
+}
+
+/**
+ * Every saved record of the module as Update sheet rows, each cell written the way the import reads
+ * it back: names (or, where two records share a name, the code) for lookups, Yes / No, DD-MM-YYYY,
+ * amounts as digits. Uploading the sheet unchanged changes nothing.
+ */
+export async function updateSheetRows(def: ImportDefinition, ctx: AuthContext): Promise<UpdateSheetRows> {
+  const resourceDef = getResource(def.resource);
+  if (!resourceDef) throw AppError.notFound("This module does not support import");
+
+  // What each lookup column writes for a linked record's id.
+  const labels = new Map<string, Map<string, string>>();
+  for (const f of def.fields) {
+    if (!f.lookup || labels.has(f.lookup.resource)) continue;
+    const lookupDef = getResource(f.lookup.resource);
+    if (!lookupDef) continue;
+    const matchFields = Array.isArray(f.lookup.matchField) ? f.lookup.matchField : [f.lookup.matchField];
+    const nameField = f.lookup.listField ?? matchFields[matchFields.length - 1];
+    const docs = await lookupDef.model.find({ businessId: ctx.businessId, deletedAt: null, ...lookupDef.baseFilter }).lean<Record<string, unknown>[]>();
+    const text = (d: Record<string, unknown>, field: string) => String(d[field] ?? "").trim();
+    // The import finds a record by the first one with that value: a shared name names the first only.
+    const firstWith = new Map<string, string>();
+    for (const d of docs) {
+      for (const m of matchFields) {
+        const key = text(d, m).toLowerCase();
+        if (key && !firstWith.has(key)) firstWith.set(key, String(d._id));
+      }
+    }
+    const map = new Map<string, string>();
+    for (const d of docs) {
+      const id = String(d._id);
+      const pick = [nameField, ...matchFields].find((m) => text(d, m) !== "" && firstWith.get(text(d, m).toLowerCase()) === id);
+      map.set(id, pick ? text(d, pick) : text(d, nameField));
+    }
+    labels.set(f.lookup.resource, map);
+  }
+
+  const [field, dir] = [resourceDef.defaultSort, resourceDef.defaultSortDir === "desc" ? -1 : 1] as const;
+  const docs = await resourceDef.model
+    .find({ businessId: ctx.businessId, deletedAt: null, ...resourceDef.baseFilter })
+    .sort({ [field]: dir, _id: 1 })
+    .lean<Record<string, unknown>[]>();
+
+  const cellFor = (f: ImportFieldDef, v: unknown): string => {
+    if (v === null || v === undefined || v === "") return "";
+    if (f.lookup) {
+      const map = labels.get(f.lookup.resource);
+      const ids = Array.isArray(v) ? v : [v];
+      return ids.map((id) => map?.get(String(id)) ?? "").filter(Boolean).join(", ");
+    }
+    if (Array.isArray(v)) return v.map((x) => cellFor(f, x)).filter(Boolean).join(", ");
+    if (f.type === "boolean" || typeof v === "boolean") return v === true || v === "true" ? "Yes" : "No";
+    if (v instanceof Date) return f.type === "date" || isWholeDay(v) ? dmy(v.toISOString().slice(0, 10)) : v.toISOString();
+    if (v instanceof Types.Decimal128) return new Decimal(v.toString()).toString();
+    if (f.type === "date") return dmy(String(v).slice(0, 10));
+    if (typeof v === "object") return "";
+    return String(v);
+  };
+
+  const ids: string[] = [];
+  const rows: Record<string, string>[] = [];
+  for (const d of docs) {
+    ids.push(String(d._id));
+    const row: Record<string, string> = {};
+    for (const f of def.fields) row[f.header] = cellFor(f, getPath(d, f.path));
+    rows.push(row);
+  }
+  return { ids, rows };
 }
 
 /** Sample-row values for the CSV: the workspace's first real value for each lookup column. */

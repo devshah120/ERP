@@ -146,7 +146,7 @@ export default function LoanPage() {
             <Link href={`/hr/employees/${loan.employeeId}`} className="textLink">
               {loan.employeeName}
             </Link>{" "}
-            · {loan.loanType === "ADVANCE" ? "Salary advance" : "Loan"} issued {fmtDate(loan.issueDate)}
+            · {loan.loanType === "ADVANCE" ? "Salary advance" : loan.loanType === "PF_LOAN" ? "PF loan" : "Loan"} issued {fmtDate(loan.issueDate)}
           </>
         }
         actions={

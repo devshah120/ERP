@@ -12,7 +12,7 @@ import SearchBox from "@/components/ui/SearchBox";
 import { useToast } from "@/components/ui/Toast";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
-import { fmtDate, todayKey, minutesLabel } from "@/components/hr/HrKit";
+import { fmtDate, todayKey, minutesLabel, HALF_DAY_MARKS, markValue, readMark, halfText, otherHalfOf } from "@/components/hr/HrKit";
 import { IconChevronLeft, IconChevronRight, IconCheck, IconSave } from "@/components/icons";
 import Select from "@/components/ui/Select";
 import AttendanceImportButton from "@/components/hr/AttendanceImportButton";
@@ -26,19 +26,23 @@ interface SheetRow {
   shift: { name: string; startTime: string; endTime: string };
   dayKind: "WORKING" | "WEEKLY_OFF" | "HOLIDAY";
   suggested: string;
-  record: { status: string; checkIn: string; checkOut: string; workedMinutes: number; lateMinutes: number; notes: string; source: string; fromLeave: boolean } | null;
+  /** Their payroll for the month is approved or paid (payroll can be approved department by department). */
+  locked?: boolean;
+  record: { status: string; checkIn: string; checkOut: string; workedMinutes: number; lateMinutes: number; notes: string; source: string; fromLeave: boolean; presentHalf?: string } | null;
 }
 
 interface Sheet {
   date: string;
   holiday: string | null;
   locked: boolean;
+  lockedCount?: number;
   rows: SheetRow[];
   counts: Record<string, number>;
   unmarked: number;
 }
 
 interface Draft {
+  /** The picker's value: a status, or "HALF_DAY:FIRST" / "HALF_DAY:SECOND" (the half present). */
   status: string;
   checkIn: string;
   checkOut: string;
@@ -53,6 +57,8 @@ const STATUSES = [
   { value: "WEEKLY_OFF", label: "Weekly off" },
   { value: "HOLIDAY", label: "Holiday" },
 ];
+/** The picker: a half day says which half was worked ("Half day" alone only for a day saved without it). */
+const MARKS = [...STATUSES.slice(0, 2), ...HALF_DAY_MARKS, ...STATUSES.slice(2)];
 
 function shiftDay(date: string, n: number) {
   const d = new Date(`${date}T00:00:00Z`);
@@ -80,7 +86,7 @@ export default function DailyAttendancePage() {
       const next: Record<string, Draft> = {};
       for (const r of data.rows) {
         next[r.employeeId] = r.record
-          ? { status: r.record.status, checkIn: r.record.checkIn, checkOut: r.record.checkOut, notes: r.record.notes }
+          ? { status: markValue(r.record.status, r.record.presentHalf), checkIn: r.record.checkIn, checkOut: r.record.checkOut, notes: r.record.notes }
           : { status: r.suggested, checkIn: "", checkOut: "", notes: "" };
       }
       setDrafts(next);
@@ -109,7 +115,7 @@ export default function DailyAttendancePage() {
     const next = new Set(dirty);
     const d = { ...drafts };
     for (const r of sheet.rows) {
-      if (!r.record) {
+      if (!r.record && !r.locked) {
         d[r.employeeId] = { ...d[r.employeeId], status: r.suggested };
         next.add(r.employeeId);
       }
@@ -124,7 +130,7 @@ export default function DailyAttendancePage() {
     try {
       const rows = sheet.rows
         .filter((r) => dirty.has(r.employeeId) && !r.record?.fromLeave)
-        .map((r) => ({ employeeId: r.employeeId, ...drafts[r.employeeId] }));
+        .map((r) => ({ employeeId: r.employeeId, ...drafts[r.employeeId], ...readMark(drafts[r.employeeId].status) }));
       const res = await apiFetch<{ saved: number; skipped: number }>("/api/hr/attendance", { method: "PUT", body: JSON.stringify({ date: sheet.date, rows }) });
       if (notifyHeld(toast, res)) return void (await load());
       toast.success(`Saved attendance for ${res.saved} employee${res.saved === 1 ? "" : "s"}`, res.skipped ? `${res.skipped} on approved leave were left as they are.` : undefined);
@@ -222,6 +228,11 @@ export default function DailyAttendancePage() {
           <span>Payroll for this month is approved, so attendance is locked. Cancel the payroll run to make changes.</span>
         </div>
       )}
+      {sheet && !sheet.locked && (sheet.lockedCount ?? 0) > 0 && (
+        <div className="banner bannerInfo" style={{ marginBottom: "0.75rem" }}>
+          <span>Payroll for this month is approved for {sheet.lockedCount} employee(s), so their rows are locked.</span>
+        </div>
+      )}
 
       <div className="tableWrap">
         <table className="table" {...tv.tableProps}>
@@ -259,8 +270,9 @@ export default function DailyAttendancePage() {
               const d = drafts[r.employeeId];
               if (!d) return null;
               const leave = r.record?.fromLeave;
-              const working = d.status === "PRESENT" || d.status === "HALF_DAY" || d.status === "ON_DUTY";
-              const locked = !canEdit || leave;
+              const mark = readMark(d.status);
+              const working = mark.status === "PRESENT" || mark.status === "HALF_DAY" || mark.status === "ON_DUTY";
+              const locked = !canEdit || leave || r.locked;
               return (
                 <tr key={r.employeeId} style={dirty.has(r.employeeId) ? { background: "var(--accent-soft)" } : undefined}>
                   <td>
@@ -279,11 +291,11 @@ export default function DailyAttendancePage() {
                   <td>
                     {leave ? (
                       <span className="badge badgeInfo" title={r.record?.notes}>
-                        {r.record?.status === "HALF_DAY" ? "Half-day leave" : "On leave"}
+                        {r.record?.status === "HALF_DAY" ? `Half-day leave${r.record.presentHalf ? ` · ${halfText(otherHalfOf(r.record.presentHalf))} off` : ""}` : "On leave"}
                       </span>
                     ) : (
                       <Select className="select attStatusSelect" value={d.status} disabled={locked} onChange={(e) => setDraft(r.employeeId, { status: e.target.value })} aria-label={`Status for ${r.name}`}>
-                        {STATUSES.map((s) => (
+                        {MARKS.filter((s) => s.value !== "HALF_DAY" || d.status === "HALF_DAY").map((s) => (
                           <option key={s.value} value={s.value}>
                             {s.label}
                           </option>

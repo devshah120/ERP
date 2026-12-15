@@ -17,6 +17,7 @@ import RowActions, { type RowAction } from "@/components/table/RowActions";
 import BulkActionBar from "@/components/table/BulkActionBar";
 import DeleteDialog from "@/components/resource/DeleteDialog";
 import { getImportDefinition } from "@/lib/import/registry";
+import { importDefinitionFromUi } from "@/lib/import/derived";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchBox from "@/components/ui/SearchBox";
 import Pagination from "@/components/ui/Pagination";
@@ -88,7 +89,9 @@ export default function ResourceListView({ config }: { config: ResourceUi }) {
   const exportRef = useRef<ExportButtonHandle>(null);
   const columnsRef = useRef<HTMLButtonElement>(null);
 
-  const importable = Boolean(getImportDefinition(config.key));
+  // Hand-written columns, else the form's (every master with a form imports and has an Update sheet).
+  const importDef = useMemo(() => getImportDefinition(config.key) ?? importDefinitionFromUi(config), [config]);
+  const importable = Boolean(importDef);
   const { hidden, isVisible, apply: applyColumns } = useColumnVisibility(`master.${config.key}`);
   const visibleColumns = useMemo(
     () => config.columns.filter((c) => isVisible(c.key)),
@@ -101,6 +104,8 @@ export default function ResourceListView({ config }: { config: ResourceUi }) {
   const canCreate = hasPermission(config.permissions?.create ?? `${config.key}.create`);
   const canEdit = hasPermission(config.permissions?.edit ?? `${config.key}.edit`);
   const canDelete = hasPermission(config.permissions?.delete ?? `${config.key}.delete`);
+  // Import adds records (create) or, with the Update sheet, changes saved ones (edit).
+  const canImport = importable && (importDef?.updateOnly ? canEdit : canCreate || canEdit);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -187,7 +192,7 @@ export default function ResourceListView({ config }: { config: ResourceUi }) {
     onSearch: () => searchRef.current?.focus(),
     onRefresh: load,
     onExport: () => exportRef.current?.open(),
-    onImport: importable && canCreate ? () => setShowImport(true) : undefined,
+    onImport: canImport ? () => setShowImport(true) : undefined,
     onToggleColumns: () => columnsRef.current?.click(),
     onToggleFilters: filterableColumns ? () => setShowColumnFilters((s) => !s) : undefined,
   });
@@ -359,8 +364,8 @@ export default function ResourceListView({ config }: { config: ResourceUi }) {
                 type="button"
                 className="button buttonSecondary"
                 onClick={() => setShowImport(true)}
-                disabled={!canCreate}
-                title={canCreate ? "Import from a spreadsheet (Ctrl + I)" : "You do not have create permission"}
+                disabled={!canImport}
+                title={canImport ? "Import from a spreadsheet, or change saved records with the update sheet (Ctrl + I)" : "You do not have create or edit permission"}
               >
                 <IconUpload /> Import
               </button>
@@ -698,6 +703,8 @@ export default function ResourceListView({ config }: { config: ResourceUi }) {
           title={config.title}
           onClose={() => setShowImport(false)}
           onImported={() => load()}
+          updateSheet={canEdit}
+          updateOnly={importDef?.updateOnly}
         />
       )}
     </>

@@ -156,7 +156,7 @@ export default function LeaveBalancesPage() {
                 {carryBusy && !carry && <span className="spinner" />} Carry forward from {year - 1}
               </button>
             )}
-            {hasPermission("hr-leave-balance-upload.view") && (
+            {hasPermission("hr-leave-balances.import") && (
               <button type="button" className="button buttonSecondary" onClick={() => {
                   setImportYear(year);
                   setImporting(true);
@@ -232,7 +232,7 @@ export default function LeaveBalancesPage() {
                       <span className="hrMuted"> / {b.allocated + b.carriedForward + (b.otCredit ?? 0)}</span>
                       {b.prorated && <div className="hrMuted">pro-rated</div>}
                       {b.carriedForward > 0 && <div className="hrMuted">+{b.carriedForward} carried</div>}
-                      {(b.otCredit ?? 0) > 0 && <div className="hrMuted" title="OT days credited as leave (Overtime calculation)">+{b.otCredit} from OT</div>}
+                      {(b.otCredit ?? 0) > 0 && <div className="hrMuted" title="OT days credited as leave (Employee Overtime Calculation)">+{b.otCredit} from OT</div>}
                       {b.pending > 0 && <div className="hrMuted">{b.pending} pending</div>}
                     </>
                   );
@@ -378,7 +378,7 @@ export default function LeaveBalancesPage() {
             plain
             year={importYear}
             onYearChange={setImportYear}
-            canEdit={hasPermission("hr-leave-balance-upload.edit")}
+            canEdit={hasPermission("hr-leave-balances.import")}
             onSaved={() => {
               // Show the year just imported (changing the year reloads by itself).
               if (importYear !== year) setYear(importYear);

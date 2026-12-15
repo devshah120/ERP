@@ -1,13 +1,14 @@
 import mongoose, { Types } from "mongoose";
 import { z } from "zod";
 import { AppError } from "@/lib/errors/AppError";
-import { Attendance, LeaveApplication, LeaveAllocation, LeaveType, LeaveGroup, HrGrade, GradeLeaveGroup, Employee, OtLeaveCredit } from "@/models/hr";
+import { Attendance, LeaveApplication, LeaveAllocation, LeaveType, LeaveGroup, HrGrade, GradeLeaveGroup, Employee, OtLeaveCredit, DAY_HALVES } from "@/models/hr";
 import { migrateLegacyGradeGroups } from "./leaveGroups";
 import { recordAudit } from "@/lib/services/auditService";
 import { hasPermission, type AuthContext } from "@/lib/auth/context";
-import { toDay, dayKey, loadCalendar, shiftFor, workingDays, todayIn } from "./calendar";
-import { attendancePolicy, assertLeaveCancellable } from "./attendancePolicy";
-import { assertPayrollOpen, type ApprovedRun } from "./attendance";
+import { toDay, dayKey, loadCalendar, shiftFor, workingDays, todayIn, eachDay, dayKind } from "./calendar";
+import { attendancePolicy, assertLeaveCancellable, leaveSandwich, sandwichKinds } from "./attendancePolicy";
+import { sandwichedLeaveDays, type SandwichKinds } from "./sandwich";
+import { assertPayrollOpen, otherHalf, halfLabel, type ApprovedRun } from "./attendance";
 import { approvalTurnFor, approvalGate, openApproval, cancelApproval, approvalFingerprint, holdForApproval, approvalActive } from "@/lib/approvals/service";
 import { addColumnFilters, refName } from "@/lib/table/serverFilters";
 import { nextHrNumber, findEmployee, selfEmployee, employeeLabels, employeeWhere, objectId, escapeRegex, pageQuery, businessTimeZone, type AnyDoc } from "./common";
@@ -19,6 +20,8 @@ export const applyLeaveSchema = z
     fromDate: z.string().trim().min(1, "Choose the first day"),
     toDate: z.string().trim().min(1, "Choose the last day"),
     halfDay: z.coerce.boolean().default(false),
+    /** On a half day: the half taken off (the other one is worked). Optional so older app versions still file. */
+    leaveHalf: z.enum(["", ...DAY_HALVES]).optional(),
     reason: z.string().trim().max(1000).optional().default(""),
   })
   .superRefine((v, ctx) => {
@@ -174,20 +177,46 @@ export async function balancesFor(businessId: Types.ObjectId, employeeIds: Types
 /* Apply                                                               */
 /* ------------------------------------------------------------------ */
 
-async function leaveDays(businessId: Types.ObjectId, emp: AnyDoc, from: Date, to: Date, halfDay: boolean) {
+/**
+ * The days a request takes: its working days, plus (with the sandwich rule for its leave type) the weekly
+ * offs / holidays between its first and last working day. `sandwiched` lists those off days.
+ */
+async function leaveDays(businessId: Types.ObjectId, emp: AnyDoc, from: Date, to: Date, halfDay: boolean, sandwich: SandwichKinds | null = null) {
   const cal = await loadCalendar(businessId, from, to);
-  const days = workingDays(cal, shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id), from, to);
-  return { dates: days, count: halfDay ? (days.length > 0 ? 0.5 : 0) : days.length };
+  const shift = shiftFor(cal, emp.shiftId, emp.holidayCalendarId, emp._id);
+  const working = workingDays(cal, shift, from, to);
+  const sandwiched =
+    sandwich && !halfDay
+      ? sandwichedLeaveDays(eachDay(from, to).map((date) => ({ date, kind: dayKind(cal, shift, date) })), sandwich).map((d) => d.date)
+      : [];
+  const dates = [...working, ...sandwiched].sort((a, b) => a.getTime() - b.getTime());
+  return { dates, sandwiched, count: halfDay ? (working.length > 0 ? 0.5 : 0) : dates.length };
+}
+
+/** The sandwich rule for a new request of this leave type (null: off, or not for this type). */
+async function sandwichForType(businessId: Types.ObjectId, leaveTypeId: unknown): Promise<SandwichKinds | null> {
+  return leaveSandwich(await attendancePolicy(businessId), leaveTypeId);
+}
+
+/**
+ * The sandwich rule for approving a request: as it was counted when filed, so approval marks the days
+ * its balance was charged for, even if the setting changed since.
+ */
+async function sandwichAsFiled(businessId: Types.ObjectId, app: AnyDoc): Promise<SandwichKinds | null> {
+  if (!(Number(app.sandwichDays ?? 0) > 0)) return null;
+  const policy = await attendancePolicy(businessId);
+  return leaveSandwich(policy, app.leaveTypeId) ?? sandwichKinds({ sandwichWeeklyOffs: true, sandwichHolidays: true });
 }
 
 /** Days this request would take, without saving — the form shows it live. */
-export async function previewLeave(ctx: AuthContext, input: { employeeId: string; fromDate: string; toDate: string; halfDay: boolean }) {
+export async function previewLeave(ctx: AuthContext, input: { employeeId: string; fromDate: string; toDate: string; halfDay: boolean; leaveTypeId?: string }) {
   const emp = await findEmployee(ctx.businessId, input.employeeId);
   const from = toDay(input.fromDate);
   const to = toDay(input.toDate);
-  if (to < from) return { days: 0 };
-  const { count } = await leaveDays(ctx.businessId, emp, from, to, input.halfDay);
-  return { days: count };
+  if (to < from) return { days: 0, sandwichDays: 0 };
+  const sandwich = input.leaveTypeId ? await sandwichForType(ctx.businessId, input.leaveTypeId) : null;
+  const { count, sandwiched } = await leaveDays(ctx.businessId, emp, from, to, input.halfDay, sandwich);
+  return { days: count, sandwichDays: sandwiched.length };
 }
 
 /** Full access (the Owner) may act on anyone's leave; everyone else only files their own and never decides it. */
@@ -238,7 +267,7 @@ export async function applyLeave(ctx: AuthContext, input: z.infer<typeof applyLe
   const to = toDay(input.toDate);
   if (from < toDay(emp.dateOfJoining)) throw AppError.badRequest("Leave cannot start before the joining date", "BEFORE_JOINING");
 
-  const { count } = await leaveDays(ctx.businessId, emp, from, to, input.halfDay);
+  const { count, sandwiched } = await leaveDays(ctx.businessId, emp, from, to, input.halfDay, await sandwichForType(ctx.businessId, type._id));
   if (count <= 0) throw AppError.badRequest("Those dates are all weekly offs or holidays — there is nothing to take leave for.", "NO_WORKING_DAYS");
 
   const overlap = await LeaveApplication.findOne({
@@ -267,7 +296,9 @@ export async function applyLeave(ctx: AuthContext, input: z.infer<typeof applyLe
     fromDate: from,
     toDate: to,
     halfDay: input.halfDay,
+    leaveHalf: input.halfDay ? (input.leaveHalf ?? "") : "",
     days: count,
+    sandwichDays: sandwiched.length,
     reason: input.reason,
     status: "PENDING",
     appliedByUserId: ctx.userId,
@@ -275,19 +306,19 @@ export async function applyLeave(ctx: AuthContext, input: z.infer<typeof applyLe
     updatedBy: ctx.userId,
   });
 
-  await recordAudit({ businessId: ctx.businessId, userId: ctx.userId, action: "CREATE", module: "hr.leave", documentType: "LeaveApplication", documentId: app._id, newValue: { leaveNumber, days: count } });
+  await recordAudit({ businessId: ctx.businessId, userId: ctx.userId, action: "CREATE", module: "hr.leave", documentType: "LeaveApplication", documentId: app._id, newValue: { leaveNumber, days: count, sandwichDays: sandwiched.length } });
   await openApproval(ctx, "hr-leave", leaveApprovalRecord(app));
-  return { id: String(app._id), leaveNumber, days: count };
+  return { id: String(app._id), leaveNumber, days: count, sandwichDays: sandwiched.length };
 }
 
 function leaveApprovalRecord(app: AnyDoc) {
   return {
     id: app._id,
     number: app.leaveNumber,
-    summary: `${app.days} day(s) · ${dayKey(toDay(app.fromDate))}${String(app.fromDate) !== String(app.toDate) ? ` to ${dayKey(toDay(app.toDate))}` : ""}`,
+    summary: `${app.days} day(s) · ${dayKey(toDay(app.fromDate))}${String(app.fromDate) !== String(app.toDate) ? ` to ${dayKey(toDay(app.toDate))}` : ""}${app.halfDay && app.leaveHalf ? ` (${halfLabel(app.leaveHalf)} off)` : ""}`,
     employeeId: app.employeeId,
     requestedByUserId: app.appliedByUserId ?? app.createdBy,
-    fingerprint: approvalFingerprint([String(app.employeeId), String(app.leaveTypeId), dayKey(toDay(app.fromDate)), dayKey(toDay(app.toDate)), Boolean(app.halfDay), String(app.days)]),
+    fingerprint: approvalFingerprint([String(app.employeeId), String(app.leaveTypeId), dayKey(toDay(app.fromDate)), dayKey(toDay(app.toDate)), Boolean(app.halfDay), String(app.days), ...(app.leaveHalf ? [String(app.leaveHalf)] : [])]),
   };
 }
 
@@ -303,18 +334,22 @@ async function loadApp(ctx: AuthContext, id: string) {
 }
 
 /** Writes an approved request onto the attendance sheet: each working day it covers becomes leave. */
-async function markLeaveDays(ctx: AuthContext, app: AnyDoc, emp: AnyDoc, type: AnyDoc, dates: Date[], session: mongoose.ClientSession) {
+async function markLeaveDays(ctx: AuthContext, app: AnyDoc, emp: AnyDoc, type: AnyDoc, dates: Date[], session: mongoose.ClientSession, sandwiched: Date[] = []) {
   const isPaid = type.isPaid !== false;
+  const offDays = new Set(sandwiched.map(dayKey));
   for (const d of dates) {
     await Attendance.updateOne(
       { businessId: ctx.businessId, employeeId: emp._id, date: d },
       {
         $set: {
           status: app.halfDay ? "HALF_DAY" : "LEAVE",
+          // A half-day leave: the employee works the other half.
+          presentHalf: app.halfDay ? otherHalf(app.leaveHalf) : "",
           source: "LEAVE",
           leaveApplicationId: app._id,
           leaveIsPaid: isPaid,
-          notes: `${type.code} · ${app.leaveNumber}`,
+          leaveSandwich: offDays.has(dayKey(d)),
+          notes: `${type.code} · ${app.leaveNumber}${offDays.has(dayKey(d)) ? " · sandwich" : ""}`,
           updatedBy: ctx.userId,
           ...(app.halfDay ? {} : { checkIn: "", checkOut: "", workedMinutes: 0, lateMinutes: 0, overtimeMinutes: 0 }),
         },
@@ -350,9 +385,9 @@ export async function fileEnteredLeave(
   if (!type) throw AppError.badRequest("Choose an active leave type", "LEAVE_TYPE_NOT_FOUND");
   const from = toDay(input.fromDate);
   const to = toDay(input.toDate);
-  const { dates, count } = await leaveDays(ctx.businessId, emp, from, to, false);
+  const { dates, count, sandwiched } = await leaveDays(ctx.businessId, emp, from, to, false, await sandwichForType(ctx.businessId, type._id));
   if (count <= 0) throw AppError.badRequest(`${emp.employeeCode}: those dates are all weekly offs or holidays`, "NO_WORKING_DAYS");
-  await assertPayrollOpen(ctx.businessId, dates);
+  await assertPayrollOpen(ctx.businessId, dates, [emp._id]);
   const overlap = await LeaveApplication.findOne({ businessId: ctx.businessId, employeeId: emp._id, status: { $in: ["PENDING", "APPROVED"] }, fromDate: { $lte: to }, toDate: { $gte: from } }).lean<AnyDoc>();
   if (overlap) throw AppError.conflict(`${emp.employeeCode}: these dates overlap leave request ${overlap.leaveNumber}`, "LEAVE_OVERLAP");
   const balance = (await balancesFor(ctx.businessId, [emp._id], from.getUTCFullYear())).get(String(emp._id))?.find((b) => b.leaveTypeId === String(type._id));
@@ -370,6 +405,7 @@ export async function fileEnteredLeave(
     toDate: to,
     halfDay: false,
     days: count,
+    sandwichDays: sandwiched.length,
     reason: input.reason,
     appliedByUserId: ctx.userId,
     createdBy: ctx.userId,
@@ -384,7 +420,7 @@ export async function fileEnteredLeave(
           [{ ...base, status: "APPROVED", decidedByUserId: ctx.userId, decidedAt: new Date(), decidedAs: "HR", decisionNote: input.reason }],
           { session }
         );
-        await markLeaveDays(ctx, app, emp, type, dates, session);
+        await markLeaveDays(ctx, app, emp, type, dates, session, sandwiched);
       });
     } finally {
       await session.endSession();
@@ -420,8 +456,8 @@ export async function approveLeave(ctx: AuthContext, id: string, note: string, o
   const type = await LeaveType.findOne({ _id: app.leaveTypeId, businessId: ctx.businessId }).lean<AnyDoc>();
   if (!type) throw AppError.badRequest("The leave type no longer exists", "LEAVE_TYPE_NOT_FOUND");
 
-  const { dates } = await leaveDays(ctx.businessId, emp, toDay(app.fromDate), toDay(app.toDate), app.halfDay);
-  await assertPayrollOpen(ctx.businessId, dates);
+  const { dates, sandwiched } = await leaveDays(ctx.businessId, emp, toDay(app.fromDate), toDay(app.toDate), app.halfDay, await sandwichAsFiled(ctx.businessId, app));
+  await assertPayrollOpen(ctx.businessId, dates, [emp._id]);
 
   const balance = (await balancesFor(ctx.businessId, [emp._id], toDay(app.fromDate).getUTCFullYear())).get(String(emp._id))?.find((b) => b.leaveTypeId === String(type._id));
   if (balance && !balance.allowNegative && balance.available < app.days) {
@@ -431,7 +467,7 @@ export async function approveLeave(ctx: AuthContext, id: string, note: string, o
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
-      await markLeaveDays(ctx, app, emp, type, dates, session);
+      await markLeaveDays(ctx, app, emp, type, dates, session, sandwiched);
       app.set({ status: "APPROVED", decidedByUserId: ctx.userId, decidedAt: new Date(), decidedAs: opts.asManager ? "MANAGER" : "HR", decisionNote: note, updatedBy: ctx.userId });
       await app.save({ session });
     });
@@ -472,7 +508,7 @@ export async function cancelLeave(ctx: AuthContext, id: string, opts: { self: bo
 
   if (app.status === "APPROVED") {
     const rows = await Attendance.find({ businessId: ctx.businessId, leaveApplicationId: app._id }, { date: 1 }).lean<AnyDoc[]>();
-    await assertPayrollOpen(ctx.businessId, rows.map((r) => toDay(r.date)));
+    await assertPayrollOpen(ctx.businessId, rows.map((r) => toDay(r.date)), [app.employeeId]);
     // Attendance Settings → Leave cancellation. A change an approver is releasing was checked when it was raised.
     const policy = await attendancePolicy(ctx.businessId);
     if (!opts.approved) assertLeaveCancellable(policy, app, todayIn(await businessTimeZone(ctx.businessId)));
@@ -489,7 +525,7 @@ export async function cancelLeave(ctx: AuthContext, id: string, opts: { self: bo
         details: [
           { label: "Employee", value: `${emp?.employeeCode ?? ""} ${emp?.name ?? ""}`.trim() },
           { label: "Leave", value: `${app.leaveNumber} · ${type?.name ?? ""}` },
-          { label: "Dates", value: `${dayKey(toDay(app.fromDate))} to ${dayKey(toDay(app.toDate))}${app.halfDay ? " (half day)" : ""}` },
+          { label: "Dates", value: `${dayKey(toDay(app.fromDate))} to ${dayKey(toDay(app.toDate))}${app.halfDay ? ` (half day${app.leaveHalf ? `, ${halfLabel(app.leaveHalf)}` : ""})` : ""}` },
           { label: "Days given back", value: String(app.days) },
           { label: "Reason", value: opts.note ?? "" },
         ],
@@ -501,6 +537,8 @@ export async function cancelLeave(ctx: AuthContext, id: string, opts: { self: bo
     const session = await mongoose.startSession();
     try {
       await session.withTransaction(async () => {
+        // Weekly offs / holidays the sandwich rule made leave go back to blank, whatever the setting says.
+        await Attendance.deleteMany({ businessId: ctx.businessId, leaveApplicationId: app._id, leaveSandwich: true }, { session });
         if (policy.leaveCancelDayStatus === "NULL") {
           await Attendance.deleteMany({ businessId: ctx.businessId, leaveApplicationId: app._id }, { session });
         } else {
@@ -518,6 +556,7 @@ export async function cancelLeave(ctx: AuthContext, id: string, opts: { self: bo
                 lateMinutes: 0,
                 earlyMinutes: 0,
                 overtimeMinutes: 0,
+                presentHalf: "",
                 source: "MANUAL",
                 notes: `Leave ${app.leaveNumber} cancelled`,
                 updatedBy: ctx.userId,
@@ -639,6 +678,7 @@ export async function listLeaves(
         fromDate: dayKey(toDay(r.fromDate)),
         toDate: dayKey(toDay(r.toDate)),
         halfDay: r.halfDay,
+        leaveHalf: (r.leaveHalf as string) ?? "",
         days: r.days,
         reason: r.reason,
         status: r.status,

@@ -48,7 +48,7 @@ interface Result {
   requestedAmount: string;
 }
 
-const TYPE_LABELS: Record<string, string> = { ADVANCE: "Salary advance", LOAN: "Loan" };
+const TYPE_LABELS: Record<string, string> = { ADVANCE: "Salary advance", LOAN: "Loan", PF_LOAN: "PF loan" };
 
 /** Loan / Advance Request: requests from employees (or raised by HR) waiting for a decision. */
 export default function AdvanceRequestsPage() {

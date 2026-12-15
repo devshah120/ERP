@@ -46,6 +46,9 @@ const envSchema = z.object({
   LICENCE_PRIVATE_KEY: z.string().min(1).optional(),
   /** Ed25519 public key (PEM, base64). Every install verifies licence keys with it. */
   LICENCE_PUBLIC_KEY: z.string().min(1).optional(),
+
+  /** Encrypts secrets the platform console stores (MFA seeds). Derived from the console secret when unset. */
+  PLATFORM_ENCRYPTION_KEY: z.string().min(32).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -4,10 +4,15 @@ import { ok } from "@/lib/http/response";
 import { getAuthContext, requireAnyPermission } from "@/lib/auth/context";
 import "@/models";
 import { myProfile } from "@/lib/hr/people";
+import { HR_SELF_SERVICE_PERMISSIONS } from "@/lib/auth/permissionCatalog";
 
-/** The signed-in employee's own profile, leave balances, announcements and holidays. */
+/**
+ * The signed-in employee's own profile, leave balances, announcements and
+ * holidays: every self-service screen (the app's My Workspace included) reads
+ * it, so any self-service right opens it (Work location alone too).
+ */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
-  requireAnyPermission(ctx, ["hr-self.view", "hr-self-attendance.view", "hr-self-leave.view", "hr-self-payslips.view", "hr-self-claims.view", "hr-self-advances.view", "hr-self-team.view"]);
+  requireAnyPermission(ctx, HR_SELF_SERVICE_PERMISSIONS);
   return ok(await myProfile(ctx));
 });

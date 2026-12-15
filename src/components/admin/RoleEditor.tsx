@@ -60,10 +60,9 @@ export default function RoleEditor({ roleId }: { roleId?: string }) {
   const isEdit = Boolean(roleId);
   const { me } = useAuth();
   const productKey = (me?.products ?? ["ERP"]).join(",");
-  const moduleKey = (me?.modules ?? []).join(",");
 
   // Only the menus this workspace has bought: an HRMS-only customer never sees sales or stock permissions.
-  const layout = useMemo(() => buildRoleEditorLayout(productKey.split(",") as Product[], moduleKey ? moduleKey.split(",") : undefined), [productKey, moduleKey]);
+  const layout = useMemo(() => buildRoleEditorLayout(productKey.split(",") as Product[]), [productKey]);
   const allKeys = useMemo(() => layoutKeys(layout), [layout]);
   const [query, setQuery] = useState("");
 

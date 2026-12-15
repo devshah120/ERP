@@ -15,7 +15,6 @@ import { recordAudit } from "@/lib/services/auditService";
 import type { AuthContext } from "@/lib/auth/context";
 import {
   APPROVAL_DOCUMENTS,
-  documentLicensed,
   APPROVER_TYPES,
   APPROVER_TYPE_LABELS,
   APPROVAL_DISPLAY_STATUSES,
@@ -73,7 +72,7 @@ const inProducts = (ctx: AuthContext, document: string) => {
   const p = approvalDocument(document)?.product;
   return Boolean(p && ctx.products.includes(p));
 };
-const allowedDocs = (ctx: AuthContext) => APPROVAL_DOCUMENTS.filter((x) => ctx.products.includes(x.product) && documentLicensed(x, ctx.modules)).map((x) => x.key as string);
+const allowedDocs = (ctx: AuthContext) => APPROVAL_DOCUMENTS.filter((x) => ctx.products.includes(x.product)).map((x) => x.key as string);
 const docLabel = (document: string) => approvalDocument(document)?.label ?? document;
 
 export interface ApprovalRecord {
@@ -206,7 +205,7 @@ function schemeOut(s: AnyDoc | null, document: string, n: Names) {
 
 /** Every document this workspace can set a scheme for, with its scheme if one is saved. */
 export async function listSchemes(ctx: AuthContext) {
-  const docs = APPROVAL_DOCUMENTS.filter((x) => ctx.products.includes(x.product) && documentLicensed(x, ctx.modules));
+  const docs = APPROVAL_DOCUMENTS.filter((x) => ctx.products.includes(x.product));
   const schemes = await ApprovalScheme.find({ businessId: ctx.businessId }).lean<AnyDoc[]>();
   const byDoc = new Map(schemes.map((s) => [s.document as string, s]));
   const n = await stageNames(ctx.businessId, schemes.flatMap((s) => s.stages ?? []));

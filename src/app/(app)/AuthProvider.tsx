@@ -2,8 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { apiFetch, ApiError, LICENCE_EXPIRED_EVENT, PASSWORD_CHANGE_REQUIRED_EVENT, refreshSession, SESSION_EXPIRED_EVENT } from "@/lib/api/client";
-import type { LicenceModule } from "@/lib/licence/modules";
+import { apiFetch, ApiError, PASSWORD_CHANGE_REQUIRED_EVENT, refreshSession, SESSION_EXPIRED_EVENT } from "@/lib/api/client";
 import { grants, homePathFor, normalizeProducts, productForHref, type Product } from "@/lib/products";
 
 export interface Me {
@@ -15,10 +14,6 @@ export interface Me {
   permissions: string[];
   /** Products the workspace has bought (ERP, HRMS). */
   products: Product[];
-  /** Licensed HRMS modules. */
-  modules?: string[];
-  /** Set while the workspace is on a free trial. */
-  trial?: { endsOn: string; daysLeft: number } | null;
   /** Employee record linked to this login (self-service), if any. */
   employeeId: string | null;
   /** How many employees report to this login's employee record (they can decide those people's leave). */
@@ -47,8 +42,6 @@ interface AuthContextValue {
   /** Role grants the permission and the workspace's products include its module. */
   hasPermission: (permission: string) => boolean;
   hasProduct: (product: Product) => boolean;
-  /** Whether the licence includes an HRMS module (no licence limits = every module). */
-  hasModule: (module: LicenceModule) => boolean;
   /** Whether a screen's product is part of this workspace (core screens always are). */
   canReach: (href: string) => boolean;
   /** Where this person's home screen is (ERP dashboard, HR dashboard or their own workspace). */
@@ -86,12 +79,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         router.replace(`/change-password?next=${encodeURIComponent(pathRef.current)}`);
       }
     } catch (err) {
-      // The licence has run out: nobody is signed in until it is renewed.
-      if (err instanceof ApiError && err.code === "LICENCE_EXPIRED") {
-        signedIn.current = false;
-        router.replace("/renew");
-        return;
-      }
       // First load with no session → sign-in, remembering where they were going.
       if (err instanceof ApiError && !signedIn.current) {
         router.replace(`/login?next=${encodeURIComponent(pathRef.current)}`);
@@ -135,16 +122,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, [router]);
 
-  // The licence expired while someone was working: the server signed them out; send them to Renew.
-  useEffect(() => {
-    function onLicenceExpired() {
-      signedIn.current = false;
-      router.replace("/renew");
-    }
-    window.addEventListener(LICENCE_EXPIRED_EVENT, onLicenceExpired);
-    return () => window.removeEventListener(LICENCE_EXPIRED_EVENT, onLicenceExpired);
-  }, [router]);
-
   // A temporary password set by an admin (or a reset) blocks every screen until it is replaced.
   useEffect(() => {
     function onPasswordChangeRequired() {
@@ -155,11 +132,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [router]);
 
   const hasPermission = useCallback(
-    (permission: string) => !!me && grants(me.permissions, me.products, permission, me.modules),
+    (permission: string) => !!me && grants(me.permissions, me.products, permission),
     [me]
   );
   const hasProduct = useCallback((product: Product) => !!me && me.products.includes(product), [me]);
-  const hasModule = useCallback((module: LicenceModule) => !!me && (!me.modules || me.modules.includes(module)), [me]);
   const canReach = useCallback(
     (href: string) => {
       if (!me) return false;
@@ -174,7 +150,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const homePath = me ? homePathFor(me.permissions, me.products, Boolean(me.employeeId)) : "/dashboard";
 
   return (
-    <AuthContext.Provider value={{ me, loading, hasPermission, hasProduct, hasModule, canReach, homePath, refresh: load }}>
+    <AuthContext.Provider value={{ me, loading, hasPermission, hasProduct, canReach, homePath, refresh: load }}>
       {/* Nothing behind the shell is usable until a temporary password is replaced; the redirect is under way. */}
       {me?.mustChangePassword ? null : children}
     </AuthContext.Provider>

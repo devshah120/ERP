@@ -25,9 +25,6 @@ interface ApiEnvelope<T> {
 /** Fired on window when the session can't be renewed; AuthProvider decides where to send the user. */
 export const SESSION_EXPIRED_EVENT = "erp:session-expired";
 
-/** Fired on window when the workspace's licence has expired; the server has already signed the user out. */
-export const LICENCE_EXPIRED_EVENT = "erp:licence-expired";
-
 /** Fired on window when the server refuses a request until a temporary password is replaced. */
 export const PASSWORD_CHANGE_REQUIRED_EVENT = "erp:password-change-required";
 
@@ -107,9 +104,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!body.success) {
     if (res.status === 403 && body.code === "PASSWORD_CHANGE_REQUIRED" && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(PASSWORD_CHANGE_REQUIRED_EVENT));
-    }
-    if (body.code === "LICENCE_EXPIRED" && typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent(LICENCE_EXPIRED_EVENT));
     }
     throw new ApiError(body.message ?? "Request failed", body.code ?? "UNKNOWN_ERROR", body.errors, res.status);
   }

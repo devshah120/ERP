@@ -484,15 +484,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* -------------------------------------------------------------- main */}
       <div className="mainColumn">
-        {me?.trial && (
-          <div role="status" data-testid="trial-banner" style={{ padding: "0.4rem 1rem", fontSize: "0.8125rem", background: "var(--surface)", color: "var(--text-primary)", borderBottom: "1px solid var(--border)" }}>
-            <strong>Free trial:</strong>{" "}
-            {me.trial.daysLeft > 0
-              ? `${me.trial.daysLeft} day${me.trial.daysLeft === 1 ? "" : "s"} left, ends ${me.trial.endsOn.split("-").reverse().join("-")}.`
-              : `ends today (${me.trial.endsOn.split("-").reverse().join("-")}).`}{" "}
-            Contact us to continue after that.
-          </div>
-        )}
         <nav className="crumbBar" aria-label="Breadcrumb">
           <Link href={homePath} className="crumbHome" aria-label="Home">
             <IconHome />

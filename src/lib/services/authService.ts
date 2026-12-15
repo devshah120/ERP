@@ -16,9 +16,6 @@ import { resolveGstState } from "@/lib/gst/states";
 import { seedWorkspace, slugifyDomain, uniqueDomain } from "@/lib/services/provisioningService";
 import type { RegisterInput, LoginInput } from "@/lib/validation/authSchemas";
 import { normalizeProducts } from "@/lib/products";
-import { normalizeModules } from "@/lib/licence/modules";
-import { effectiveLicence, keyExpiry } from "@/lib/licence/service";
-import { License } from "@/models/License";
 import { currentRolePermissions } from "@/lib/auth/roleUpgrade";
 
 export interface RegisterResult {
@@ -284,9 +281,6 @@ async function workspaceAccess(businessId: Types.ObjectId): Promise<string[]> {
     throw AppError.forbidden("This workspace is not active. Contact your administrator.", "WORKSPACE_INACTIVE");
   }
   if (business.subscriptionEndsAt && business.subscriptionEndsAt.getTime() < Date.now()) {
-    // A workspace on a licence key is sent to the Renew screen; its data stays untouched.
-    // (also after a withdrawn key: the company once held a licence, so a new one reopens it)
-    if ((await keyExpiry(businessId)) !== null || (await License.exists({ businessId }))) throw AppError.forbidden("Your licence has expired. Renew it to continue; your data is safe.", "LICENCE_EXPIRED");
     throw AppError.forbidden("This workspace's subscription has expired. Contact your provider to renew.", "SUBSCRIPTION_EXPIRED");
   }
   return normalizeProducts(business.products);
@@ -299,7 +293,6 @@ async function issueSession(
 ): Promise<{ accessToken: string; refreshToken: string }> {
   const env = getEnv();
   const products = await workspaceAccess(user.businessId);
-  const modules = normalizeModules((await effectiveLicence(user.businessId)).modules);
 
   const accessToken = signAccessToken({
     sub: user._id.toString(),
@@ -309,7 +302,6 @@ async function issueSession(
     branchIds: user.branchIds.map((id) => id.toString()),
     warehouseIds: user.warehouseIds.map((id) => id.toString()),
     products,
-    modules,
     ...(user.mustChangePassword ? { mustChangePassword: true } : {}),
   });
 

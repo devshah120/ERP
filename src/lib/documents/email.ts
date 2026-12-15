@@ -151,7 +151,6 @@ export async function sendDocumentEmail(params: {
   to: string;
   subject: string;
   html: string;
-  attachments?: { filename: string; content: string }[];
 }): Promise<void> {
   const mailer = getTransporter();
   if (!mailer) {
@@ -167,6 +166,5 @@ export async function sendDocumentEmail(params: {
     to: params.to,
     subject: params.subject,
     html: params.html,
-    ...(params.attachments ? { attachments: params.attachments } : {}),
   });
 }

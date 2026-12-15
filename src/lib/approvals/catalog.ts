@@ -43,8 +43,6 @@ export interface ApprovalDocumentDef {
   trigger: string;
 }
 
-import type { LicenceModule } from "@/lib/licence/modules";
-
 const PP = "People & Payroll";
 const ERP_TRADE = "Sales & Purchase";
 const ERP_MONEY = "Money, Books & Stock";
@@ -131,39 +129,6 @@ export const APPROVAL_DOCUMENTS = [
 ] as const satisfies readonly ApprovalDocumentDef[];
 
 export type ApprovalDocumentKey = (typeof APPROVAL_DOCUMENTS)[number]["key"];
-
-/**
- * The licence modules a document needs (all of them). ERP documents and anything
- * not listed need none. Leaves out documents of modules the licence doesn't include.
- */
-function documentModules(doc: { key: string; module: string; product: string }): LicenceModule[] {
-  if (doc.product !== "HRMS") return [];
-  if (doc.key === "hr-contractor-salary-structure") return ["CONTRACT_LABOUR", "PAYROLL"];
-  switch (doc.module) {
-    case "Employees":
-    case "Assets":
-      return ["CORE_HR"];
-    case "Time & Leave":
-      if (doc.key.startsWith("hr-leave")) return ["LEAVE"];
-      if (doc.key === "hr-shift-change" || doc.key === "hr-holiday-change") return ["CORE_HR"];
-      return ["ATTENDANCE"];
-    case "Payroll":
-    case "Claims & Advances":
-      return ["PAYROLL"];
-    case "Contract Labour":
-      return ["CONTRACT_LABOUR"];
-    case "Recruitment & Performance":
-      return ["TALENT"];
-    default:
-      return [];
-  }
-}
-
-/** Whether a document is offered under the licence's modules (undefined = every module). */
-export function documentLicensed(doc: { key: string; module: string; product: string }, modules?: readonly string[]): boolean {
-  if (!modules) return true;
-  return documentModules(doc).every((m) => modules.includes(m));
-}
 
 export const APPROVER_TYPES = ["REPORTING_MANAGER", "SPECIFIC_USER", "USER_GROUP", "DEPARTMENT_HEAD", "DESIGNATED_ROLE"] as const;
 export type ApproverType = (typeof APPROVER_TYPES)[number];

@@ -7,8 +7,6 @@
  * and API permission checks all share exactly the same rules.
  */
 
-import { permissionInModules } from "@/lib/licence/modules";
-
 export const PRODUCTS = ["ERP", "HRMS"] as const;
 export type Product = (typeof PRODUCTS)[number];
 
@@ -30,10 +28,10 @@ export type Plan = (typeof PLANS)[number];
  * Permission modules every workspace has whatever it bought: people need to
  * sign in, manage colleagues and roles, and see the audit trail.
  */
-const CORE_PERMISSION_MODULES = new Set(["users", "roles", "audit-logs", "settings", "storage", "approvals", "approval-groups", "recover", "settings-licence"]);
+const CORE_PERMISSION_MODULES = new Set(["users", "roles", "audit-logs", "settings", "storage", "approvals", "approval-groups", "recover"]);
 
 /** Routes every workspace has. `/settings` itself is the business profile; its sub-pages are ERP defaults. */
-const CORE_ROUTES = new Set(["/users", "/user-roles", "/settings", "/settings/licence","/logs", "/recover", "/unauthorized"]);
+const CORE_ROUTES = new Set(["/users", "/user-roles", "/settings", "/logs", "/recover", "/unauthorized"]);
 
 /** HRMS permission modules and routes all start with "hr" ("hr-employees.view", "/hr/payroll", "/hr-employees"). */
 const HR_PREFIX = "hr-";
@@ -68,18 +66,14 @@ export function hasProduct(products: readonly Product[], product: Product | null
   return product === null || products.includes(product);
 }
 
-/**
- * True when the workspace's products include the module a permission belongs
- * to and, when the licensed HRMS modules are given, those cover it too.
- */
-export function permissionInProducts(permission: string, products: readonly Product[], modules?: readonly string[]): boolean {
-  if (!hasProduct(products, productForPermission(permission))) return false;
-  return !modules || permissionInModules(permission, modules);
+/** True when the workspace's products include the module a permission belongs to. */
+export function permissionInProducts(permission: string, products: readonly Product[]): boolean {
+  return hasProduct(products, productForPermission(permission));
 }
 
-/** True when a role's permission list grants a key (with "*" granting everything) and the licence includes it. */
-export function grants(permissions: readonly string[], products: readonly Product[], permission: string, modules?: readonly string[]): boolean {
-  if (!permissionInProducts(permission, products, modules)) return false;
+/** True when a role's permission list grants a key (with "*" granting everything) and the plan includes it. */
+export function grants(permissions: readonly string[], products: readonly Product[], permission: string): boolean {
+  if (!permissionInProducts(permission, products)) return false;
   return permissions.includes("*") || permissions.includes(permission);
 }
 

@@ -3,6 +3,7 @@ import type { Types } from "mongoose";
 import { moneyStringSchema } from "@/lib/validation/money";
 import { phoneSchema, optionalPhoneSchema } from "@/lib/validation/phone";
 import { AppError } from "@/lib/errors/AppError";
+import { Business } from "@/models/Business";
 import { recordFormWrite } from "@/lib/hr/history";
 import { linkedUserFrom, checkUserLink, linkUser } from "@/lib/hr/employeeLogin";
 import { ensureAttendanceReasons } from "@/lib/hr/regularization";
@@ -10,7 +11,6 @@ import { keepSingleDefault } from "@/lib/hr/holidayCalendars";
 import { shiftHours } from "@/lib/hr/shiftHours";
 import { syncLegacyAssets, assertStatusChange } from "@/lib/hr/assets";
 import { migrateLegacyGradeGroups, assertGradeGroupAllowed } from "@/lib/hr/leaveGroups";
-import { assertWithinLimit } from "@/lib/licence/limits";
 import { assertContractorParent, assertWorkerContractors, dropDeletedContractors } from "@/lib/hr/contractLabour";
 import { prepareEmployeeSalary } from "@/lib/hr/payrollSettings";
 import { structureProblems, normalizeExtraHeads, HEAD_CODE_PATTERN, type StructureLine } from "@/lib/hr/salaryStructureMath";
@@ -531,7 +531,16 @@ const announcements = define("hr-announcements", "Announcement", {
  * on the rolls count — resigned or deleted employees free their seat.
  */
 export async function assertEmployeeSeats(businessId: Types.ObjectId, adding: number): Promise<void> {
-  await assertWithinLimit(businessId, "employees", adding);
+  const business = await Business.findById(businessId, { maxEmployees: 1 }).lean<{ maxEmployees?: number | null }>();
+  const limit = business?.maxEmployees;
+  if (limit === null || limit === undefined) return;
+  const current = await Employee.countDocuments({ businessId, deletedAt: null, employmentStatus: { $in: WORKING_STATUSES } });
+  if (current + adding > limit) {
+    throw AppError.forbidden(
+      `Your plan allows ${limit} active employee${limit === 1 ? "" : "s"} and you have ${current}. Contact your provider to raise the limit.`,
+      "EMPLOYEE_LIMIT_REACHED"
+    );
+  }
 }
 
 /**
@@ -693,11 +702,6 @@ const employees = define("hr-employees", "Employee", {
   },
   validateUpdate: async (ctx, side, before, input) => {
     await assertEmployeePunchAndOt(ctx, input, before._id);
-    // Moving someone from resigned / terminated / retired back onto the rolls takes a seat again.
-    const working = (s: unknown) => (WORKING_STATUSES as readonly string[]).includes(String(s));
-    if (input.employmentStatus !== undefined && !working(before.employmentStatus) && working(input.employmentStatus)) {
-      await assertWithinLimit(ctx.businessId, "employees", 1);
-    }
     const userId = linkedUserFrom(side);
     if (userId !== undefined && userId !== (before.userId ? String(before.userId) : "")) await checkUserLink(ctx, userId, before._id);
   },
@@ -784,12 +788,9 @@ const contractors = define("hr-contractors", "Contractor", {
   sortableFields: ["contractorCode", "name", "firmName", "contractStartDate", "contractEndDate", "createdAt"],
   defaultSort: "contractorCode",
   defaultSortDir: "asc",
-  // The licence limits active contractors (single create, Excel import, and switching an inactive one back on).
-  beforeCreate: (businessId, count) => assertWithinLimit(businessId, "contractors", count),
   validateCreate: async (ctx, _side, input) => assertContractorParent(ctx.businessId, input.parentContractorId),
   validateUpdate: async (ctx, _side, before, input) => {
     if (input.parentContractorId !== undefined) await assertContractorParent(ctx.businessId, input.parentContractorId, before._id);
-    if (before.status === "INACTIVE" && input.status === "ACTIVE") await assertWithinLimit(ctx.businessId, "contractors", 1);
   },
   toDocument: documentConverter({
     money: ["defaultDailyWage", "overtimeRatePerHour"],
@@ -836,13 +837,8 @@ const contractWorkers = define("hr-contract-workers", "Contract worker", {
   prepareWrite: async (ctx, input, before) => {
     if (before) await dropDeletedContractors(ctx.businessId, input);
   },
-  // The licence limits active contract workers (single create, Excel import, and switching an inactive one back on).
-  beforeCreate: (businessId, count) => assertWithinLimit(businessId, "contractWorkers", count),
   validateCreate: async (ctx, _side, input) => assertWorkerContractors(ctx.businessId, input.contractorIds),
-  validateUpdate: async (ctx, _side, before, input) => {
-    await assertWorkerContractors(ctx.businessId, input.contractorIds);
-    if (before.status === "INACTIVE" && input.status === "ACTIVE") await assertWithinLimit(ctx.businessId, "contractWorkers", 1);
-  },
+  validateUpdate: async (ctx, _side, _before, input) => assertWorkerContractors(ctx.businessId, input.contractorIds),
   toDocument: documentConverter({
     money: ["dailyWage", "overtimeRatePerHour"],
     refs: ["shiftId"],

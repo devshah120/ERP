@@ -9,8 +9,6 @@ import { FinancialYear } from "@/models/FinancialYear";
 import { Employee } from "@/models/hr";
 import { AppError } from "@/lib/errors/AppError";
 import { normalizeProducts } from "@/lib/products";
-import { normalizeModules } from "@/lib/licence/modules";
-import { effectiveLicence, todayIst } from "@/lib/licence/service";
 import { currentRolePermissions } from "@/lib/auth/roleUpgrade";
 import "@/models";
 
@@ -42,13 +40,6 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   // client renews its token (no sign-out needed) and loads this again.
   const permissions = await currentRolePermissions(role);
   const products = normalizeProducts(business?.products);
-  const licence = await effectiveLicence(ctx.businessId);
-  const modules = normalizeModules(licence.modules);
-  // A free trial shows a "N days left" notice in the app.
-  const trial =
-    licence.source === "KEY" && licence.type === "TRIAL" && licence.validTo
-      ? { endsOn: licence.validTo, daysLeft: Math.round((Date.parse(`${licence.validTo}T00:00:00Z`) - Date.parse(`${todayIst()}T00:00:00Z`)) / 86_400_000) }
-      : null;
   const sameSet = (a: readonly string[], b: readonly string[]) =>
     a.length === b.length && [...a].sort().join("|") === [...b].sort().join("|");
   const ids = (list: unknown[] | undefined) => (list ?? []).map(String);
@@ -56,7 +47,6 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     String(user.roleId) !== String(ctx.roleId) ||
     !sameSet(permissions, ctx.permissions) ||
     !sameSet(products, ctx.products) ||
-    !sameSet(modules, ctx.modules ?? normalizeModules(undefined)) ||
     !sameSet(ids(user.branchIds), ctx.branchIds.map(String)) ||
     !sameSet(ids(user.warehouseIds), ctx.warehouseIds.map(String)) ||
     Boolean(user.mustChangePassword) !== Boolean(ctx.mustChangePassword);
@@ -70,8 +60,6 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     role: role ? { id: role._id.toString(), name: role.name } : null,
     permissions,
     products,
-    modules,
-    trial,
     employeeId: employee ? String(employee._id) : null,
     // People who report to this login's employee record; they unlock Team Leave.
     directReports: employee

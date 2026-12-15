@@ -44,10 +44,6 @@ export default function LoginForm() {
         router.push(next);
       }
     } catch (err) {
-      if (err instanceof ApiError && err.code === "LICENCE_EXPIRED") {
-        router.push("/renew");
-        return;
-      }
       setError(
         err instanceof ApiError
           ? { message: err.message, code: err.code }

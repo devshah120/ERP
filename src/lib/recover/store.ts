@@ -3,7 +3,6 @@ import mongoose, { Types, type ClientSession, type Model } from "mongoose";
 import { AppError } from "@/lib/errors/AppError";
 import { DeletedRecord } from "@/models/DeletedRecord";
 import { recordAudit } from "@/lib/services/auditService";
-import { effectiveLicence } from "@/lib/licence/service";
 import type { AuthContext } from "@/lib/auth/context";
 import type { Impact } from "./dependencies";
 
@@ -161,23 +160,14 @@ async function assertRestorable(businessId: Types.ObjectId, entry: Doc, session:
     }
   }
   if (entry.modelName === "Employee") {
-    const limit = (await effectiveLicence(businessId)).limits.employees;
+    const business = await model("Business").collection.findOne({ _id: businessId }, { session });
+    const limit = business?.maxEmployees;
     if (limit !== null && limit !== undefined) {
       const working = await model("Employee").collection.countDocuments({ businessId, deletedAt: null, employmentStatus: { $in: ["PROBATION", "CONFIRMED", "ON_NOTICE"] } }, { session });
       if (working > limit) throw AppError.forbidden(`Restoring would exceed your plan's ${limit} active employees.`, "EMPLOYEE_LIMIT_REACHED");
     }
     if (doc.userId && (await model("Employee").collection.countDocuments({ businessId, userId: doc.userId, deletedAt: null, _id: { $ne: doc._id } }, { session })) > 0) {
       throw AppError.conflict(`${label}: their login is now linked to another employee.`, "LOGIN_ALREADY_LINKED");
-    }
-  }
-  if ((entry.modelName === "Contractor" || entry.modelName === "ContractWorker") && doc.status !== "INACTIVE") {
-    const kind = entry.modelName === "Contractor" ? "contractors" : "contractWorkers";
-    const limit = (await effectiveLicence(businessId)).limits[kind];
-    if (limit !== null && limit !== undefined) {
-      const active = await model(entry.modelName).collection.countDocuments({ businessId, deletedAt: null, status: "ACTIVE" }, { session });
-      if (active >= limit) {
-        throw AppError.forbidden(`Restoring would exceed your licence's ${limit} active ${kind === "contractors" ? "contractors" : "contract workers"}.`, kind === "contractors" ? "CONTRACTOR_LIMIT_REACHED" : "CONTRACT_WORKER_LIMIT_REACHED");
-      }
     }
   }
   // Only one default shift and one default holiday calendar: the one in use now stays the default.

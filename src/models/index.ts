@@ -46,4 +46,5 @@ export * from "./letters";
 export * from "./approval";
 export * from "./geofence";
 export * from "./visitor";
+export * from "./signature";
 export * from "./platform";

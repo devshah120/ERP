@@ -72,7 +72,13 @@ describe("visitor passes", () => {
   it("records a visitor with photo and ID proof, numbers the pass and tells the host", async () => {
     const { createVisitorPass, createVisitorSchema, readVisitorFile } = await import("@/lib/hr/visitors");
     const { Notification } = await import("@/models/approval");
+    const { saveMySignature } = await import("@/lib/auth/signature");
+    // The guard and the host have signatures; they are copied onto the pass when each signs.
+    await saveMySignature(guard, new File([PNG], "guard.png", { type: "image/png" }));
+    await saveMySignature(host, new File([PNG], "asha.png", { type: "image/png" }));
     const pass = await createVisitorPass(guard, createVisitorSchema.parse(visitor()), { photo: { bytes: PNG, mime: "image/png" }, idProof: { bytes: PNG, mime: "image/png" } });
+    expect(pass.securitySignUrl).toMatch(/\/signature\/security\?v=/);
+    expect(pass.hostSignUrl).toBeNull();
     ids.pass = new Types.ObjectId(pass.id);
     expect(pass.passNumber).toBe("VP-000001");
     expect(pass.status).toBe("PENDING");
@@ -100,11 +106,13 @@ describe("visitor passes", () => {
     expect(createVisitorSchema.safeParse(visitor({ personCount: 0 })).success).toBe(false);
   });
 
-  it("shows the pass only to its host, without the ID proof number", async () => {
-    const { listMyVisitors, visitorListSchema } = await import("@/lib/hr/visitors");
+  it("shows the pass only to its host, with the ID proof number masked", async () => {
+    const { listMyVisitors, visitorListSchema, readVisitorFile } = await import("@/lib/hr/visitors");
     const mine = await listMyVisitors(host, visitorListSchema.parse({ status: "PENDING" }));
     expect(mine.items.map((p) => p.passNumber)).toEqual(["VP-000001"]);
-    expect(mine.items[0].idProofNumber).toBe("");
+    expect(mine.items[0].idProofNumber).toBe("XXXX XXXX 9012");
+    expect(mine.items[0].companyName).toBe("Acme Supplies");
+    expect((await readVisitorFile(host, String(ids.pass), "SECURITY_SIGN")).mimeType).toBe("image/png");
     expect(mine.items[0].idProofUrl).toBeNull();
     expect((await listMyVisitors(other, visitorListSchema.parse({}))).total).toBe(0);
   });
@@ -119,6 +127,12 @@ describe("visitor passes", () => {
     const done = await decideAsHost(host, String(ids.pass), "approve", "Send them to meeting room 2");
     expect(done.status).toBe("APPROVED");
     expect(done.decidedAs).toBe("HOST");
+    expect(done.hostSignUrl).toMatch(/\/signature\/host\?v=/);
+    // Changing the signature later doesn't change the signed pass.
+    const { removeMySignature } = await import("@/lib/auth/signature");
+    const { readVisitorFile } = await import("@/lib/hr/visitors");
+    await removeMySignature(host);
+    expect((await readVisitorFile(guard, String(ids.pass), "HOST_SIGN")).data.length).toBe(PNG.length);
     await expect(decideAtDesk(supervisor, String(ids.pass), "reject", "too late")).rejects.toMatchObject({ code: "PASS_NOT_PENDING" });
 
     const toDesk = await Notification.find({ businessId, userId: guardUser, kind: "VISITOR" }).lean();

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { apiFetch } from "@/lib/api/client";
 import { IconClose, IconImage, IconUpload, IconUser } from "@/components/icons";
 
 /* Shared pieces of the visitor screens: labels, the pass type, the camera. */
@@ -77,6 +79,9 @@ export interface VisitorPassRow {
   checkOutNote: string;
   photoUrl: string | null;
   idProofUrl: string | null;
+  /** Signatures copied onto the pass: the desk's when entered, the approver's when approved. */
+  securitySignUrl: string | null;
+  hostSignUrl: string | null;
   decidedAt: string | null;
   decidedByName: string;
   decidedAs: string | null;
@@ -288,6 +293,191 @@ export function ImageCapture({
         />
       </div>
       {error && <span className="fieldError">{error}</span>}
+    </div>
+  );
+}
+
+function SignLine({ url, caption, name }: { url: string | null; caption: string; name?: string }) {
+  return (
+    <div className="vpSignSlot">
+      <div className="vpSignInk">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {url && <img src={url} alt={`${caption} signature`} />}
+      </div>
+      <span className="vpSignCaption">
+        {caption}
+        {name && <small>{name}</small>}
+      </span>
+    </div>
+  );
+}
+
+/** The pass the visitor carries (printed by the desk). */
+export function VisitorPassCard({ pass, businessName }: { pass: VisitorPassRow; businessName: string }) {
+  const approver = pass.decidedAt && pass.status !== "REJECTED";
+  return (
+    <article className="vpPass" aria-label="Visitor pass">
+      <header className="vpPassHead">
+        <div>
+          <div className="vpPassCompany">{businessName}</div>
+          <div className="vpPassTitle">VISITOR PASS</div>
+        </div>
+        <div className="vpPassNo">{pass.passNumber}</div>
+      </header>
+      <div className="vpPassBody">
+        <VisitorAvatar url={pass.photoUrl} name={pass.visitorName} size={112} />
+        <div className="vpPassFields">
+          <div className="vpPassName">{pass.visitorName}</div>
+          {pass.companyName && <div className="vpPassSub">{pass.companyName}</div>}
+          <dl>
+            <dt>To meet</dt>
+            <dd>
+              {pass.hostName}
+              {pass.hostDepartment ? `, ${pass.hostDepartment}` : ""}
+            </dd>
+            <dt>Purpose</dt>
+            <dd>{[PURPOSE_LABELS[pass.purpose] ?? pass.purpose, pass.purposeNote].filter(Boolean).join(": ")}</dd>
+            <dt>Persons</dt>
+            <dd>{pass.personCount}</dd>
+            <dt>In</dt>
+            <dd>{fmtDateTime(pass.checkInAt)}</dd>
+            {pass.expectedOutAt && (
+              <>
+                <dt>Valid till</dt>
+                <dd>{fmtDateTime(pass.expectedOutAt)}</dd>
+              </>
+            )}
+            {pass.badgeNumber && (
+              <>
+                <dt>Badge</dt>
+                <dd>{pass.badgeNumber}</dd>
+              </>
+            )}
+          </dl>
+        </div>
+      </div>
+      <footer className="vpPassSign">
+        <SignLine url={null} caption="Visitor" />
+        <SignLine url={pass.securitySignUrl} caption="Security" name={pass.createdByName} />
+        <SignLine
+          url={approver ? pass.hostSignUrl : null}
+          caption={approver && pass.decidedAs === "DESK" ? "Approved at desk" : "Host"}
+          name={approver ? pass.decidedByName : pass.hostName}
+        />
+      </footer>
+      <div className="vpPassNote">Wear this pass at all times and return it at the gate on the way out.</div>
+    </article>
+  );
+}
+
+/** Everything recorded about the visit, as a definition list. `idProofUrl` is only present for the desk. */
+export function VisitorDetails({ pass }: { pass: VisitorPassRow }) {
+  return (
+    <dl className="vpDetails">
+      <dt>Pass no.</dt>
+      <dd className="cellMono">{pass.passNumber}</dd>
+      <dt>Status</dt>
+      <dd>
+        <VisitorStatus status={pass.status} />
+      </dd>
+      <dt>Visitor</dt>
+      <dd>{pass.visitorName}</dd>
+      <dt>Company</dt>
+      <dd>{pass.companyName || "—"}</dd>
+      <dt>Mobile</dt>
+      <dd>{pass.mobile || "—"}</dd>
+      <dt>Email</dt>
+      <dd>{pass.email || "—"}</dd>
+      <dt>Address</dt>
+      <dd>{pass.address || "—"}</dd>
+      <dt>ID proof</dt>
+      <dd>
+        {ID_PROOF_LABELS[pass.idProofType] ?? pass.idProofType} · {pass.idProofNumber || "—"}
+        {pass.idProofUrl && (
+          <>
+            {" "}
+            ·{" "}
+            <a href={pass.idProofUrl} target="_blank" rel="noreferrer" className="textLink">
+              View scan
+            </a>
+          </>
+        )}
+      </dd>
+      <dt>To meet</dt>
+      <dd>{[pass.hostName, pass.hostCode, pass.hostDepartment].filter(Boolean).join(" · ")}</dd>
+      <dt>Purpose</dt>
+      <dd>{[PURPOSE_LABELS[pass.purpose] ?? pass.purpose, pass.purposeNote].filter(Boolean).join(": ")}</dd>
+      <dt>Persons</dt>
+      <dd>
+        {pass.personCount}
+        {pass.companions ? ` (with ${pass.companions})` : ""}
+      </dd>
+      <dt>Check in</dt>
+      <dd>{fmtDateTime(pass.checkInAt)}</dd>
+      <dt>Expected out</dt>
+      <dd>{fmtDateTime(pass.expectedOutAt)}</dd>
+      <dt>Vehicle</dt>
+      <dd>{pass.vehicleNumber || "—"}</dd>
+      <dt>Belongings</dt>
+      <dd>{pass.belongings || "—"}</dd>
+      <dt>Badge</dt>
+      <dd>{pass.badgeNumber || "—"}</dd>
+      <dt>Remarks</dt>
+      <dd>{pass.remarks || "—"}</dd>
+      <dt>Entered by</dt>
+      <dd>
+        {pass.createdByName || "—"} · {fmtDateTime(pass.createdAt)}
+      </dd>
+      {pass.decidedAt && (
+        <>
+          <dt>{pass.status === "REJECTED" ? "Rejected by" : "Approved by"}</dt>
+          <dd>
+            {pass.decidedByName}
+            {pass.decidedAs === "DESK" ? " at the desk, for the host" : ""} · {fmtDateTime(pass.decidedAt)}
+            {pass.decisionNote && <div className="hrMuted">{pass.decisionNote}</div>}
+          </dd>
+        </>
+      )}
+      {pass.cancelReason && (
+        <>
+          <dt>Cancelled</dt>
+          <dd>{pass.cancelReason}</dd>
+        </>
+      )}
+      {pass.checkOutAt && (
+        <>
+          <dt>Checked out</dt>
+          <dd>
+            {fmtDateTime(pass.checkOutAt)} · {durationText(pass.checkInAt, pass.checkOutAt)} inside
+            {pass.checkOutNote && <div className="hrMuted">{pass.checkOutNote}</div>}
+          </dd>
+        </>
+      )}
+    </dl>
+  );
+}
+
+/** A reminder, for someone about to sign passes, that they have no signature yet. */
+export function SignatureReminder({ action }: { action: string }) {
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch<{ hasSignature: boolean }>("/api/auth/signature?info=1", undefined, { background: true })
+      .then((r) => !cancelled && setMissing(!r.hasSignature))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  if (!missing) return null;
+  return (
+    <div className="banner bannerInfo vpNoPrint" style={{ marginBottom: "1rem" }}>
+      <span>
+        You have no signature yet, so passes you {action} will have a blank signature line.{" "}
+        <Link href="/my-signature" className="textLink">
+          Set your signature
+        </Link>
+      </span>
     </div>
   );
 }

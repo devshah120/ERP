@@ -5,6 +5,7 @@ import { recordAudit } from "@/lib/services/auditService";
 import { detectFileType } from "@/lib/storage/service";
 import { hasPermission, type AuthContext } from "@/lib/auth/context";
 import { addColumnFilters } from "@/lib/table/serverFilters";
+import { signatureBytes } from "@/lib/auth/signature";
 import { dayRange, zonedDayStart } from "@/lib/geofence/common";
 import { Employee, WORKING_STATUSES } from "@/models/hr";
 import { User } from "@/models/User";
@@ -151,11 +152,18 @@ async function loadPass(ctx: AuthContext, id: string, hostEmployeeId?: Types.Obj
   return pass;
 }
 
-function fileUrl(id: string, kind: "photo" | "id-proof", at: Date | null | undefined) {
+function fileUrl(id: string, kind: "photo" | "id-proof" | "signature/security" | "signature/host", at: Date | null | undefined) {
   return at ? `/api/hr/visitors/${id}/${kind}?v=${new Date(at).getTime()}` : null;
 }
 
-/** A pass for screens. `forHost` leaves out the ID proof number and scan. */
+/** "XXXX XXXX 9012": enough for a host to match the card, not to copy it. */
+export function maskIdNumber(v: string): string {
+  const s = String(v ?? "").trim();
+  if (s.length <= 4) return s;
+  return s.slice(0, -4).replace(/[A-Za-z0-9]/g, "X") + s.slice(-4);
+}
+
+/** A pass for screens. `forHost` masks the ID proof number and leaves out the scan. */
 export function describePass(p: AnyDoc, opts: { forHost?: boolean } = {}) {
   const id = String(p._id);
   return {
@@ -168,9 +176,9 @@ export function describePass(p: AnyDoc, opts: { forHost?: boolean } = {}) {
     mobile: (p.mobile as string) ?? "",
     email: (p.email as string) ?? "",
     companyName: (p.companyName as string) ?? "",
-    address: opts.forHost ? "" : ((p.address as string) ?? ""),
+    address: (p.address as string) ?? "",
     idProofType: p.idProofType as string,
-    idProofNumber: opts.forHost ? "" : ((p.idProofNumber as string) ?? ""),
+    idProofNumber: opts.forHost ? maskIdNumber(p.idProofNumber) : ((p.idProofNumber as string) ?? ""),
     hostEmployeeId: String(p.hostEmployeeId),
     hostName: (p.hostName as string) ?? "",
     hostCode: (p.hostCode as string) ?? "",
@@ -189,6 +197,8 @@ export function describePass(p: AnyDoc, opts: { forHost?: boolean } = {}) {
     checkOutNote: (p.checkOutNote as string) ?? "",
     photoUrl: fileUrl(id, "photo", p.photoUpdatedAt),
     idProofUrl: opts.forHost ? null : fileUrl(id, "id-proof", p.idProofUpdatedAt),
+    securitySignUrl: fileUrl(id, "signature/security", p.securitySignedAt),
+    hostSignUrl: fileUrl(id, "signature/host", p.hostSignedAt),
     decidedAt: p.decidedAt ? new Date(p.decidedAt).toISOString() : null,
     decidedByName: (p.decidedByName as string) ?? "",
     decidedAs: (p.decidedAs as string) ?? null,
@@ -261,6 +271,8 @@ export async function createVisitorPass(ctx: AuthContext, input: CreateVisitorIn
   let pass: AnyDoc = null;
   try {
     await session.withTransaction(async () => {
+      // The desk signs the pass with whatever signature they have now.
+      const sign = await signatureBytes(ctx.businessId, ctx.userId, session);
       const passNumber = await nextHrNumber(ctx.businessId, PASS_SERIES, PASS_PREFIX, session);
       const [row] = await VisitorPass.create(
         [
@@ -292,6 +304,7 @@ export async function createVisitorPass(ctx: AuthContext, input: CreateVisitorIn
             expectedOutAt: input.expectedOutAt ? new Date(input.expectedOutAt) : null,
             photoUpdatedAt: files.photo ? now : null,
             idProofUpdatedAt: files.idProof ? now : null,
+            securitySignedAt: sign ? now : null,
             createdBy: ctx.userId,
             createdByName,
             updatedBy: ctx.userId,
@@ -302,6 +315,7 @@ export async function createVisitorPass(ctx: AuthContext, input: CreateVisitorIn
       const uploads: [VisitorFileKind, Upload][] = [
         ["PHOTO", files.photo],
         ["ID_PROOF", files.idProof],
+        ["SECURITY_SIGN", sign],
       ];
       for (const [kind, f] of uploads) {
         if (!f) continue;
@@ -356,23 +370,30 @@ export async function setVisitorFile(ctx: AuthContext, id: string, kind: Visitor
   return { url: fileUrl(String(pass._id), kind === "PHOTO" ? "photo" : "id-proof", now) };
 }
 
+const FILE_NAMES: Record<VisitorFileKind, { name: string; missing: string }> = {
+  PHOTO: { name: "photo", missing: "No photo for this visitor" },
+  ID_PROOF: { name: "id-proof", missing: "No ID proof scan for this visitor" },
+  SECURITY_SIGN: { name: "security-signature", missing: "The pass was not signed by the desk" },
+  HOST_SIGN: { name: "host-signature", missing: "The pass was not signed by the approver" },
+};
+
 /**
- * The photo or ID scan. The desk (hr-visitors.view) sees both; a host sees
- * only the photo of their own visitors.
+ * A picture on the pass. The desk (hr-visitors.view) sees all; a host sees
+ * the photo and signatures of their own visitors, never the ID scan.
  */
 export async function readVisitorFile(ctx: AuthContext, id: string, kind: VisitorFileKind) {
   let hostId: Types.ObjectId | undefined;
   if (!hasPermission(ctx, "hr-visitors.view")) {
-    if (kind !== "PHOTO" || !hasPermission(ctx, "hr-self-visitors.view")) throw AppError.forbidden("You can't see this visitor's documents");
+    if (kind === "ID_PROOF" || !hasPermission(ctx, "hr-self-visitors.view")) throw AppError.forbidden("You can't see this visitor's documents");
     hostId = (await selfEmployee(ctx))._id;
   }
   const pass = await loadPass(ctx, id, hostId);
   const doc = await VisitorFile.findOne({ businessId: ctx.businessId, passId: pass._id, kind }).select("+data").lean<AnyDoc>();
-  if (!doc) throw AppError.notFound(kind === "PHOTO" ? "No photo for this visitor" : "No ID proof scan for this visitor");
+  if (!doc) throw AppError.notFound(FILE_NAMES[kind].missing);
   const raw = doc.data as Buffer | { buffer: Buffer };
   const data = Buffer.isBuffer(raw) ? raw : Buffer.from(raw.buffer);
   const ext = doc.mimeType === "application/pdf" ? "pdf" : doc.mimeType === "image/png" ? "png" : "jpg";
-  return { data, mimeType: doc.mimeType as string, fileName: `${pass.passNumber}-${kind === "PHOTO" ? "photo" : "id-proof"}.${ext}` };
+  return { data, mimeType: doc.mimeType as string, fileName: `${pass.passNumber}-${FILE_NAMES[kind].name}.${ext}` };
 }
 
 /** Passes for the desk (all) or a host (`hostEmployeeId`), newest check-in first, with today's counts. */
@@ -443,11 +464,31 @@ async function decide(ctx: AuthContext, pass: AnyDoc, action: "approve" | "rejec
   if (action === "reject" && !note.trim()) throw AppError.badRequest("Give a reason for turning the visitor away", "REASON_REQUIRED");
   const decidedByName = await userName(ctx);
   const status = action === "approve" ? "APPROVED" : "REJECTED";
-  const res = await VisitorPass.updateOne(
-    { _id: pass._id, businessId: ctx.businessId, status: "PENDING" },
-    { $set: { status, decidedAt: new Date(), decidedBy: ctx.userId, decidedByName, decidedAs: as, decisionNote: note.trim(), updatedBy: ctx.userId }, $inc: { __v: 1 } }
-  );
-  if (res.modifiedCount !== 1) throw AppError.conflict(`${pass.passNumber} was just decided by someone else`, "PASS_NOT_PENDING");
+  const now = new Date();
+  let hostSignedAt: Date | null = null;
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      // Approving signs the pass (Host line) with the approver's signature as it is now.
+      const sign = action === "approve" ? await signatureBytes(ctx.businessId, ctx.userId, session) : null;
+      hostSignedAt = sign ? now : null;
+      const res = await VisitorPass.updateOne(
+        { _id: pass._id, businessId: ctx.businessId, status: "PENDING" },
+        { $set: { status, decidedAt: now, decidedBy: ctx.userId, decidedByName, decidedAs: as, decisionNote: note.trim(), hostSignedAt, updatedBy: ctx.userId }, $inc: { __v: 1 } },
+        { session }
+      );
+      if (res.modifiedCount !== 1) throw AppError.conflict(`${pass.passNumber} was just decided by someone else`, "PASS_NOT_PENDING");
+      if (sign) {
+        await VisitorFile.updateOne(
+          { businessId: ctx.businessId, passId: pass._id, kind: "HOST_SIGN" },
+          { $set: { mimeType: sign.mime, size: sign.bytes.length, data: sign.bytes, uploadedBy: ctx.userId } },
+          { upsert: true, session }
+        );
+      }
+    });
+  } finally {
+    await session.endSession();
+  }
   await recordAudit({
     businessId: ctx.businessId,
     userId: ctx.userId,
@@ -472,21 +513,26 @@ async function decide(ctx: AuthContext, pass: AnyDoc, action: "approve" | "rejec
       await notify(ctx.businessId, [host.userId], `Your visitor ${who} was ${verdict}`, `${decidedByName} ${verdict} ${pass.passNumber} at the desk on your behalf.${tail}`, "/hr/me/visitors");
     }
   }
-  return describePass({ ...pass, status, decidedAt: new Date(), decidedByName, decidedAs: as, decisionNote: note.trim() });
+  return { ...pass, status, decidedAt: now, decidedByName, decidedAs: as, decisionNote: note.trim(), hostSignedAt };
 }
 
 /** The host approves or rejects one of their own visitors. */
 export async function decideAsHost(ctx: AuthContext, id: string, action: "approve" | "reject", note: string) {
   const me = await selfEmployee(ctx);
   const pass = await loadPass(ctx, id, me._id);
-  const out = await decide(ctx, pass, action, note, "HOST");
-  return { ...out, idProofNumber: "", address: "", idProofUrl: null };
+  return describePass(await decide(ctx, pass, action, note, "HOST"), { forHost: true });
 }
 
 /** The desk decides for the host (hr-visitors.approve). */
 export async function decideAtDesk(ctx: AuthContext, id: string, action: "approve" | "reject", note: string) {
   const pass = await loadPass(ctx, id);
-  return decide(ctx, pass, action, note, "DESK");
+  return describePass(await decide(ctx, pass, action, note, "DESK"));
+}
+
+/** One of the signed-in host's visitors, for the details view on My Visitors. */
+export async function getMyVisitor(ctx: AuthContext, id: string) {
+  const me = await selfEmployee(ctx);
+  return describePass(await loadPass(ctx, id, me._id), { forHost: true });
 }
 
 /** The visitor left: an approved pass is closed with the time out. */

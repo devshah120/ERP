@@ -14,7 +14,7 @@ import { useAuth } from "@/app/(app)/AuthProvider";
 import { apiFetch } from "@/lib/api/client";
 import { useShortcuts } from "@/lib/shortcuts/ShortcutProvider";
 import { useTour } from "@/lib/tour/TourProvider";
-import { IconKeyboard, IconLock, IconLogout, IconSettings, IconChevronUp, IconSparkle, IconBook, IconImage } from "@/components/icons";
+import { IconKeyboard, IconLock, IconLogout, IconSettings, IconChevronUp, IconSparkle, IconBook, IconImage, IconEdit } from "@/components/icons";
 import { HEADER_THEME_BY_ID } from "@/lib/shell/headerThemes";
 import HeaderThemePicker from "./headerTheme/HeaderThemePicker";
 import { useHeaderTheme } from "./headerTheme/useHeaderTheme";
@@ -186,6 +186,16 @@ export default function UserMenu({ variant }: { variant: "sidebar" | "topbar" })
           <IconLock />
         </ListItemIcon>
         <ListItemText primary={<Typography variant="body2" sx={{ fontWeight: 500 }}>Change password</Typography>} />
+      </MenuItem>
+
+      <MenuItem component={Link} href="/my-signature" onClick={handleClose}>
+        <ListItemIcon sx={{ minWidth: 28 }}>
+          <IconEdit />
+        </ListItemIcon>
+        <ListItemText
+          primary={<Typography variant="body2" sx={{ fontWeight: 500 }}>My signature</Typography>}
+          secondary={<Typography variant="caption" color="text.secondary">Signs passes you enter or approve</Typography>}
+        />
       </MenuItem>
 
       <Divider sx={{ my: 0.5 }} />

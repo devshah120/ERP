@@ -23,7 +23,8 @@ export const VISITOR_ID_PROOFS = ["AADHAAR", "PAN", "DRIVING_LICENCE", "PASSPORT
 export const VISITOR_PURPOSES = ["MEETING", "INTERVIEW", "DELIVERY", "VENDOR", "SERVICE", "PERSONAL", "OTHER"] as const;
 /** HOST: the person being met decided. DESK: someone with hr-visitors.approve decided for them (e.g. confirmed on the phone). */
 export const VISITOR_DECIDED_AS = ["HOST", "DESK"] as const;
-export const VISITOR_FILE_KINDS = ["PHOTO", "ID_PROOF"] as const;
+/** SECURITY_SIGN / HOST_SIGN: the entering user's and the approver's signatures, copied when they signed. */
+export const VISITOR_FILE_KINDS = ["PHOTO", "ID_PROOF", "SECURITY_SIGN", "HOST_SIGN"] as const;
 export type VisitorFileKind = (typeof VISITOR_FILE_KINDS)[number];
 
 const visitorPassSchema = new Schema(
@@ -67,6 +68,9 @@ const visitorPassSchema = new Schema(
     /** When the photo / ID scan was last set; null = none. Also versions the image URL. */
     photoUpdatedAt: { type: Date, default: null },
     idProofUpdatedAt: { type: Date, default: null },
+    /** When the signatures were copied onto the pass; null = the signer had no signature. */
+    securitySignedAt: { type: Date, default: null },
+    hostSignedAt: { type: Date, default: null },
 
     decidedAt: { type: Date, default: null },
     decidedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },

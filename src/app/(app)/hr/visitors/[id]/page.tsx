@@ -10,15 +10,7 @@ import { useToast } from "@/components/ui/Toast";
 import { ErrorState, SkeletonBlock } from "@/components/ui/States";
 import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
 import { apiErrorText } from "@/components/hr/HrKit";
-import {
-  ID_PROOF_LABELS,
-  PURPOSE_LABELS,
-  VisitorAvatar,
-  VisitorStatus,
-  durationText,
-  fmtDateTime,
-  type VisitorPassRow,
-} from "@/components/hr/visitors/VisitorKit";
+import { SignatureReminder, VisitorDetails, VisitorPassCard, VisitorStatus, type VisitorPassRow } from "@/components/hr/visitors/VisitorKit";
 import VisitorActionDialog, { type VisitorAction } from "@/components/hr/visitors/VisitorActionDialog";
 import { IconArrowLeft, IconCheck, IconClose, IconLogout, IconPrint, IconUpload } from "@/components/icons";
 
@@ -129,6 +121,7 @@ export default function VisitorPassPage() {
         </div>
       </div>
 
+      {waiting && canApprove && <SignatureReminder action="approve" />}
       {pass.status === "REJECTED" && (
         <div className="banner bannerError vpNoPrint" style={{ marginBottom: "1rem" }}>
           <span>
@@ -143,53 +136,7 @@ export default function VisitorPassPage() {
       )}
 
       <div className="vpDetailLayout">
-        <article className="vpPass" aria-label="Visitor pass">
-          <header className="vpPassHead">
-            <div>
-              <div className="vpPassCompany">{me?.business?.name ?? ""}</div>
-              <div className="vpPassTitle">VISITOR PASS</div>
-            </div>
-            <div className="vpPassNo">{pass.passNumber}</div>
-          </header>
-          <div className="vpPassBody">
-            <VisitorAvatar url={pass.photoUrl} name={pass.visitorName} size={112} />
-            <div className="vpPassFields">
-              <div className="vpPassName">{pass.visitorName}</div>
-              {pass.companyName && <div className="vpPassSub">{pass.companyName}</div>}
-              <dl>
-                <dt>To meet</dt>
-                <dd>
-                  {pass.hostName}
-                  {pass.hostDepartment ? `, ${pass.hostDepartment}` : ""}
-                </dd>
-                <dt>Purpose</dt>
-                <dd>{[PURPOSE_LABELS[pass.purpose] ?? pass.purpose, pass.purposeNote].filter(Boolean).join(": ")}</dd>
-                <dt>Persons</dt>
-                <dd>{pass.personCount}</dd>
-                <dt>In</dt>
-                <dd>{fmtDateTime(pass.checkInAt)}</dd>
-                {pass.expectedOutAt && (
-                  <>
-                    <dt>Valid till</dt>
-                    <dd>{fmtDateTime(pass.expectedOutAt)}</dd>
-                  </>
-                )}
-                {pass.badgeNumber && (
-                  <>
-                    <dt>Badge</dt>
-                    <dd>{pass.badgeNumber}</dd>
-                  </>
-                )}
-              </dl>
-            </div>
-          </div>
-          <footer className="vpPassSign">
-            <span>Visitor</span>
-            <span>Security</span>
-            <span>Host</span>
-          </footer>
-          <div className="vpPassNote">Wear this pass at all times and return it at the gate on the way out.</div>
-        </article>
+        <VisitorPassCard pass={pass} businessName={me?.business?.name ?? ""} />
 
         <section className="card vpNoPrint">
           <div className="cardHeader">
@@ -198,62 +145,7 @@ export default function VisitorPassPage() {
             </h2>
           </div>
           <div className="cardBody">
-            <dl className="vpDetails">
-              <dt>Mobile</dt>
-              <dd>{pass.mobile || "—"}</dd>
-              <dt>Email</dt>
-              <dd>{pass.email || "—"}</dd>
-              <dt>Address</dt>
-              <dd>{pass.address || "—"}</dd>
-              <dt>ID proof</dt>
-              <dd>
-                {ID_PROOF_LABELS[pass.idProofType] ?? pass.idProofType} · {pass.idProofNumber || "—"}
-                {pass.idProofUrl && (
-                  <>
-                    {" "}
-                    ·{" "}
-                    <a href={pass.idProofUrl} target="_blank" rel="noreferrer" className="textLink">
-                      View scan
-                    </a>
-                  </>
-                )}
-              </dd>
-              {pass.companions && (
-                <>
-                  <dt>With</dt>
-                  <dd>{pass.companions}</dd>
-                </>
-              )}
-              <dt>Vehicle</dt>
-              <dd>{pass.vehicleNumber || "—"}</dd>
-              <dt>Belongings</dt>
-              <dd>{pass.belongings || "—"}</dd>
-              <dt>Remarks</dt>
-              <dd>{pass.remarks || "—"}</dd>
-              <dt>Entered by</dt>
-              <dd>
-                {pass.createdByName || "—"} · {fmtDateTime(pass.createdAt)}
-              </dd>
-              {pass.decidedAt && (
-                <>
-                  <dt>{pass.status === "REJECTED" ? "Rejected by" : "Approved by"}</dt>
-                  <dd>
-                    {pass.decidedByName}
-                    {pass.decidedAs === "DESK" ? " at the desk, for the host" : ""} · {fmtDateTime(pass.decidedAt)}
-                    {pass.decisionNote && <div className="hrMuted">{pass.decisionNote}</div>}
-                  </dd>
-                </>
-              )}
-              {pass.checkOutAt && (
-                <>
-                  <dt>Checked out</dt>
-                  <dd>
-                    {fmtDateTime(pass.checkOutAt)} · {durationText(pass.checkInAt, pass.checkOutAt)} inside
-                    {pass.checkOutNote && <div className="hrMuted">{pass.checkOutNote}</div>}
-                  </dd>
-                </>
-              )}
-            </dl>
+            <VisitorDetails pass={pass} />
 
             {open && canCreate && (
               <div className="vpUploadRow">

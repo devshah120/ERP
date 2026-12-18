@@ -11,7 +11,7 @@ import SearchSelect from "@/components/resource/SearchSelect";
 import { useToast } from "@/components/ui/Toast";
 import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
 import { apiErrorText } from "@/components/hr/HrKit";
-import { ID_PROOF_LABELS, ImageCapture, PURPOSE_LABELS, localInputValue, type VisitorPassRow } from "@/components/hr/visitors/VisitorKit";
+import { ID_PROOF_LABELS, ImageCapture, PURPOSE_LABELS, SignatureReminder, localInputValue, type VisitorPassRow } from "@/components/hr/visitors/VisitorKit";
 import { IconSave } from "@/components/icons";
 
 interface Host {
@@ -160,6 +160,8 @@ export default function NewVisitorPage() {
           <span>{error}</span>
         </div>
       )}
+
+      <SignatureReminder action="enter" />
 
       <div className="vpFormLayout">
         <div className="vpFormMain">

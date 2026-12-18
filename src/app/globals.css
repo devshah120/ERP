@@ -11399,7 +11399,7 @@ a.rowRemoveBtn.stAction:hover {
 .auPitch {
   margin-top: auto;
   margin-bottom: auto;
-  padding: 2rem 0;
+  padding: 1.75rem 0;
   max-width: 28rem;
 }
 
@@ -11458,9 +11458,17 @@ a.rowRemoveBtn.stAction:hover {
   color: rgba(255, 255, 255, 0.92);
 }
 
-/* floating glass cards */
+/* floating glass cards, in a row of their own under the pitch */
+.auFloats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
+}
+
 .auFloat {
-  position: absolute;
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.6rem;
@@ -11509,21 +11517,16 @@ a.rowRemoveBtn.stAction:hover {
   height: 0.95rem;
 }
 
-.auFloatActivity {
-  top: 2.4rem;
-  right: 2.2rem;
+.auFloatSales {
   animation: auFloat 7s ease-in-out infinite;
 }
 
-.auFloatSales {
-  right: 12%;
-  bottom: 30%;
+.auFloatPeople {
+  margin-top: 0.9rem;
   animation: auFloat 8s ease-in-out -3s infinite;
 }
 
-.auFloatPeople {
-  right: 38%;
-  bottom: 13%;
+.auFloatActivity {
   animation: auFloat 9s ease-in-out -5s infinite;
 }
 
@@ -11814,7 +11817,7 @@ a.rowRemoveBtn.stAction:hover {
 }
 
 @media (max-width: 1100px) {
-  .auFloatPeople {
+  .auFloatActivity {
     display: none;
   }
 }

@@ -55,31 +55,35 @@ export default function AuthLayout({
             {tagline && <p className="auTagline">{tagline}</p>}
           </div>
 
-          <div className="auFloat auFloatActivity">
-            <span className="auFloatIcon">
-              <IconCheck />
-            </span>
-            <span>
-              Payroll for <b>November</b> approved
-            </span>
-          </div>
-          <div className="auFloat auFloatSales">
-            <span className="auFloatIcon auFloatIconBlue">
-              <IconWallet />
-            </span>
-            <span>
-              <small>Sales this month</small>
-              <b className="auFloatBig">₹ 18.4L</b>
-            </span>
-          </div>
-          <div className="auFloat auFloatPeople">
-            <span className="auFloatIcon">
-              <IconUsers />
-            </span>
-            <span>
-              <small>Employees</small>
-              <b className="auFloatBig">248</b>
-            </span>
+          {/* In their own row under the text, so they never cover it */}
+          <div className="auFloats">
+            <div className="auFloat auFloatSales">
+              <span className="auFloatIcon auFloatIconBlue">
+                <IconWallet />
+              </span>
+              <span>
+                <small>Sales this month</small>
+                <b className="auFloatBig">₹ 18.4L</b>
+              </span>
+            </div>
+            <div className="auFloat auFloatPeople">
+              <span className="auFloatIcon">
+                <IconUsers />
+              </span>
+              <span>
+                <small>Attendance today</small>
+                <b className="auFloatBig">236 / 248</b>
+              </span>
+            </div>
+            <div className="auFloat auFloatActivity">
+              <span className="auFloatIcon">
+                <IconCheck />
+              </span>
+              <span>
+                <small>Payroll · November</small>
+                <b className="auFloatBig">Approved</b>
+              </span>
+            </div>
           </div>
 
           <div className="auTrust">
@@ -112,7 +116,7 @@ export default function AuthLayout({
 
 const DEFAULT_HEADLINE = ["The next-generation", "system for", "smarter business."];
 const DEFAULT_LEAD =
-  "Sales, stock, GST accounts, people and payroll in one connected workspace — quick, secure and intelligent.";
+  "Sales, stock and GST accounts with HRMS, attendance and payroll — all in one connected workspace: quick, secure and intelligent.";
 
 /** Faint orbit rings and dots behind the card, echoing the landing page. */
 function PageOrbits() {

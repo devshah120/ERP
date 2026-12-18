@@ -26,7 +26,10 @@ import "./landing.css";
  * The figures on the cards are illustrations, not data. Pure CSS animation,
  * switched off for people who prefer reduced motion.
  */
-export default function Landing() {
+export default function Landing({ returning = false }: { returning?: boolean }) {
+  // Someone signed in before: /dashboard refreshes the session, or falls back to sign-in.
+  const signInHref = returning ? "/dashboard" : "/login";
+  const signInLabel = returning ? "Open workspace" : "Sign in";
   return (
     <div className="lp">
       <header className="lpNav">
@@ -39,8 +42,8 @@ export default function Landing() {
           <a href="#start">Get started</a>
         </nav>
         <div className="lpNavActions">
-          <Link href="/login" className="lpBtn lpBtnGhost lpBtnSm">
-            Sign in
+          <Link href={signInHref} className="lpBtn lpBtnGhost lpBtnSm">
+            {signInLabel}
           </Link>
           <Link href="/register" className="lpBtn lpBtnDark lpBtnSm">
             Start free
@@ -65,8 +68,8 @@ export default function Landing() {
           <Link href="/register" className="lpBtn lpBtnDark">
             Begin building <IconArrowRight />
           </Link>
-          <Link href="/login" className="lpBtn lpBtnGhost">
-            Sign in to workspace
+          <Link href={signInHref} className="lpBtn lpBtnGhost">
+            {returning ? signInLabel : "Sign in to workspace"}
           </Link>
         </div>
 
@@ -201,8 +204,8 @@ export default function Landing() {
           <Link href="/register" className="lpBtn lpBtnLight">
             Register your business <IconArrowRight />
           </Link>
-          <Link href="/login" className="lpBtn lpBtnOutlineLight">
-            Sign in
+          <Link href={signInHref} className="lpBtn lpBtnOutlineLight">
+            {signInLabel}
           </Link>
         </div>
       </section>

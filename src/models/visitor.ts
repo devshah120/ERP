@@ -39,7 +39,12 @@ const visitorPassSchema = new Schema(
     mobile: { type: String, default: "", trim: true },
     email: { type: String, default: "", trim: true },
     companyName: { type: String, default: "", trim: true },
+    /** Street / area; the rest of the address in its own fields. */
     address: { type: String, default: "", trim: true },
+    city: { type: String, default: "", trim: true },
+    state: { type: String, default: "", trim: true },
+    pincode: { type: String, default: "", trim: true },
+    country: { type: String, default: "", trim: true },
     idProofType: { type: String, enum: VISITOR_ID_PROOFS, required: true },
     idProofNumber: { type: String, default: "", trim: true },
 

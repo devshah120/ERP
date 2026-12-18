@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api/client";
+import { GST_STATES } from "@/lib/gst/states";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
 import Select from "@/components/ui/Select";
@@ -27,7 +28,7 @@ interface Lookup {
   found: boolean;
   visits?: number;
   lastVisitAt?: string;
-  visitor?: { firstName: string; lastName: string; email: string; companyName: string; address: string; idProofType: string; idProofNumber: string };
+  visitor?: { firstName: string; lastName: string; email: string; companyName: string; address: string; city: string; state: string; pincode: string; country: string; idProofType: string; idProofNumber: string };
 }
 
 const EMPTY = {
@@ -37,6 +38,10 @@ const EMPTY = {
   companyName: "",
   email: "",
   address: "",
+  city: "",
+  state: "",
+  pincode: "",
+  country: "India",
   idProofType: "AADHAAR",
   idProofNumber: "",
   hostEmployeeId: "",
@@ -99,7 +104,7 @@ export default function NewVisitorPage() {
   function applyLastVisit() {
     const v = lookup?.visitor;
     if (!v) return;
-    setForm((f) => ({ ...f, firstName: v.firstName, lastName: v.lastName, email: v.email, companyName: v.companyName, address: v.address, idProofType: v.idProofType, idProofNumber: v.idProofNumber }));
+    setForm((f) => ({ ...f, firstName: v.firstName, lastName: v.lastName, email: v.email, companyName: v.companyName, address: v.address, city: v.city, state: v.state, pincode: v.pincode, country: v.country || f.country, idProofType: v.idProofType, idProofNumber: v.idProofNumber }));
     setLookup({ found: false });
   }
 
@@ -202,17 +207,11 @@ export default function NewVisitorPage() {
                   <label htmlFor="vp-last">Last name</label>
                   <input id="vp-last" className="input" value={form.lastName} onChange={(e) => set("lastName", e.target.value)} />
                 </div>
-                <div className="field">
+                <div className="field fieldSpanFull">
                   <label htmlFor="vp-email">
                     Email<span className="hint"> · optional</span>
                   </label>
                   <input id="vp-email" className="input" type="email" value={form.email} onChange={(e) => set("email", e.target.value)} />
-                </div>
-                <div className="field">
-                  <label htmlFor="vp-address">
-                    Address<span className="hint"> · optional</span>
-                  </label>
-                  <input id="vp-address" className="input" value={form.address} onChange={(e) => set("address", e.target.value)} />
                 </div>
                 <div className="field">
                   <label htmlFor="vp-idtype">ID proof *</label>
@@ -227,6 +226,43 @@ export default function NewVisitorPage() {
                 <div className="field">
                   <label htmlFor="vp-idno">ID proof number *</label>
                   <input id="vp-idno" className="input" value={form.idProofNumber} onChange={(e) => set("idProofNumber", e.target.value)} placeholder="As printed on the card" />
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="cardHeader">
+              <h2 className="cardTitle" style={{ margin: 0 }}>
+                Address <span className="hint">· optional</span>
+              </h2>
+            </div>
+            <div className="cardBody">
+              <div className="formGrid">
+                <div className="field fieldSpanFull">
+                  <label htmlFor="vp-address">Address</label>
+                  <textarea id="vp-address" className="input" rows={2} value={form.address} onChange={(e) => set("address", e.target.value)} placeholder="House / flat no., street, area, landmark" />
+                </div>
+                <div className="field">
+                  <label htmlFor="vp-city">City</label>
+                  <input id="vp-city" className="input" value={form.city} onChange={(e) => set("city", e.target.value)} placeholder="Ahmedabad" />
+                </div>
+                <div className="field">
+                  <label htmlFor="vp-state">State</label>
+                  <input id="vp-state" className="input" list="vp-state-list" value={form.state} onChange={(e) => set("state", e.target.value)} placeholder="Choose or type" autoComplete="off" />
+                  <datalist id="vp-state-list">
+                    {GST_STATES.filter((s) => s.code !== "97").map((s) => (
+                      <option key={s.code} value={s.name} />
+                    ))}
+                  </datalist>
+                </div>
+                <div className="field">
+                  <label htmlFor="vp-pin">PIN code</label>
+                  <input id="vp-pin" className="input" inputMode="numeric" maxLength={12} value={form.pincode} onChange={(e) => set("pincode", e.target.value)} placeholder="380001" />
+                </div>
+                <div className="field">
+                  <label htmlFor="vp-country">Country</label>
+                  <input id="vp-country" className="input" value={form.country} onChange={(e) => set("country", e.target.value)} />
                 </div>
               </div>
             </div>

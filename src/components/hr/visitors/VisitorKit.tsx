@@ -59,6 +59,11 @@ export interface VisitorPassRow {
   email: string;
   companyName: string;
   address: string;
+  city: string;
+  state: string;
+  pincode: string;
+  country: string;
+  fullAddress: string;
   idProofType: string;
   idProofNumber: string;
   hostEmployeeId: string;
@@ -389,7 +394,7 @@ export function VisitorDetails({ pass }: { pass: VisitorPassRow }) {
       <dt>Email</dt>
       <dd>{pass.email || "—"}</dd>
       <dt>Address</dt>
-      <dd>{pass.address || "—"}</dd>
+      <dd>{pass.fullAddress || "—"}</dd>
       <dt>ID proof</dt>
       <dd>
         {ID_PROOF_LABELS[pass.idProofType] ?? pass.idProofType} · {pass.idProofNumber || "—"}

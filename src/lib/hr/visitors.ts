@@ -51,6 +51,16 @@ export const createVisitorSchema = z
     email: z.union([z.literal(""), z.string().trim().email("Enter a valid email")]).optional().default(""),
     companyName: z.string().trim().max(150).optional().default(""),
     address: z.string().trim().max(300).optional().default(""),
+    city: z.string().trim().max(80).optional().default(""),
+    state: z.string().trim().max(80).optional().default(""),
+    pincode: z
+      .string()
+      .trim()
+      .max(12)
+      .refine((v) => v === "" || /^[A-Za-z0-9\s-]{3,12}$/.test(v), "Enter a valid PIN / postal code")
+      .optional()
+      .default(""),
+    country: z.string().trim().max(80).optional().default(""),
     idProofType: z.enum(VISITOR_ID_PROOFS, { message: "Choose the ID proof shown" }),
     idProofNumber: z.string().trim().min(1, "Enter the ID proof number").max(40),
     hostEmployeeId: objectId,
@@ -177,6 +187,12 @@ export function describePass(p: AnyDoc, opts: { forHost?: boolean } = {}) {
     email: (p.email as string) ?? "",
     companyName: (p.companyName as string) ?? "",
     address: (p.address as string) ?? "",
+    city: (p.city as string) ?? "",
+    state: (p.state as string) ?? "",
+    pincode: (p.pincode as string) ?? "",
+    country: (p.country as string) ?? "",
+    /** Street, city, state, PIN and country on one line. */
+    fullAddress: [p.address, p.city, [p.state, p.pincode].filter(Boolean).join(" "), p.country].map((x) => String(x ?? "").trim()).filter(Boolean).join(", "),
     idProofType: p.idProofType as string,
     idProofNumber: opts.forHost ? maskIdNumber(p.idProofNumber) : ((p.idProofNumber as string) ?? ""),
     hostEmployeeId: String(p.hostEmployeeId),
@@ -250,6 +266,10 @@ export async function lookupVisitor(ctx: AuthContext, mobile: string) {
       email: (last.email as string) ?? "",
       companyName: (last.companyName as string) ?? "",
       address: (last.address as string) ?? "",
+      city: (last.city as string) ?? "",
+      state: (last.state as string) ?? "",
+      pincode: (last.pincode as string) ?? "",
+      country: (last.country as string) ?? "",
       idProofType: last.idProofType as string,
       idProofNumber: (last.idProofNumber as string) ?? "",
     },
@@ -286,6 +306,10 @@ export async function createVisitorPass(ctx: AuthContext, input: CreateVisitorIn
             email: input.email,
             companyName: input.companyName,
             address: input.address,
+            city: input.city,
+            state: input.state,
+            pincode: input.pincode,
+            country: input.country,
             idProofType: input.idProofType,
             idProofNumber: input.idProofNumber,
             hostEmployeeId: host._id,
@@ -411,7 +435,7 @@ export async function listVisitorPasses(ctx: AuthContext, params: z.infer<typeof
   }
   if (params.query) {
     const rx = { $regex: escapeRegex(params.query), $options: "i" };
-    filter.$or = [{ passNumber: rx }, { firstName: rx }, { lastName: rx }, { mobile: rx }, { companyName: rx }, { hostName: rx }, { hostCode: rx }, { vehicleNumber: rx }, { badgeNumber: rx }];
+    filter.$or = [{ passNumber: rx }, { firstName: rx }, { lastName: rx }, { mobile: rx }, { companyName: rx }, { city: rx }, { hostName: rx }, { hostCode: rx }, { vehicleNumber: rx }, { badgeNumber: rx }];
   }
   await addColumnFilters(filter, opts.columns, {
     passNumber: {},

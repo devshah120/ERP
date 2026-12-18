@@ -433,6 +433,44 @@ export async function lastEventAt(businessId: Types.ObjectId): Promise<Date | nu
 const geoCache = new Map<string, { at: number; value: unknown }>();
 let lastGeocodeAt = 0;
 
+/** One request a second at most to the public geocoder, also when many ask at once. */
+async function geocoderSlot() {
+  const at = Math.max(Date.now(), lastGeocodeAt + 1100);
+  lastGeocodeAt = at;
+  await new Promise((r) => setTimeout(r, at - Date.now()));
+}
+
+/** The address at a point, "" when it can't be found (the caller shows the coordinates). */
+export async function reverseGeocode(lat: number, lng: number): Promise<string> {
+  const getJson = async (url: URL) => {
+    try {
+      const res = await fetch(url, {
+        headers: { "User-Agent": process.env.GEOCODER_USER_AGENT || "NEXORA-Geofencing/1.0", Accept: "application/json", "Accept-Language": "en" },
+        signal: AbortSignal.timeout(8000),
+      });
+      return res.ok ? ((await res.json()) as AnyDoc) : null;
+    } catch {
+      return null;
+    }
+  };
+  const googleKey = process.env.GOOGLE_MAPS_API_KEY;
+  if (googleKey) {
+    const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
+    url.searchParams.set("latlng", `${lat},${lng}`);
+    url.searchParams.set("key", googleKey);
+    url.searchParams.set("language", "en");
+    const found = (await getJson(url))?.results?.[0]?.formatted_address;
+    if (found) return String(found);
+  }
+  await geocoderSlot();
+  const url = new URL((process.env.GEOCODER_URL || "https://nominatim.openstreetmap.org/search").replace(/search\/?$/, "reverse"));
+  url.searchParams.set("lat", String(lat));
+  url.searchParams.set("lon", String(lng));
+  url.searchParams.set("format", "jsonv2");
+  if (process.env.GEOCODER_EMAIL) url.searchParams.set("email", process.env.GEOCODER_EMAIL);
+  return String((await getJson(url))?.display_name ?? "");
+}
+
 async function googleGeocode(q: string, apiKey: string) {
   const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
   url.searchParams.set("address", q);
@@ -473,9 +511,7 @@ export async function geocode(query: string) {
       return value;
     }
   }
-  const wait = lastGeocodeAt + 1100 - Date.now();
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-  lastGeocodeAt = Date.now();
+  await geocoderSlot();
   const base = process.env.GEOCODER_URL || "https://nominatim.openstreetmap.org/search";
   const url = new URL(base);
   url.searchParams.set("q", q);

@@ -15,6 +15,7 @@ import ConfirmDialog from "@/components/table/ConfirmDialog";
 import { MonthPicker, WEEKDAY_SHORT, minutesLabel, MONTH_NAMES, HALF_DAY_MARKS, markValue, readMark, halfText, otherHalfOf } from "@/components/hr/HrKit";
 import { IconCheck, IconChevronLeft, IconChevronRight, IconSave } from "@/components/icons";
 import Select from "@/components/ui/Select";
+import PunchPlace, { type Place } from "@/components/hr/PunchPlace";
 import AttendanceImportButton from "@/components/hr/AttendanceImportButton";
 import AttendanceResetButton from "@/components/hr/AttendanceResetButton";
 
@@ -27,7 +28,7 @@ interface Day {
   shift?: string | null;
   employed: boolean;
   suggested: string;
-  record: { status: string; checkIn: string; checkOut: string; workedMinutes: number; lateMinutes: number; notes: string; source: string; fromLeave: boolean; presentHalf?: string } | null;
+  record: { status: string; checkIn: string; checkOut: string; workedMinutes: number; lateMinutes: number; notes: string; source: string; fromLeave: boolean; presentHalf?: string; id: string; checkInPlace: Place | null; checkOutPlace: Place | null } | null;
 }
 
 interface Sheet {
@@ -415,9 +416,11 @@ export default function EmployeeMonthAttendancePage() {
                     </td>
                     <td>
                       <input type="time" className="input attTime" value={dr.checkIn} disabled={locked || !working} onChange={(e) => setDraft(d.date, { checkIn: e.target.value })} aria-label={`Check in on ${d.date}`} />
+                      {d.record?.checkIn && <PunchPlace key={`${d.record.id}-in`} recordId={d.record.id} which="in" place={d.record.checkInPlace} selfPunch={d.record.source === "SELF"} />}
                     </td>
                     <td>
                       <input type="time" className="input attTime" value={dr.checkOut} disabled={locked || !working} onChange={(e) => setDraft(d.date, { checkOut: e.target.value })} aria-label={`Check out on ${d.date}`} />
+                      {d.record?.checkOut && <PunchPlace key={`${d.record.id}-out`} recordId={d.record.id} which="out" place={d.record.checkOutPlace} selfPunch={d.record.source === "SELF"} />}
                     </td>
                     <td className="numCell">{minutesLabel(d.record?.workedMinutes ?? 0)}</td>
                     <td className="numCell">{d.record?.lateMinutes ? <span style={{ color: "var(--warning)" }}>{minutesLabel(d.record.lateMinutes)}</span> : "—"}</td>

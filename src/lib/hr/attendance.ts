@@ -28,6 +28,7 @@ import { holdForApproval } from "@/lib/approvals/service";
 import type { HeldResult } from "@/lib/approvals/catalog";
 import { attendancePolicy, monthRules, roundingOf, roundPunch, clockGap, assertHalfDayAllowed, assertMarkingDatesAllowed, dayStatusFromHours, type ShiftRounding } from "./attendancePolicy";
 import { monthPenalties } from "./attendancePenalties";
+import { placeDto, punchPlace, type PunchLocation } from "./punchLocation";
 import { monthsOf, payrollLockFor, monthLocks } from "./payrollLocks";
 import { offRuns, sandwichable, SANDWICH_LOOKBACK_DAYS, type SandwichKinds, type SandwichState } from "./sandwich";
 
@@ -409,6 +410,9 @@ export async function dailySheet(ctx: AuthContext, dateStr: string) {
       locked: locks.isLocked(e._id),
       record: rec
         ? {
+            id: String(rec._id),
+            checkInPlace: placeDto(rec.checkIn, rec.checkInLocation),
+            checkOutPlace: placeDto(rec.checkOut, rec.checkOutLocation),
             status: rec.status,
             checkIn: rec.checkIn ?? "",
             checkOut: rec.checkOut ?? "",
@@ -653,6 +657,9 @@ export async function employeeMonthSheet(ctx: AuthContext, query: z.infer<typeof
         suggested: kind === "HOLIDAY" ? "HOLIDAY" : kind === "WEEKLY_OFF" ? "WEEKLY_OFF" : "PRESENT",
         record: rec
           ? {
+              id: String(rec._id),
+              checkInPlace: placeDto(rec.checkIn, rec.checkInLocation),
+              checkOutPlace: placeDto(rec.checkOut, rec.checkOutLocation),
               status: rec.status as string,
               checkIn: (rec.checkIn as string) ?? "",
               checkOut: (rec.checkOut as string) ?? "",
@@ -919,8 +926,9 @@ export function withinCloseWindow(checkIn: string | undefined | null, now: strin
  * was missed, unless Attendance Settings turn "Start each day with a fresh In
  * punch" off: then a punch soon enough after yesterday's open check-in closes it.
  */
-export async function punch(ctx: AuthContext) {
+export async function punch(ctx: AuthContext, location?: PunchLocation) {
   const emp = await selfEmployee(ctx);
+  const place = await punchPlace(ctx.businessId, location);
   const tz = await businessTimeZone(ctx.businessId);
   const date = todayIn(tz);
   const now = nowTimeIn(tz);
@@ -938,7 +946,7 @@ export async function punch(ctx: AuthContext) {
       const times = computeTimes(yShift, open.checkIn, now, rounding);
       const status = open.leaveApplicationId ? open.status : dayStatusFromHours(policy, statusFromHours(yShift, times.workedMinutes));
       const presentHalf = open.leaveApplicationId ? open.presentHalf : status === "HALF_DAY" ? halfFromTimes(yShift, open.checkIn, now) : "";
-      open.set({ checkOut: now, ...times, status, presentHalf, updatedBy: ctx.userId });
+      open.set({ checkOut: now, checkOutLocation: place, ...times, status, presentHalf, updatedBy: ctx.userId });
       await open.save();
       return { action: "CHECK_OUT" as const, time: now, date: dayKey(day), workedMinutes: times.workedMinutes, status };
     }
@@ -957,7 +965,7 @@ export async function punch(ctx: AuthContext) {
     await Attendance.updateOne(
       { businessId: ctx.businessId, employeeId: emp._id, date },
       {
-        $set: { status: rec?.status === "HALF_DAY" ? "HALF_DAY" : "PRESENT", checkIn: now, checkOut: "", ...times, source: "SELF", updatedBy: ctx.userId },
+        $set: { status: rec?.status === "HALF_DAY" ? "HALF_DAY" : "PRESENT", checkIn: now, checkOut: "", checkInLocation: place, checkOutLocation: null, ...times, source: "SELF", updatedBy: ctx.userId },
         $setOnInsert: { createdBy: ctx.userId, leaveApplicationId: null, leaveIsPaid: true, notes: "" },
       },
       { upsert: true }
@@ -972,7 +980,7 @@ export async function punch(ctx: AuthContext) {
   const status = rec.leaveApplicationId ? rec.status : dayStatusFromHours(policy, statusFromHours(shift, times.workedMinutes));
   // A half-day leave keeps the half it leaves free; otherwise the punches say which half was worked.
   const presentHalf = rec.leaveApplicationId ? rec.presentHalf : status === "HALF_DAY" ? halfFromTimes(shift, rec.checkIn, now) : "";
-  rec.set({ checkOut: now, ...times, status, presentHalf, updatedBy: ctx.userId });
+  rec.set({ checkOut: now, checkOutLocation: place, ...times, status, presentHalf, updatedBy: ctx.userId });
   await rec.save();
   return { action: "CHECK_OUT" as const, time: now, date: dayKey(date), workedMinutes: times.workedMinutes, status };
 }

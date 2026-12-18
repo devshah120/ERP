@@ -936,6 +936,18 @@ export const ATTENDANCE_SOURCES = ["MANUAL", "SELF", "LEAVE", "REQUEST"] as cons
 export const DAY_HALVES = ["FIRST", "SECOND"] as const;
 export type DayHalf = (typeof DAY_HALVES)[number];
 
+/** Where a check-in / check-out was made (`src/lib/hr/punchLocation.ts`). */
+const punchPlaceSchema = new Schema(
+  {
+    latitude: { type: Number, required: true },
+    longitude: { type: Number, required: true },
+    accuracy: { type: Number, default: null },
+    site: { type: String, default: "" },
+    address: { type: String, default: "" },
+  },
+  { _id: false }
+);
+
 /** One row per employee per day. `date` is stored as UTC midnight of the calendar day. */
 const attendanceSchema = new Schema(
   {
@@ -946,6 +958,8 @@ const attendanceSchema = new Schema(
     /** "HH:mm" local times, as entered or punched. */
     checkIn: { type: String, default: "" },
     checkOut: { type: String, default: "" },
+    checkInLocation: { type: punchPlaceSchema, default: null },
+    checkOutLocation: { type: punchPlaceSchema, default: null },
     workedMinutes: { type: Number, default: 0 },
     lateMinutes: { type: Number, default: 0 },
     /** Minutes the check-out was before the shift's end (0 for days recorded before this was kept). */

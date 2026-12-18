@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import mongoose, { Types } from "mongoose";
 
@@ -207,9 +207,33 @@ describe("HRMS sold from the admin portal (real replica set, real transactions)"
     expect([...p.permissions].sort()).toEqual(["hr-self-advances.view", "hr-self-attendance.view", "hr-self-claims.view", "hr-self-geofence.view", "hr-self-leave.view", "hr-self-payslips.view", "hr-self-team.view", "hr-self.view"]);
     const self = { ...ctx, userId: new Types.ObjectId(p.sub), roleId: new Types.ObjectId(p.roleId), permissions: p.permissions };
 
-    expect((await punch(self)).action).toBe("CHECK_IN");
-    expect((await punch(self)).action).toBe("CHECK_OUT");
+    const at = { latitude: 19.076, longitude: 72.8777, accuracy: 12 };
+    await expect(punch(self, { ...at, mocked: true })).rejects.toMatchObject({ code: "MOCK_LOCATION" });
+    expect((await punch(self, at)).action).toBe("CHECK_IN");
+    expect((await punch(self, { ...at, latitude: 19.2 })).action).toBe("CHECK_OUT");
     await expect(punch(self)).rejects.toMatchObject({ code: "ALREADY_CHECKED_OUT" });
+
+    // HR reads both places on the daily sheet; the address is looked up once, then kept.
+    const { dailySheet } = await import("@/lib/hr/attendance");
+    const { punchAddress } = await import("@/lib/hr/punchLocation");
+    const { Attendance } = await import("@/models/hr");
+    const day = (await Attendance.findOne({ businessId, employeeId: emp.ravi }).sort({ date: -1 }).lean<{ date: Date }>())!.date.toISOString().slice(0, 10);
+    const record = async () => (await dailySheet(ctx, day)).rows.find((r) => r.employeeId === String(emp.ravi))!.record!;
+    const rec = await record();
+    expect(rec.checkInPlace).toMatchObject({ latitude: 19.076, longitude: 72.8777, accuracy: 12, address: "" });
+    expect(rec.checkOutPlace).toMatchObject({ latitude: 19.2 });
+    const lookup = vi.fn(async () => new Response(JSON.stringify({ display_name: "Andheri East, Mumbai" })));
+    vi.stubGlobal("fetch", lookup);
+    vi.stubEnv("GOOGLE_MAPS_API_KEY", "");
+    try {
+      expect(await punchAddress(ctx, rec.id, "in")).toEqual({ address: "Andheri East, Mumbai" });
+      expect(await punchAddress(ctx, rec.id, "in")).toEqual({ address: "Andheri East, Mumbai" });
+      expect(lookup).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+    expect((await record()).checkInPlace?.address).toBe("Andheri East, Mumbai");
   });
 
   let runId: string;

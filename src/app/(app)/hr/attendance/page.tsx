@@ -15,6 +15,7 @@ import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
 import { fmtDate, todayKey, minutesLabel, HALF_DAY_MARKS, markValue, readMark, halfText, otherHalfOf } from "@/components/hr/HrKit";
 import { IconChevronLeft, IconChevronRight, IconCheck, IconSave } from "@/components/icons";
 import Select from "@/components/ui/Select";
+import PunchPlace, { type Place } from "@/components/hr/PunchPlace";
 import AttendanceImportButton from "@/components/hr/AttendanceImportButton";
 
 interface SheetRow {
@@ -28,7 +29,7 @@ interface SheetRow {
   suggested: string;
   /** Their payroll for the month is approved or paid (payroll can be approved department by department). */
   locked?: boolean;
-  record: { status: string; checkIn: string; checkOut: string; workedMinutes: number; lateMinutes: number; notes: string; source: string; fromLeave: boolean; presentHalf?: string } | null;
+  record: { status: string; checkIn: string; checkOut: string; workedMinutes: number; lateMinutes: number; notes: string; source: string; fromLeave: boolean; presentHalf?: string; id: string; checkInPlace: Place | null; checkOutPlace: Place | null } | null;
 }
 
 interface Sheet {
@@ -306,9 +307,11 @@ export default function DailyAttendancePage() {
                   </td>
                   <td>
                     <input type="time" className="input attTime" value={d.checkIn} disabled={locked || !working} onChange={(e) => setDraft(r.employeeId, { checkIn: e.target.value })} aria-label="Check in" />
+                    {r.record?.checkIn && <PunchPlace key={`${r.record.id}-in`} recordId={r.record.id} which="in" place={r.record.checkInPlace} selfPunch={r.record.source === "SELF"} />}
                   </td>
                   <td>
                     <input type="time" className="input attTime" value={d.checkOut} disabled={locked || !working} onChange={(e) => setDraft(r.employeeId, { checkOut: e.target.value })} aria-label="Check out" />
+                    {r.record?.checkOut && <PunchPlace key={`${r.record.id}-out`} recordId={r.record.id} which="out" place={r.record.checkOutPlace} selfPunch={r.record.source === "SELF"} />}
                   </td>
                   <td className="numCell">{minutesLabel(r.record?.workedMinutes ?? 0)}</td>
                   <td className="numCell">{r.record?.lateMinutes ? <span style={{ color: "var(--warning)" }}>{minutesLabel(r.record.lateMinutes)}</span> : "—"}</td>

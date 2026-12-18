@@ -160,7 +160,7 @@ const notificationSchema = new Schema(
   {
     businessId: { type: Schema.Types.ObjectId, ref: "Business", required: true },
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
-    kind: { type: String, enum: ["APPROVAL_PENDING", "APPROVAL_DECIDED", "APPROVAL_COMMENT", "GEOFENCE_ALERT"], required: true },
+    kind: { type: String, enum: ["APPROVAL_PENDING", "APPROVAL_DECIDED", "APPROVAL_COMMENT", "GEOFENCE_ALERT", "VISITOR"], required: true },
     title: { type: String, required: true },
     body: { type: String, default: "" },
     href: { type: String, default: "" },

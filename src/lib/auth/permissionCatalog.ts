@@ -341,6 +341,14 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     ],
   },
   {
+    label: "HR · Visitor management",
+    modules: [
+      // create: record a visitor at the gate; approve: decide for the host (e.g. confirmed on the phone);
+      // checkout: record that they left; cancel: void a pass still waiting for the host.
+      m("hr-visitors", "Visitor passes (security desk)", ["view", "create", "approve", "checkout", "cancel"]),
+    ],
+  },
+  {
     label: "HR · Letters",
     modules: [
       m("hr-letter-templates", "Letter templates"),
@@ -362,6 +370,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-self-advances", "My advances", VIEW),
       m("hr-self-team", "Team approvals (for managers)", VIEW),
       m("hr-self-geofence", "My location & geofences (NEXORA app)", VIEW),
+      m("hr-self-visitors", "My visitors (approve visitor passes)", VIEW),
     ],
   },
   {
@@ -430,7 +439,7 @@ export function isSelfServiceKey(key: string): boolean {
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 18;
+export const PERMISSIONS_VERSION = 19;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
 export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
@@ -680,6 +689,11 @@ function legacyGrantsV18(): Record<string, string[]> {
   };
 }
 
+/** Version 19: My Visitors (approving visitor passes), for every employee portal login. */
+function legacyGrantsV19(): Record<string, string[]> {
+  return { "hr-self-visitors.view": ["hr-self.view"] };
+}
+
 /**
  * Grants per catalog version. A role is given only the grants of versions
  * newer than its own, so a right revoked after an earlier upgrade is never
@@ -704,6 +718,7 @@ export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<s
   16: legacyGrantsV16(),
   17: legacyGrantsV17(),
   18: legacyGrantsV18(),
+  19: legacyGrantsV19(),
 };
 
 /** Every legacy grant of every version (new key → old keys). */

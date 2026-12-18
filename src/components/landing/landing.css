@@ -1,0 +1,708 @@
+/* Public landing page (src/components/landing/Landing.tsx). Everything is scoped under .lp. */
+
+.lp {
+  --lp-ink: #0b1020;
+  --lp-text: #3b4256;
+  --lp-muted: #6b7280;
+  --lp-blue: #3b6cf6;
+  --lp-navy: #0f1a3a;
+  --lp-amber: #fcd34d;
+  --lp-card: rgba(255, 255, 255, 0.92);
+  --lp-shadow: 0 18px 40px -18px rgba(15, 26, 58, 0.35), 0 2px 6px rgba(15, 26, 58, 0.06);
+  min-height: 100vh;
+  color: var(--lp-ink);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  background:
+    radial-gradient(1200px 600px at 50% 70%, #e8eefb 0%, rgba(232, 238, 251, 0) 70%),
+    linear-gradient(180deg, #ffffff 0%, #f5f7fc 60%, #eef2fa 100%);
+  overflow-x: hidden;
+}
+
+.lp a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ---- Top bar ---- */
+.lpNav {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  padding: 0.9rem clamp(1rem, 4vw, 3rem);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(15, 26, 58, 0.06);
+}
+
+.lpBrand {
+  font-size: 1.1rem;
+}
+
+.lpNavLinks {
+  display: flex;
+  gap: 1.75rem;
+  margin: 0 auto;
+  font-size: 0.92rem;
+  color: var(--lp-text);
+}
+
+.lpNavLinks a:hover {
+  color: var(--lp-ink);
+}
+
+.lpNavActions {
+  display: flex;
+  gap: 0.6rem;
+}
+
+/* ---- Buttons ---- */
+.lpBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.85rem 1.5rem;
+  border-radius: 999px;
+  font-size: 0.95rem;
+  font-weight: 500;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+  white-space: nowrap;
+}
+
+.lpBtn svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.lpBtn:hover {
+  transform: translateY(-1px);
+}
+
+.lpBtnSm {
+  padding: 0.55rem 1.1rem;
+  font-size: 0.88rem;
+}
+
+.lp .lpBtnDark {
+  color: #fff;
+  background: linear-gradient(180deg, #1b2547 0%, #0b1020 100%);
+  box-shadow: 0 10px 24px -10px rgba(11, 16, 32, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.lpBtnGhost {
+  background: #fff;
+  border: 1px solid rgba(15, 26, 58, 0.18);
+}
+
+.lpBtnGhost:hover {
+  border-color: rgba(15, 26, 58, 0.4);
+}
+
+.lp .lpBtnLight {
+  color: var(--lp-navy);
+  background: #fff;
+}
+
+.lp .lpBtnOutlineLight {
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+}
+
+/* ---- Hero ---- */
+.lpHero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: clamp(3rem, 7vw, 5.5rem) 1.25rem 0;
+}
+
+.lpEyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--lp-blue);
+  background: rgba(59, 108, 246, 0.08);
+  border: 1px solid rgba(59, 108, 246, 0.18);
+}
+
+.lpDot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--lp-blue);
+  box-shadow: 0 0 0 0 rgba(59, 108, 246, 0.6);
+  animation: lpPing 2s infinite;
+}
+
+.lpTitle {
+  margin: 1.4rem 0 0;
+  font-size: clamp(2.4rem, 6.2vw, 4.6rem);
+  line-height: 1.05;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+
+.lpGradText {
+  background: linear-gradient(90deg, #1e50eb 0%, #00a3ff 55%, #1e50eb 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: lpShine 6s linear infinite;
+}
+
+.lpLead {
+  max-width: 36rem;
+  margin: 1.4rem 0 0;
+  font-size: clamp(1rem, 1.5vw, 1.1rem);
+  line-height: 1.6;
+  color: var(--lp-text);
+}
+
+.lpCtas {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+
+/* ---- Globe stage ---- */
+.lpStage {
+  position: relative;
+  width: min(100%, 72rem);
+  height: clamp(22rem, 44vw, 33rem);
+  margin-top: 2.5rem;
+  pointer-events: none;
+}
+
+.lpGlobe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.lpCityDot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lpTwinkle 3.2s ease-in-out infinite;
+}
+
+.lpCard {
+  position: absolute;
+  z-index: 2;
+  padding: 0.85rem 1rem;
+  border-radius: 1rem;
+  text-align: left;
+  background: var(--lp-card);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: var(--lp-shadow);
+  font-size: 0.8rem;
+}
+
+.lpCardLabel {
+  font-size: 0.75rem;
+  color: var(--lp-muted);
+}
+
+.lpBig {
+  font-size: 1.6rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.lpBig small {
+  font-size: 0.7rem;
+  margin-left: 0.2rem;
+}
+
+.lpSmall {
+  font-size: 0.72rem;
+}
+
+.lpMuted {
+  color: var(--lp-muted);
+}
+
+.lpBlue {
+  color: var(--lp-blue);
+}
+
+.lpUp {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  color: var(--lp-blue);
+  font-weight: 600;
+}
+
+.lpUp svg {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+/* Activity card (top left) */
+.lpActivity {
+  top: -2%;
+  left: 8%;
+  width: 15rem;
+  transform: rotate(4deg);
+  display: grid;
+  gap: 0.6rem;
+}
+
+.lpActRow {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  line-height: 1.25;
+}
+
+.lpActIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 1.7rem;
+  height: 1.7rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.45rem;
+}
+
+.lpActIcon svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.lpTone-amber {
+  background: var(--lp-amber);
+  color: #3b2a00;
+}
+
+/* Employees card (left) */
+.lpUsers {
+  top: 36%;
+  left: 2%;
+  width: 9rem;
+  transform: rotate(10deg);
+}
+
+.lpBar {
+  height: 4px;
+  margin: 0.45rem 0 0.6rem;
+  border-radius: 4px;
+  background: #e5e9f4;
+  overflow: hidden;
+}
+
+.lpBar span {
+  display: block;
+  height: 100%;
+  background: var(--lp-blue);
+  border-radius: 4px;
+}
+
+/* Sales card (centre) */
+.lpProfit {
+  top: 40%;
+  left: 50%;
+  margin-left: -6.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 13rem;
+  z-index: 3;
+}
+
+.lpProfitIcon {
+  display: inline-flex;
+  width: 2.6rem;
+  height: 2.6rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(135deg, #5b7cfa, #3b4fe0);
+  box-shadow: 0 8px 18px -6px rgba(59, 79, 224, 0.7);
+}
+
+.lpProfitIcon svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+
+/* Chart card (centre, lower) */
+.lpChart {
+  top: 61%;
+  left: 50%;
+  margin-left: -8.5rem;
+  width: 17rem;
+  transform: rotate(3deg);
+}
+
+.lpChartHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.lpPill {
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  color: var(--lp-muted);
+  background: #eef1f8;
+}
+
+.lpSpark {
+  display: block;
+  width: 100%;
+  margin-top: 0.3rem;
+}
+
+/* Analytics card (top right) */
+.lpAnalytics {
+  top: 2%;
+  right: 8%;
+  width: 11rem;
+}
+
+.lpBars {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.4rem;
+  height: 4.6rem;
+  margin-top: 0.5rem;
+  border-bottom: 1px dashed #cbd2e1;
+}
+
+.lpBars span {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.35rem;
+  font-size: 0.6rem;
+  font-weight: 600;
+  color: #3b2a00;
+  background: var(--lp-amber);
+}
+
+/* Collected card (right) */
+.lpGained {
+  top: 52%;
+  right: 3%;
+  width: 11.5rem;
+  transform: rotate(-12deg);
+}
+
+/* Floating motion, applied on top of each card's own rotation */
+.lpFloatA {
+  animation: lpFloat 7s ease-in-out infinite;
+}
+
+.lpFloatB {
+  animation: lpFloat 8s ease-in-out -2s infinite;
+}
+
+.lpFloatC {
+  animation: lpFloat 9s ease-in-out -4s infinite;
+}
+
+/* ---- Module strip ---- */
+.lpStrip {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-around;
+  gap: 1.25rem 2rem;
+  width: min(100%, 64rem);
+  margin-top: -3.5rem;
+  padding: 1.4rem 2rem;
+  border-radius: 1.25rem;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: var(--lp-shadow);
+  scroll-margin-top: 6rem;
+}
+
+.lpStripItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: #5b6478;
+  letter-spacing: -0.01em;
+}
+
+.lpStripItem svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--lp-blue);
+}
+
+/* ---- Features ---- */
+.lpSection {
+  width: min(100% - 2.5rem, 72rem);
+  margin: 0 auto;
+  padding: clamp(4rem, 9vw, 7rem) 0 3rem;
+  scroll-margin-top: 4rem;
+}
+
+.lpSectionHead {
+  max-width: 40rem;
+  margin: 0 auto 3rem;
+  text-align: center;
+}
+
+.lpSectionHead h2,
+.lpFinal h2 {
+  margin: 1rem 0 0.75rem;
+  font-size: clamp(1.8rem, 3.6vw, 2.7rem);
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.lpSectionHead p {
+  margin: 0;
+  color: var(--lp-text);
+  line-height: 1.6;
+}
+
+.lpGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 1.25rem;
+}
+
+.lpFeature {
+  padding: 1.6rem;
+  border-radius: 1.25rem;
+  background: #fff;
+  border: 1px solid rgba(15, 26, 58, 0.07);
+  box-shadow: 0 1px 2px rgba(15, 26, 58, 0.04);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.lpFeature:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--lp-shadow);
+}
+
+.lpFeatureIcon {
+  display: inline-flex;
+  width: 2.75rem;
+  height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.8rem;
+  color: var(--lp-blue);
+  background: linear-gradient(135deg, rgba(59, 108, 246, 0.14), rgba(0, 163, 255, 0.1));
+}
+
+.lpFeatureIcon svg {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
+.lpFeature h3 {
+  margin: 1.1rem 0 0.5rem;
+  font-size: 1.1rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.lpFeature p {
+  margin: 0;
+  font-size: 0.93rem;
+  line-height: 1.6;
+  color: var(--lp-text);
+}
+
+/* ---- Stats band ---- */
+.lpBand {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 1.5rem;
+  width: min(100% - 2.5rem, 72rem);
+  margin: 1rem auto 0;
+  padding: 2rem;
+  border-radius: 1.25rem;
+  text-align: center;
+  background: #fff;
+  border: 1px solid rgba(15, 26, 58, 0.07);
+}
+
+.lpBandValue {
+  font-size: 1.7rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  background: linear-gradient(90deg, #1e50eb, #00a3ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.lpBandLabel {
+  margin-top: 0.3rem;
+  font-size: 0.88rem;
+  color: var(--lp-muted);
+}
+
+/* ---- Closing CTA ---- */
+.lpFinal {
+  position: relative;
+  width: min(100% - 2.5rem, 72rem);
+  margin: clamp(4rem, 8vw, 6rem) auto 0;
+  padding: clamp(3rem, 6vw, 4.5rem) 1.5rem;
+  border-radius: 1.75rem;
+  text-align: center;
+  color: #fff;
+  background:
+    radial-gradient(600px 300px at 80% 0%, rgba(0, 163, 255, 0.45), transparent 70%),
+    radial-gradient(500px 300px at 10% 100%, rgba(30, 80, 235, 0.55), transparent 70%),
+    linear-gradient(135deg, #0b1020 0%, #13224f 100%);
+  overflow: hidden;
+  scroll-margin-top: 5rem;
+}
+
+.lpFinal p {
+  max-width: 34rem;
+  margin: 0 auto;
+  color: rgba(255, 255, 255, 0.78);
+  line-height: 1.6;
+}
+
+/* ---- Footer ---- */
+.lpFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: min(100% - 2.5rem, 72rem);
+  margin: 0 auto;
+  padding: 2.5rem 0;
+  font-size: 0.85rem;
+  color: var(--lp-muted);
+}
+
+/* ---- Motion ---- */
+@keyframes lpFloat {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -10px;
+  }
+}
+
+@keyframes lpTwinkle {
+  0%,
+  100% {
+    opacity: 0.35;
+    scale: 0.7;
+  }
+  50% {
+    opacity: 1;
+    scale: 1.15;
+  }
+}
+
+@keyframes lpPing {
+  0% {
+    box-shadow: 0 0 0 0 rgba(59, 108, 246, 0.55);
+  }
+  80%,
+  100% {
+    box-shadow: 0 0 0 8px rgba(59, 108, 246, 0);
+  }
+}
+
+@keyframes lpShine {
+  to {
+    background-position: 200% center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp *,
+  .lp *::before,
+  .lp *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---- Smaller screens ---- */
+@media (max-width: 900px) {
+  .lpNavLinks {
+    display: none;
+  }
+
+  .lpNavActions {
+    margin-left: auto;
+  }
+
+  .lpActivity,
+  .lpAnalytics {
+    display: none;
+  }
+
+  .lpUsers {
+    top: 6%;
+  }
+
+  .lpGained {
+    top: 8%;
+  }
+}
+
+@media (max-width: 600px) {
+  .lpUsers,
+  .lpGained {
+    display: none;
+  }
+
+  .lpStage {
+    height: 20rem;
+  }
+
+  .lpProfit {
+    top: 28%;
+  }
+
+  .lpChart {
+    top: 52%;
+  }
+
+  .lpStrip {
+    margin-top: -2rem;
+    padding: 1.1rem;
+  }
+
+  .lpStripItem {
+    font-size: 0.9rem;
+  }
+
+  .lpNavActions .lpBtnGhost {
+    display: none;
+  }
+}

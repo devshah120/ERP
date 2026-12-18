@@ -19390,3 +19390,242 @@ td .badge svg {
   font-size: 0.75rem;
   color: var(--text-secondary);
 }
+
+/* ==================================================================
+   Visitor passes (/hr/visitors, /hr/me/visitors)
+   ================================================================== */
+
+.vpWho {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.vpAvatar {
+  border-radius: var(--radius-full);
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.vpAvatarEmpty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  font-weight: 700;
+}
+
+.vpOverstay {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.vpFormLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  gap: 1rem;
+  align-items: start;
+}
+
+.vpFormMain,
+.vpFormSide {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+@media (max-width: 960px) {
+  .vpFormLayout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.vpCapture {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.vpCaptureLabel {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.vpCaptureFrame {
+  aspect-ratio: 4 / 3;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-subtle);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.vpCaptureMedia {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.vpCaptureEmpty {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--text-tertiary);
+  font-size: 0.8125rem;
+  padding: 0 0.75rem;
+  text-align: center;
+  word-break: break-all;
+}
+
+.vpCaptureActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.vpDetailLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 26rem) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .vpDetailLayout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.vpPass {
+  background: var(--surface);
+  border: 2px solid var(--text);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-xs);
+}
+
+.vpPassHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  background: var(--text);
+  color: var(--text-inverse);
+}
+
+.vpPassCompany {
+  font-size: 0.75rem;
+  opacity: 0.85;
+}
+
+.vpPassTitle {
+  font-size: 1.125rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.vpPassNo {
+  font-family: var(--font-mono, monospace);
+  font-weight: 700;
+  font-size: 0.9375rem;
+}
+
+.vpPassBody {
+  display: flex;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.vpPassBody .vpAvatar {
+  border-radius: var(--radius);
+}
+
+.vpPassFields {
+  min-width: 0;
+  flex: 1;
+}
+
+.vpPassName {
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.vpPassSub {
+  color: var(--text-secondary);
+  margin-bottom: 0.5rem;
+}
+
+.vpPassFields dl,
+.vpDetails {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0.5rem 0 0;
+  font-size: 0.8125rem;
+}
+
+.vpPassFields dt,
+.vpDetails dt {
+  color: var(--text-secondary);
+}
+
+.vpPassFields dd,
+.vpDetails dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.vpPassSign {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+  padding: 2rem 1rem 0.5rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.vpPassSign span {
+  border-top: 1px solid var(--border-strong);
+  padding-top: 0.25rem;
+}
+
+.vpPassNote {
+  font-size: 0.6875rem;
+  color: var(--text-tertiary);
+  text-align: center;
+  padding: 0 1rem 0.75rem;
+}
+
+.vpUploadRow {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 1rem;
+}
+
+@media print {
+  .vpNoPrint {
+    display: none !important;
+  }
+
+  .vpDetailLayout {
+    display: block;
+  }
+
+  .vpPass {
+    width: 95mm;
+    box-shadow: none;
+    break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

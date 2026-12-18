@@ -103,6 +103,7 @@ export const NAV_SECTIONS: NavSection[] = [
           { href: "/hr/me/claims", label: "My Claims", enabled: true, keywords: "expense claim reimbursement bills" },
           { href: "/hr/me/advances", label: "My Advances", enabled: true, keywords: "salary advance loan request emi" },
           { href: "/hr/me/team", label: "Team Approvals", enabled: true, keywords: "approve team leave attendance correction manager direct reports" },
+          { href: "/hr/me/visitors", label: "My Visitors", enabled: true, isNew: true, keywords: "visitor guest gate pass approve meet security" },
         ],
       },
       {
@@ -235,6 +236,15 @@ export const NAV_SECTIONS: NavSection[] = [
           { href: "/hr-assets", label: "Asset Register", enabled: true, createHref: "/hr-assets/new", keywords: "asset register master laptop phone serial value import" },
           { href: "/hr/assets/allocation", label: "Asset Allocation", enabled: true, keywords: "allocate issue give asset employee laptop handover" },
           { href: "/hr/assets/return", label: "Return Assets", enabled: true, keywords: "return asset take back lost damaged recovery exit" },
+        ],
+      },
+      {
+        key: "hr-visitors",
+        label: "Visitor Management",
+        keywords: "visitor gate pass security guest reception front desk",
+        icon: IconShield,
+        children: [
+          { href: "/hr/visitors", label: "Visitor Passes", enabled: true, isNew: true, createHref: "/hr/visitors/new", keywords: "visitor pass gate entry security check in check out guest register badge id proof" },
         ],
       },
       {
@@ -743,6 +753,8 @@ const ROUTE_PERMISSIONS: Record<string, string> = {
   "/hr/me/claims": "hr-self-claims.view",
   "/hr/me/advances": "hr-self-advances.view",
   "/hr/me/team": "hr-self-team.view",
+  "/hr/me/visitors": "hr-self-visitors.view",
+  "/hr/visitors": "hr-visitors.view",
   "/hr/employees": "hr-employee-directory.view",
   "/hr/employees/tree": "hr-org-tree.view",
   "/hr-employees": "hr-employees.view",
@@ -903,6 +915,7 @@ const CREATE_PERMISSIONS: Record<string, string> = {
   "/hr/loans/new": "hr-loans.create",
   "/hr/geofencing/fences/new": "hr-geofences.create",
   "/hr/claims/new": "hr-claims.create",
+  "/hr/visitors/new": "hr-visitors.create",
   "/hr-contractors/new": "hr-contractors.create",
   "/hr-contract-workers/new": "hr-contract-workers.create",
   "/hr-labour-incentive-matrices/new": "hr-labour-incentive-matrices.create",

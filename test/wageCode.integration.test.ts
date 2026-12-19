@@ -37,6 +37,14 @@ describe("Code on Wages registers (real replica set)", () => {
     return body.data;
   };
   const row = (r: Any, code: string) => r.rows.find((x: Any) => x.employeeCode === code);
+  const file = async (key: string, qs: string) => {
+    const { NextRequest } = await import("next/server");
+    const { GET } = await import("@/app/api/hr/reports/[report]/route");
+    const { ACCESS_TOKEN_COOKIE } = await import("@/lib/auth/cookies");
+    const res = await GET(new NextRequest(`http://localhost/api/hr/reports/${key}?${qs}`, { headers: { cookie: `${ACCESS_TOKEN_COOKIE}=${token}` } }), { params: Promise.resolve({ report: key }) } as Any);
+    expect(res.status, key).toBe(200);
+    return { type: res.headers.get("content-type"), bytes: Buffer.from(await res.arrayBuffer()) };
+  };
 
   it("sets up an approved and paid October 2026 payroll", async () => {
     const { provisionWorkspace } = await import("@/lib/services/provisioningService");
@@ -86,6 +94,10 @@ describe("Code on Wages registers (real replica set)", () => {
       status: "RETURNED", returnedOn: day("2026-10-12"), outcome: "LOST", recoveryAmount: "25000", returnNotes: "Left in a cab; heard on 14-10-2026",
     });
     await OvertimeSetting.create({ businessId, code: "OT-LOW", name: "Low OT", rateMultiplier: "1.5" });
+    const { HrFine } = await import("@/models/fines");
+    // Asha's fine, heard; Ravi's damage deduction, never heard.
+    await HrFine.create({ businessId, code: "FIN-1", type: "FINE", employeeId: emp.asha, offenceDate: day("2026-10-03"), particulars: "Smoking in the store", showCauseGiven: true, heardInPresenceOf: "Supervisor Rao", wageYear: 2026, wageMonth: 10, amount: "1000" });
+    await HrFine.create({ businessId, code: "FIN-2", type: "DAMAGE_LOSS", employeeId: emp.ravi, offenceDate: day("2026-10-08"), particulars: "Broke a weighing scale", showCauseGiven: false, wageYear: 2026, wageMonth: 10, amount: "3000", instalments: 2 });
 
     await createRun(ctx, createRunSchema.parse({ year: 2026, month: 10 }));
     const run = await PayrollRun.findOne({ businessId, year: 2026, month: 10 }).lean<Any>();
@@ -125,11 +137,73 @@ describe("Code on Wages registers (real replica set)", () => {
     expect(r.issues.map((i: Any) => i.message).join(" ")).toContain("Low OT (1.50×)");
   });
 
-  it("records the lost asset and the instalments the 50% cap needs", async () => {
+  it("lists damage deductions and the lost asset with the instalments the 50% cap needs", async () => {
     const r = await data("damage-loss-register", "year=2026&fy=1");
+    expect(r.rows).toHaveLength(2);
+    const entered = r.rows.find((x: Any) => x.source === "Fines & damage master");
+    expect([entered.particulars, entered.showCause, entered.recovery]).toEqual(["Broke a weighing scale", "No", "3000.00"]);
+    expect(entered.remarks).toContain("No show cause");
+    const lost = r.rows.find((x: Any) => x.source === "Asset return");
+    expect([lost.recovery, lost.minInstalments]).toEqual(["25000.00", 3]);
+    expect(lost.particulars).toContain("Lost: LAP-1 Laptop");
+    expect(r.issues[0].message).toContain("show-cause");
+  });
+
+  it("puts the month's fines on the register of fines and checks the 3% cap", async () => {
+    const r = await data("fines-register", "year=2026&month=10");
     expect(r.rows).toHaveLength(1);
-    expect([r.rows[0].outcome, r.rows[0].recovery, r.rows[0].monthlyWages, r.rows[0].minInstalments]).toEqual(["Lost", "25000.00", "20000.00", 3]);
-    expect(r.rows[0].check).toContain("instalments");
+    const asha = row(r, "E-ASHA");
+    expect([asha.act, asha.showCause, asha.heardBy, asha.amount, asha.father]).toEqual(["Smoking in the store", "Y", "Supervisor Rao", "1000.00", "Mohan"]);
+    expect(asha.wagePeriod).toBe("October 2026: Rs. 15000.00");
+    expect(asha.remarks).toContain("over 3%");
+  });
+
+  it("keeps the advance on Form IV with every instalment recovered", async () => {
+    const r = await data("advance-register", "year=2026&fy=1");
+    const kiran = row(r, "E-KIRAN");
+    expect([kiran.amount, kiran.instalments, kiran.repaid, kiran.balance, kiran.purpose]).toEqual(["18000.00", 2, "8600.00", "9400.00", "Family"]);
+    expect(kiran.instalmentsRecovered).toBe("October 2026: 8600.00");
+    expect(r.columns.map((c: Any) => c.key)).toEqual(["sl", "employeeCode", "name", "father", "designation", "issueDate", "amount", "purpose", "instalments", "instalmentsRecovered", "repaid", "balance", "remarks"]);
+  });
+
+  it("builds the muster roll and the month's summaries", async () => {
+    const m = await data("muster-roll", "year=2026&month=10");
+    expect(m.rows).toHaveLength(3);
+    expect(m.columns.filter((c: Any) => /^d\d+$/.test(c.key))).toHaveLength(31);
+    expect(row(m, "E-ASHA").payable).toBe(31);
+    const c = await data("company-monthwise-summary", "year=2026&fy=1");
+    const oct = c.rows.find((x: Any) => x.month === "October 2026");
+    expect([oct.employees, oct.gross]).toEqual([3, "45000.00"]);
+    const dept = await data("department-summary", "year=2026&month=10");
+    expect([dept.rows[0].department, dept.rows[0].employees]).toEqual(["Production", 3]);
+    const g = await data("gender-summary", "year=2026&month=10");
+    expect([g.totals.female, g.totals.notgiven]).toEqual(["1", "2"]);
+    const ctc = await data("ctc-report", "");
+    expect(row(ctc, "E-ASHA").gross).toBe("15000.00");
+  });
+
+  it("prints a register in its form's layout and the salary TDS certificates", async () => {
+    const fines = await file("fines-register", "year=2026&month=10&format=pdf");
+    expect(fines.type).toBe("application/pdf");
+    expect(fines.bytes.subarray(0, 5).toString()).toBe("%PDF-");
+    const empty = await file("overtime-register", "year=2026&month=10&format=pdf");
+    expect(empty.bytes.length).toBeGreaterThan(1000);
+    const form130 = await file("form-16", "year=2026&fy=1&format=pdf");
+    expect(form130.bytes.subarray(0, 5).toString()).toBe("%PDF-");
+  });
+
+  it("prints the payslip as the Form XVI wage slip", async () => {
+    const { Payslip } = await import("@/models/hr");
+    const { getPayslip } = await import("@/lib/hr/payroll");
+    const { renderPayslipsPdf } = await import("@/lib/hr/payslipPdf");
+    const { payslipPdfOptions } = await import("@/lib/hr/payslipPdfOptions");
+    const ctx: Any = { businessId, permissions: ["*"], products: ["HRMS"] };
+    const slip = await Payslip.findOne({ businessId, employeeId: emp.asha }).lean<Any>();
+    const printable = await getPayslip(ctx, String(slip._id), { self: false });
+    const opts = await payslipPdfOptions(businessId, [printable]);
+    expect(opts.employees?.get("E-ASHA")?.fatherName).toBe("Mohan");
+    const pdf = await renderPayslipsPdf([printable], "slip", opts);
+    expect(Buffer.from(pdf).subarray(0, 5).toString()).toBe("%PDF-");
   });
 
   it("returns an empty overtime register when nobody worked overtime", async () => {

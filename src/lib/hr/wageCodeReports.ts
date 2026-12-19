@@ -1,9 +1,10 @@
 import Decimal from "decimal.js";
 import { AssetAllocation, Employee, HrAsset, OvertimeSetting } from "@/models/hr";
+import { HrFine } from "@/models/fines";
 import type { AuthContext } from "@/lib/auth/context";
 import type { HrReportPayload } from "./reportCatalog";
 import { dayKey, toDay } from "./calendar";
-import { monthLabel, type AnyDoc } from "./common";
+import { employeeLabels, monthLabel, type AnyDoc } from "./common";
 import { monthPayroll } from "./payrollRange";
 import { overtimeCalculation } from "./overtime";
 import { structureGross } from "./salaryStructureMath";
@@ -416,75 +417,203 @@ export async function damageLossRegister(ctx: AuthContext, year: number, financi
   const start = financial ? new Date(Date.UTC(year, 3, 1)) : new Date(Date.UTC(year, 0, 1));
   const end = financial ? new Date(Date.UTC(year + 1, 2, 31)) : new Date(Date.UTC(year, 11, 31));
   const label = financial ? `FY ${year}-${String((year + 1) % 100).padStart(2, "0")}` : String(year);
-  const rowsRaw = await AssetAllocation.find({
-    businessId: ctx.businessId,
-    status: "RETURNED",
-    returnedOn: { $gte: start, $lte: end },
-    $or: [{ outcome: { $in: ["DAMAGED", "LOST"] } }, { recoveryAmount: { $gt: 0 } }],
-  }).sort({ returnedOn: 1 }).lean<AnyDoc[]>();
-  const [assets, emps] = await Promise.all([
-    HrAsset.find({ businessId: ctx.businessId, _id: { $in: rowsRaw.map((r) => r.assetId) } }, { assetTag: 1, name: 1, serialNumber: 1 }).lean<AnyDoc[]>(),
-    Employee.find({ businessId: ctx.businessId, _id: { $in: rowsRaw.map((r) => r.employeeId) } }, { employeeCode: 1, name: 1, basic: 1, hra: 1, conveyance: 1, specialAllowance: 1, otherAllowance: 1, extraHeads: 1 }).lean<AnyDoc[]>(),
+  const fromIndex = start.getUTCFullYear() * 12 + start.getUTCMonth();
+  const toIndex = end.getUTCFullYear() * 12 + end.getUTCMonth();
+  const [returns, entered] = await Promise.all([
+    AssetAllocation.find({
+      businessId: ctx.businessId,
+      status: "RETURNED",
+      returnedOn: { $gte: start, $lte: end },
+      $or: [{ outcome: { $in: ["DAMAGED", "LOST"] } }, { recoveryAmount: { $gt: 0 } }],
+    })
+      .sort({ returnedOn: 1 })
+      .lean<AnyDoc[]>(),
+    HrFine.find({ businessId: ctx.businessId, deletedAt: null, status: { $ne: "INACTIVE" }, type: "DAMAGE_LOSS" }).sort({ offenceDate: 1 }).lean<AnyDoc[]>(),
   ]);
+  const deductions = entered.filter((f) => {
+    const i = f.wageYear * 12 + f.wageMonth - 1;
+    return i >= fromIndex && i <= toIndex;
+  });
+  const [assets, emps] = await Promise.all([
+    HrAsset.find({ businessId: ctx.businessId, _id: { $in: returns.map((r) => r.assetId) } }, { assetTag: 1, name: 1, serialNumber: 1 }).lean<AnyDoc[]>(),
+    Employee.find(
+      { businessId: ctx.businessId, _id: { $in: [...returns, ...deductions].map((r) => r.employeeId) } },
+      { employeeCode: 1, name: 1, fatherOrSpouseName: 1, basic: 1, hra: 1, conveyance: 1, specialAllowance: 1, otherAllowance: 1, extraHeads: 1 }
+    ).lean<AnyDoc[]>(),
+  ]);
+  const labels = await employeeLabels(ctx.businessId, emps.map((e) => e._id));
   const assetBy = new Map(assets.map((a) => [String(a._id), a]));
   const empBy = new Map(emps.map((e) => [String(e._id), e]));
-  const rows = rowsRaw.map((r, i) => {
-    const a = assetBy.get(String(r.assetId));
-    const e = empBy.get(String(r.employeeId));
-    const recovery = d(r.recoveryAmount);
+  const who = (id: unknown) => {
+    const e = empBy.get(String(id));
+    const l = labels.get(String(id));
+    return { e, employeeCode: e?.employeeCode ?? "", name: e?.name ?? "", father: e?.fatherOrSpouseName ?? "", designation: [l?.designation, l?.department].filter(Boolean).join(" / ") };
+  };
+  const capCheck = (e: AnyDoc | undefined, recovery: Decimal, instalments: number) => {
     const wages = e ? structureGross(e) : ZERO;
     const cap = wages.times(DEDUCTION_CAP_PERCENT).dividedBy(100);
-    const instalments = recovery.gt(0) && cap.gt(0) ? recovery.dividedBy(cap).ceil().toNumber() : recovery.gt(0) ? 1 : 0;
-    return {
-      sl: i + 1,
-      allocationNumber: r.allocationNumber,
-      employeeCode: e?.employeeCode ?? "",
-      name: e?.name ?? "",
-      asset: a ? `${a.assetTag} · ${a.name}` : "",
-      serialNumber: a?.serialNumber ?? "",
-      allocatedOn: fmt(r.allocatedOn),
-      returnedOn: fmt(r.returnedOn),
-      outcome: r.outcome === "LOST" ? "Lost" : r.outcome === "DAMAGED" ? "Damaged" : "Returned",
-      condition: r.conditionAtReturn ?? "",
-      particulars: r.returnNotes ?? "",
-      recovery: money(recovery),
-      monthlyWages: money(wages),
-      minInstalments: instalments,
-      check: recovery.gt(cap) && cap.gt(0) ? `Over ${DEDUCTION_CAP_PERCENT}% of a month's wages: recover in instalments` : recovery.gt(0) ? "Within one month's cap" : "No recovery",
-    };
+    const minInstalments = recovery.gt(0) && cap.gt(0) ? recovery.dividedBy(cap).ceil().toNumber() : recovery.gt(0) ? 1 : 0;
+    return { wages, minInstalments, over: cap.gt(0) && recovery.dividedBy(Math.max(1, instalments)).gt(cap) };
+  };
+
+  const raw = [
+    ...deductions.map((f) => {
+      const p = who(f.employeeId);
+      const recovery = d(f.amount);
+      const c = capCheck(p.e, recovery, f.instalments ?? 1);
+      return {
+        sortKey: dayKey(toDay(f.offenceDate)),
+        source: "Fines & damage master",
+        reference: f.code,
+        ...p,
+        particulars: f.particulars ?? "",
+        damageDate: fmt(f.offenceDate),
+        showCause: f.showCauseGiven ? `Yes${f.showCauseDate ? `, heard ${fmt(f.showCauseDate).split("-").reverse().join("-")}` : ""}` : "No",
+        heardBy: f.heardInPresenceOf ?? "",
+        recovery: money(recovery),
+        instalments: [`${f.instalments ?? 1} instalment(s)`, f.recoveryDetails, f.realisedOn ? `last on ${fmt(f.realisedOn).split("-").reverse().join("-")}` : ""].filter(Boolean).join("; "),
+        minInstalments: c.minInstalments,
+        remarks: [f.remarks, f.showCauseGiven ? "" : "No show cause recorded: not deductible", c.over ? `An instalment is over ${DEDUCTION_CAP_PERCENT}% of a month's wages` : "", f.realisedOn ? "Recovered" : "Pending"].filter(Boolean).join("; "),
+      };
+    }),
+    ...returns.map((r) => {
+      const a = assetBy.get(String(r.assetId));
+      const p = who(r.employeeId);
+      const recovery = d(r.recoveryAmount);
+      const c = capCheck(p.e, recovery, 1);
+      const outcome = r.outcome === "LOST" ? "Lost" : r.outcome === "DAMAGED" ? "Damaged" : "Returned";
+      return {
+        sortKey: dayKey(toDay(r.returnedOn)),
+        source: "Asset return",
+        reference: r.allocationNumber,
+        ...p,
+        particulars: [`${outcome}: ${a ? `${a.assetTag} ${a.name}` : "asset"}${a?.serialNumber ? ` (S/N ${a.serialNumber})` : ""}`, r.conditionAtReturn, r.returnNotes].filter(Boolean).join("; "),
+        damageDate: fmt(r.returnedOn),
+        showCause: "",
+        heardBy: "",
+        recovery: money(recovery),
+        instalments: recovery.gt(0) ? `At least ${c.minInstalments} instalment(s)` : "",
+        minInstalments: c.minInstalments,
+        remarks: recovery.gt(0) ? `Record the show-cause hearing in Fines & Damage Deductions before deducting${c.minInstalments > 1 ? `; over ${DEDUCTION_CAP_PERCENT}% of a month's wages` : ""}` : "NIL recovery",
+      };
+    }),
+  ].sort((x, y) => x.sortKey.localeCompare(y.sortKey));
+  const rows = raw.map((r, i) => {
+    const { sortKey, e, ...shown } = r;
+    void sortKey;
+    void e;
+    return { sl: i + 1, ...shown };
   });
   const totals = sumKeys(rows, ["recovery"]);
-  const noProof = rows.filter((r) => d(r.recovery).gt(0) && r.particulars.trim().length < 3);
+  const unheard = deductions.filter((f) => !f.showCauseGiven).length;
   return {
-    title: `Damage or Loss Register ${label}`,
-    filterNote: `Code on Wages, 2019 (Sec. 18, 21). Assets returned damaged or lost, or charged a recovery, in the period. A recovery may only cover goods expressly entrusted to the employee and lost or damaged by their neglect or default, after they were heard; with all other deductions it may not exceed ${DEDUCTION_CAP_PERCENT}% of a month's wages, so larger amounts are spread over instalments (minimum instalments at the current monthly wages shown).`,
+    title: `Register of Deductions for Damage or Loss ${label}`,
+    filterNote: `Code on Wages, 2019 (Sec. 18, 21). Deductions entered in Fines & Damage Deductions (type “Damage or loss”) for wage periods in ${label}, and assets returned damaged or lost or charged a recovery. A deduction only for goods expressly entrusted to the employee and lost or damaged by their neglect or default, after they were heard; with all other deductions it may not exceed ${DEDUCTION_CAP_PERCENT}% of a month's wages, so larger amounts are recovered in instalments.`,
     columns: [
-      { key: "sl", label: "Sl.", type: "number" },
-      { key: "allocationNumber", label: "Allocation no." },
-      { key: "employeeCode", label: "Emp. code" },
-      { key: "name", label: "Name" },
-      { key: "asset", label: "Asset entrusted" },
-      { key: "serialNumber", label: "Serial no." },
-      { key: "allocatedOn", label: "Entrusted on", type: "date" },
-      { key: "returnedOn", label: "Returned / reported on", type: "date" },
-      { key: "outcome", label: "Damage or loss" },
-      { key: "condition", label: "Condition" },
-      { key: "particulars", label: "Particulars (negligence / hearing)" },
-      { key: "recovery", label: "Amount to recover", type: "money" },
-      { key: "monthlyWages", label: "Monthly wages", type: "money" },
-      { key: "minInstalments", label: "Min. instalments", type: "number" },
-      { key: "check", label: "Check" },
+      { key: "sl", label: "Sl. no.", type: "number" },
+      { key: "employeeCode", label: "Employee ID" },
+      { key: "name", label: "Name of employee" },
+      { key: "father", label: "Father's / husband's name" },
+      { key: "designation", label: "Designation / department" },
+      { key: "particulars", label: "Particulars of damage or loss" },
+      { key: "damageDate", label: "Date of damage or loss", type: "date" },
+      { key: "showCause", label: "Whether show cause given and explanation heard" },
+      { key: "heardBy", label: "Name of person in whose presence explanation heard" },
+      { key: "recovery", label: "Amount of deduction imposed (Rs.)", type: "money" },
+      { key: "instalments", label: "No. of instalments / dates of recovery" },
+      { key: "remarks", label: "Remarks" },
     ],
     rows,
     totals,
     summary: [
       { label: "Cases", value: String(rows.length), of: "count" },
-      { label: "To recover", value: totals.recovery, of: "sum:recovery" },
+      { label: "Deductions imposed", value: totals.recovery, of: "sum:recovery" },
     ],
-    filters: [{ key: "outcome", label: "Damage or loss" }, { key: "check", label: "Check" }],
-    issues: noProof.length
-      ? [{ level: "warning", message: `${noProof.length} recovery(ies) have no particulars: note on the return what was lost or damaged, the employee's neglect and that they were heard, before deducting.` }]
-      : [],
+    filters: [{ key: "source", label: "Source", values: ["Fines & damage master", "Asset return"] }],
+    issues: unheard ? [{ level: "warning", message: `${unheard} deduction(s) have no show-cause hearing recorded. Sec. 21 allows a deduction only after the employee was given an opportunity of showing cause.` }] : [],
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Register of fines                                                   */
+/* ------------------------------------------------------------------ */
+
+/** Register of fines (Sec. 19) for a wage period, from Fines & Damage Deductions (type Fine). */
+export async function finesRegister(ctx: AuthContext, year: number, month: number): Promise<HrReportPayload> {
+  const fines = await HrFine.find({ businessId: ctx.businessId, deletedAt: null, status: { $ne: "INACTIVE" }, type: "FINE", wageYear: year, wageMonth: month }).sort({ offenceDate: 1, code: 1 }).lean<AnyDoc[]>();
+  const ids = fines.map((f) => f.employeeId);
+  const [emps, labels, payroll] = await Promise.all([
+    Employee.find({ businessId: ctx.businessId, _id: { $in: ids } }, { employeeCode: 1, name: 1, fatherOrSpouseName: 1, dateOfBirth: 1 }).lean<AnyDoc[]>(),
+    employeeLabels(ctx.businessId, ids),
+    monthPayroll(ctx.businessId, year, month),
+  ]);
+  const empBy = new Map(emps.map((e) => [String(e._id), e]));
+  const grossBy = new Map<string, Decimal>();
+  for (const s of payroll.slips) grossBy.set(String(s.employeeId), (grossBy.get(String(s.employeeId)) ?? ZERO).plus(d(s.grossEarnings)));
+  const period = monthLabel(month, year);
+  const totalBy = new Map<string, Decimal>();
+  for (const f of fines) totalBy.set(String(f.employeeId), (totalBy.get(String(f.employeeId)) ?? ZERO).plus(d(f.amount)));
+  const rows = fines.map((f, i) => {
+    const id = String(f.employeeId);
+    const e = empBy.get(id);
+    const l = labels.get(id);
+    const wages = d(f.wagesPayable).gt(0) ? d(f.wagesPayable) : grossBy.get(id) ?? ZERO;
+    const share = wages.gt(0) ? (totalBy.get(id) ?? ZERO).times(100).dividedBy(wages) : null;
+    const age = e?.dateOfBirth ? Math.floor((toDay(f.offenceDate).getTime() - toDay(e.dateOfBirth).getTime()) / (365.25 * 86_400_000)) : null;
+    const days = Math.round((Date.UTC(year, month - 1, 28) - toDay(f.offenceDate).getTime()) / 86_400_000);
+    return {
+      sl: i + 1,
+      employeeCode: e?.employeeCode ?? "",
+      name: e?.name ?? "",
+      father: e?.fatherOrSpouseName ?? "",
+      designation: [l?.designation, l?.department].filter(Boolean).join(" / "),
+      act: f.particulars ?? "",
+      offenceDate: fmt(f.offenceDate),
+      showCause: f.showCauseGiven ? "Y" : "N",
+      heardBy: f.heardInPresenceOf ?? "",
+      wagePeriod: `${period}${wages.gt(0) ? `: Rs. ${money(wages)}` : ""}`,
+      wages: money(wages),
+      amount: money(d(f.amount)),
+      realisedOn: fmt(f.realisedOn),
+      remarks: [
+        f.remarks,
+        f.showCauseGiven ? "" : "No show cause: a fine can't be imposed",
+        share && share.gt(FINE_CAP_PERCENT) ? `Fines are ${share.toDecimalPlaces(1).toFixed(1)}% of wages, over ${FINE_CAP_PERCENT}%` : "",
+        wages.eq(0) ? "No wages found for the period" : "",
+        age !== null && age < 15 ? "Under 15: can't be fined" : "",
+        days > 90 ? "Imposed over 90 days after the act or omission" : "",
+      ]
+        .filter(Boolean)
+        .join("; "),
+    };
+  });
+  const totals = sumKeys(rows, ["amount"]);
+  const problems = rows.filter((r) => r.remarks.includes("can't") || r.remarks.includes("over"));
+  return {
+    title: `Register of Fines ${period}`,
+    filterNote: `Code on Wages, 2019 (Sec. 19). Fines entered in Fines & Damage Deductions (type “Fine”) for the wage period ${period}. Wages payable are the amount typed on the fine, else the payslip's gross. A fine is allowed only for an act or omission on the approved list, after a show-cause hearing, up to ${FINE_CAP_PERCENT}% of the wage period's wages, never on a child under 15, never in instalments and within 90 days of the act.`,
+    columns: [
+      { key: "sl", label: "Sl. no.", type: "number" },
+      { key: "employeeCode", label: "Emp. code" },
+      { key: "name", label: "Name of employee" },
+      { key: "father", label: "Father's / husband's name" },
+      { key: "designation", label: "Designation / department" },
+      { key: "act", label: "Act or omission for which fine imposed" },
+      { key: "offenceDate", label: "Date of offence", type: "date" },
+      { key: "showCause", label: "Whether show cause given (Y / N)" },
+      { key: "heardBy", label: "Name of person in whose presence explanation heard" },
+      { key: "wagePeriod", label: "Wage period and wages payable" },
+      { key: "amount", label: "Amount of fine imposed (Rs.)", type: "money" },
+      { key: "realisedOn", label: "Date on which fine realised", type: "date" },
+      { key: "remarks", label: "Remarks" },
+    ],
+    rows,
+    totals,
+    summary: [
+      { label: "Fines", value: String(rows.length), of: "count" },
+      { label: "Amount", value: totals.amount, of: "sum:amount" },
+    ],
+    issues: problems.length ? [{ level: "warning", message: `${problems.length} fine(s) break a rule of Sec. 19; see the remarks.` }] : [],
   };
 }
 

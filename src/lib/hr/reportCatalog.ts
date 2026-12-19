@@ -91,10 +91,10 @@ export const HR_REPORTS = [
   },
   {
     key: "form-12",
-    label: "Form 12 (Adult workers)",
+    label: "Form 12 (Register of adult workers)",
     needs: "none",
-    description: "Register of adult workers under the Factories Rules: everyone working now, with father's name, address, nature of work and shift.",
-    keywords: "form 12 form12 register adult workers factory factories act statutory",
+    description: "Register of adult workers under the Factories Rules: everyone working now, with father's name, age, work, skill, shift, weekly rest and PF / ESIC numbers.",
+    keywords: "form 12 form12 form 15 register adult workers factory factories act statutory",
   },
   {
     key: "form-15",
@@ -112,12 +112,12 @@ export const HR_REPORTS = [
   },
   {
     key: "form-16",
-    label: "Form 16 (Income tax, TDS)",
+    label: "Form 130 / Form 16 (TDS certificate)",
     needs: "fy",
     description: "The salary TDS certificate: each employee's salary, deductions and TDS for a financial year (Apr–Mar) from approved payrolls, with TDS by quarter for Part A and the salary break-up for Part B. Called Form 130 from tax year 2026-27.",
     keywords: "form 16 form16 tds income tax salary certificate part a part b quarterly 24q pan form 130",
   },
-  { key: "pf-statement", label: "PF statement (ECR)", needs: "month", description: "EPF, EPS and EDLI wages and contributions per member, with the ECR text file to upload on the EPFO portal.", keywords: "pf epf eps ecr provident fund statement text txt file epfo portal upload challan return" },
+  { key: "pf-statement", label: "PF statement (ECR)", needs: "month", description: "EPF, EPS and EDLI wages and contributions per member, with the ECR text file to upload on the EPFO portal.", keywords: "pf epf eps ecr provident fund statement register form 12a text txt file epfo portal upload challan return" },
   {
     key: "pf-left-employees",
     label: "PF report - left employees",
@@ -162,10 +162,10 @@ export const HR_REPORTS = [
   },
   {
     key: "pf-summary",
-    label: "PF summary report",
+    label: "Company PF summary (challan)",
     needs: "fy",
     description: "Month-wise PF totals of a financial year: members, wages, contributions and challan accounts 1, 2, 10 and 21.",
-    keywords: "pf summary month wise yearly challan account 1 2 10 21 epf eps edli total form 6a",
+    keywords: "pf summary company pf summary challan monthly month wise yearly account 1 2 10 21 epf eps edli total",
   },
   {
     key: "pf-loan-register",
@@ -240,35 +240,35 @@ export const HR_REPORTS = [
   },
   {
     key: "advance-register",
-    label: "Register of advance (Form XXII)",
+    label: "Register of advances (Form IV)",
     needs: "period",
-    description: "Advances of wages given in the period, their purpose and each instalment recovered.",
-    keywords: "register of advances advance form xxii 22 wages minimum wages contract labour statutory",
+    description: "Form IV (Code on Wages Central Rules): advances given or being recovered in the period, purpose, instalments and balance due.",
+    keywords: "register of advances advance form iv 4 xxi xxii 22 loan recoveries wages minimum wages contract labour statutory",
   },
   {
     key: "bonus-register",
-    label: "Bonus register (Form C)",
+    label: "Register of bonus paid (Form C)",
     needs: "fy",
     description: "Payment of Bonus Act register: days worked, wages, the minimum bonus at 8.33% and bonus paid, per employee.",
-    keywords: "bonus register form c payment of bonus act 8.33 statutory annual",
+    keywords: "bonus register form c form d paid puja customary interim payment of bonus act 8.33 statutory annual",
   },
   {
     key: "wage-employee-register",
-    label: "Employee register (Code on Wages)",
+    label: "Employee register (Form A)",
     needs: "month",
     description: "Code on Wages Sec. 50 employee register: profile, wage rate, days worked, gross and net pay, bank and payment reference.",
     keywords: "employee register code on wages 2019 section 50 muster roll form b d ii x wage register statutory labour code",
   },
   {
     key: "wages-register",
-    label: "Register of wages (Code on Wages)",
+    label: "Register of wages (Form B)",
     needs: "month",
     description: "Basic, DA, retaining allowance, overtime wages, statutory deductions, date and mode of payment (Sec. 15–17, 50).",
     keywords: "register of wages code on wages form ii xvii state wage register basic da retaining allowance payment date mode labour code",
   },
   {
     key: "deduction-register",
-    label: "Register of deductions & fines",
+    label: "Register of loans / recoveries (Form C)",
     needs: "month",
     description: "Every deduction against the 50% cap (Sec. 18) and fines against the 3% cap (Sec. 19), per employee.",
     keywords: "register of fines deductions form i xxi code on wages section 18 19 50% cap 3% fine labour code",
@@ -282,10 +282,24 @@ export const HR_REPORTS = [
   },
   {
     key: "damage-loss-register",
-    label: "Damage or loss register",
+    label: "Register of deductions for damage or loss",
     needs: "period",
-    description: "Assets entrusted and lost or damaged, the amount recovered and the instalments the 50% deduction cap needs (Sec. 18, 21).",
+    description: "Deductions for damage or loss with the show-cause hearing, amount and recovery instalments (Sec. 18, 21), from Fines & Damage Deductions and asset returns.",
     keywords: "damage loss register form xx deduction code on wages section 18 21 asset recovery instalments labour code",
+  },
+  {
+    key: "muster-roll",
+    label: "Muster roll (Form D)",
+    needs: "month",
+    description: "Attendance of every employee day by day for the month, with days worked, leave, absence and days paid.",
+    keywords: "muster roll form d attendance register day wise present absent code on wages osh statutory",
+  },
+  {
+    key: "fines-register",
+    label: "Register of fines",
+    needs: "month",
+    description: "Fines imposed in the wage period (Sec. 19): act or omission, show cause, who heard it, wages payable, amount and date realised.",
+    keywords: "register of fines fine form i xx xxi code on wages section 19 3% show cause misconduct penalty",
   },
   {
     key: "wage-code-check",
@@ -293,6 +307,125 @@ export const HR_REPORTS = [
     needs: "month",
     description: "Per employee: the 50% wages definition, deductions and fines against their caps and the overtime rate, with what to fix.",
     keywords: "code on wages compliance check 50% wages definition deduction cap fine cap overtime multiplier labour code audit validation",
+  },
+  {
+    key: "pf-form-6a",
+    label: "PF Form 6A (Annual contribution statement)",
+    needs: "fy",
+    description: "Each member's EPF wages and employee, employer and pension contributions for the financial year: the employee PF summary.",
+    keywords: "pf form 6a annual contribution statement employee pf summary member yearly epf eps",
+  },
+  {
+    key: "pf-kyc",
+    label: "PF number & KYC report",
+    needs: "none",
+    description: "UAN, PF number and the KYC seeded on the portal (Aadhaar, PAN, bank) of everyone on the rolls, with Aadhaar / non-Aadhaar.",
+    keywords: "pf no report kyc aadhaar non aadhaar uan pan bank seeding new uan",
+  },
+  {
+    key: "pf-coverage",
+    label: "PF covered / exempted summary",
+    needs: "month",
+    description: "Everyone paid in the month: covered by PF or exempted / excluded, with the reason.",
+    keywords: "pf cover covered exempt exempted excluded summary provident fund",
+  },
+  {
+    key: "esi-company-summary",
+    label: "Company ESI summary",
+    needs: "period",
+    description: "Month by month: insured persons, days, ESI wages, employee and employer shares and the challan total.",
+    keywords: "esi company summary challan monthly contribution employer employee",
+  },
+  {
+    key: "esi-coverage",
+    label: "ESI number & covered / exempted",
+    needs: "month",
+    description: "Everyone paid in the month with their ESI IP number: covered or exempted, with the reason.",
+    keywords: "esi no report ip number covered exempted summary insurance",
+  },
+  {
+    key: "esi-form-5",
+    label: "ESI Form 5 (Return of contributions)",
+    needs: "fy",
+    description: "Half-yearly return per contribution period: insurance number, days paid, wages, employee contribution and average daily wages.",
+    keywords: "esi form 5 return of contributions half yearly contribution period employee esi summary",
+  },
+  {
+    key: "pt-summary",
+    label: "PT summary (month-wise)",
+    needs: "period",
+    description: "Month by month: employees paid, how many had professional tax deducted and the tax to pay.",
+    keywords: "professional tax pt summary monthwise challan",
+  },
+  {
+    key: "employee-salary-summary",
+    label: "Employee salary summary (annual / month-wise)",
+    needs: "period",
+    description: "Every employee's year: days paid, earnings, deductions, net pay and employer contributions, and net pay month by month.",
+    keywords: "employee annual summary monthwise salary summary yearly",
+  },
+  {
+    key: "department-summary",
+    label: "Department summary",
+    needs: "month",
+    description: "The month's payroll department by department: employees, gross, deductions, net and cost to company.",
+    keywords: "department summary salary payroll departmentwise",
+  },
+  {
+    key: "company-monthwise-summary",
+    label: "Month-wise company summary",
+    needs: "period",
+    description: "Each month's payroll: employees, gross, PF, ESI, PT, TDS, other deductions, net and the employer's PF and ESI.",
+    keywords: "monthwise company summary return monthly payroll summary",
+  },
+  {
+    key: "gender-summary",
+    label: "Male / female summary",
+    needs: "month",
+    description: "Employees on the rolls by department and gender, with their gross pay that month.",
+    keywords: "male female gender summary women employees equal remuneration",
+  },
+  {
+    key: "ot-monthwise-summary",
+    label: "Month-wise OT summary",
+    needs: "period",
+    description: "Overtime paid with salary each month: employees, amount and its share of their gross.",
+    keywords: "monthwise company ot summary overtime monthly",
+  },
+  {
+    key: "birthday-report",
+    label: "Birthday report",
+    needs: "month",
+    description: "Employees on the rolls whose birthday falls in the month.",
+    keywords: "birthday report date of birth celebration",
+  },
+  {
+    key: "join-left-report",
+    label: "Joining & leaving service report",
+    needs: "period",
+    description: "Everyone who joined or left in the year, with service and reason for leaving.",
+    keywords: "join left service report joiners leavers new joinee resigned",
+  },
+  {
+    key: "increment-report",
+    label: "Increment report",
+    needs: "period",
+    description: "Salary revisions and promotions in the year: gross before and after, increase and yearly impact.",
+    keywords: "increment report salary revision hike raise promotion",
+  },
+  {
+    key: "ctc-report",
+    label: "CTC report",
+    needs: "none",
+    description: "Everyone's monthly salary structure, employer PF and ESI, and monthly and annual cost to company.",
+    keywords: "ctc report cost to company annual package salary structure",
+  },
+  {
+    key: "leave-balance-register",
+    label: "Leave balance register",
+    needs: "year",
+    description: "Each employee's leave type by type: carried forward, credited, availed, pending and balance.",
+    keywords: "leave balance register leave bal opening credited availed closing",
   },
   {
     key: "bank-transfer",
@@ -342,22 +475,43 @@ export function hrReport(key: string) {
 }
 
 /**
- * How the HR Reports page groups the reports (keys of HR_REPORTS). A report
- * that is in no group still shows, under "Other reports", so a new one is
- * never lost from the page.
+ * How the report hubs group the reports (keys of HR_REPORTS). Groups with
+ * `section: "compliance"` are on the Compliance Reports page
+ * (/hr/reports/compliance) and in its sidebar menu; the rest on HR Reports.
+ * A report that is in no group still shows on HR Reports, under "Other
+ * reports", so a new one is never lost from the page.
  */
-export const HR_REPORT_CATEGORIES: readonly { key: string; label: string; keys: readonly string[] }[] = [
-  { key: "people", label: "People & Attendance", keys: ["headcount", "attendance-summary", "yearly-attendance", "weekoff-working", "leave-calendar", "leave-register", "exits"] },
-  { key: "payroll", label: "Payroll & Salary", keys: ["salary-register", "salary-breakdown", "bank-transfer", "attendance-incentive", "loans-outstanding"] },
-  { key: "statutory", label: "PF, ESIC & PT Returns", keys: ["pf-statement", "pf-left-employees", "esi-statement", "esic-register", "pt-return"] },
-  { key: "pf-forms", label: "PF Forms", keys: ["pf-form-2", "pf-form-5", "pf-form-10c", "pf-form-19"] },
-  { key: "pf-trust", label: "PF Trust & PF Loans", keys: ["pf-loan-outstanding", "pf-loan-deduction", "pf-loan-bank-statement", "pf-loan-register", "pf-ledger", "pf-summary"] },
-  { key: "tax", label: "Income Tax", keys: ["form-16", "form-24q", "tax-calculation-sheet", "tax-projection", "tax-declaration"] },
-  { key: "forms", label: "Statutory Forms & Registers", keys: ["form-10", "form-12", "form-15", "form-16-leave-book", "advance-register", "bonus-register"] },
+export const HR_REPORT_CATEGORIES: readonly { key: string; label: string; keys: readonly string[]; section?: "compliance" }[] = [
+  {
+    key: "people",
+    label: "People & Attendance",
+    keys: ["headcount", "attendance-summary", "yearly-attendance", "weekoff-working", "leave-calendar", "leave-register", "leave-balance-register", "exits", "join-left-report", "increment-report", "birthday-report"],
+  },
+  {
+    key: "payroll",
+    label: "Payroll & Salary",
+    keys: ["salary-register", "salary-breakdown", "bank-transfer", "employee-salary-summary", "department-summary", "company-monthwise-summary", "gender-summary", "ot-monthwise-summary", "ctc-report", "attendance-incentive", "loans-outstanding"],
+  },
+  { key: "pf-trust", label: "PF Trust & PF Loans", keys: ["pf-loan-outstanding", "pf-loan-deduction", "pf-loan-bank-statement", "pf-loan-register"] },
+  { key: "assets", label: "Assets", keys: ["asset-register", "assets-with-employees", "asset-movement"] },
+
   {
     key: "wage-code",
-    label: "Code on Wages, 2019",
-    keys: ["wage-code-check", "wage-employee-register", "wages-register", "deduction-register", "overtime-register", "damage-loss-register"],
+    label: "General Registers (Code on Wages)",
+    section: "compliance",
+    keys: ["wage-employee-register", "wages-register", "deduction-register", "muster-roll", "fines-register", "damage-loss-register", "advance-register", "overtime-register", "wage-code-check"],
   },
-  { key: "assets", label: "Assets", keys: ["asset-register", "assets-with-employees", "asset-movement"] },
+  { key: "factories", label: "Factories Act", section: "compliance", keys: ["form-12", "form-15", "form-16-leave-book", "form-10"] },
+  {
+    key: "pf",
+    label: "Provident Fund",
+    section: "compliance",
+    keys: ["pf-statement", "pf-summary", "pf-form-6a", "pf-ledger", "pf-form-5", "pf-form-2", "pf-left-employees", "pf-form-10c", "pf-form-19", "pf-kyc", "pf-coverage"],
+  },
+  { key: "esi", label: "ESIC", section: "compliance", keys: ["esi-statement", "esic-register", "esi-company-summary", "esi-form-5", "esi-coverage"] },
+  { key: "pt-bonus", label: "PT & Bonus", section: "compliance", keys: ["pt-return", "pt-summary", "bonus-register"] },
+  { key: "tax", label: "Income Tax (TDS)", section: "compliance", keys: ["form-16", "form-24q", "tax-calculation-sheet", "tax-projection", "tax-declaration"] },
 ];
+
+/** Reports on the Compliance Reports page and menu. */
+export const COMPLIANCE_REPORT_KEYS: ReadonlySet<string> = new Set(HR_REPORT_CATEGORIES.filter((c) => c.section === "compliance").flatMap((c) => c.keys));

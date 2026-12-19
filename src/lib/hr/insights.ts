@@ -51,7 +51,9 @@ import {
   bonusRegister,
 } from "./complianceReports";
 import { form24q, taxCalculationSheet, taxDeclarationReport, taxProjection } from "./taxReports";
-import { employeeRegister, wagesRegister, deductionRegister, overtimeRegister, damageLossRegister, wageCodeCheck } from "./wageCodeReports";
+import { employeeRegister, wagesRegister, deductionRegister, overtimeRegister, damageLossRegister, finesRegister, wageCodeCheck } from "./wageCodeReports";
+import { musterRoll, pfForm6a, pfKyc, pfCoverage, esiCompanySummary, esiCoverage, esiForm5, ptSummary } from "./complianceRegisters";
+import { employeeSalarySummary, departmentSummary, companyMonthwiseSummary, genderSummary, overtimeMonthwise, birthdayReport, joinLeftReport, incrementReport, ctcReport, leaveBalanceRegister } from "./summaryReports";
 
 const d = (v: unknown) => new Decimal(v ? String(v) : "0");
 
@@ -582,9 +584,9 @@ export async function hrReport(
       const moneyKeys = ["basic", "hra", "allowances", "gross", "standardDeduction", "professionalTax", "taxableSalary", "pf80c", "tdsQ1", "tdsQ2", "tdsQ3", "tdsQ4", "tdsTotal"];
       const totals = sumColumns(rows, moneyKeys);
       return {
-        title: `Form 16 ${p.label}`,
+        title: `${year >= 2026 ? "Form 130" : "Form 16"} TDS Certificates ${p.label}`,
         filterNote:
-          "From approved and paid payrolls only. Part A: TDS by quarter (Q1 Apr–Jun, Q2 Jul–Sep, Q3 Oct–Dec, Q4 Jan–Mar). Part B: gross salary, standard deduction u/s 16(ia) and professional tax u/s 16(iii). HRA exemption u/s 10(13A), other Chapter VI-A deductions and income from other sources are not tracked here — add them from the employee's declarations before issuing the certificate. Employee PF is shown for 80C reference. From tax year 2026-27 the certificate is Form 130 under the Income-tax Rules, 2026, and the section numbers are those of the Income-tax Act, 2025.",
+          "From approved and paid payrolls only. Part A: TDS by quarter (Q1 Apr–Jun, Q2 Jul–Sep, Q3 Oct–Dec, Q4 Jan–Mar). Part B: gross salary, standard deduction u/s 16(ia) and professional tax u/s 16(iii). Employee PF is shown for 80C reference. From tax year 2026-27 the certificate is Form 130 under the Income-tax Rules, 2026. Register PDF prints each employee's certificate (Part A, the quarterly Part B and the Part C computation with their tax declaration: HRA exemption, deductions, other income).",
         columns: [
           { key: "employeeCode", label: "Emp. code" },
           { key: "name", label: "Name" },
@@ -723,6 +725,44 @@ export async function hrReport(
       return damageLossRegister(ctx, year, Boolean(params.financial));
     case "wage-code-check":
       return wageCodeCheck(ctx, year, month);
+    case "fines-register":
+      return finesRegister(ctx, year, month);
+    case "muster-roll":
+      return musterRoll(ctx, year, month);
+    case "pf-form-6a":
+      return pfForm6a(ctx, year);
+    case "pf-kyc":
+      return pfKyc(ctx);
+    case "pf-coverage":
+      return pfCoverage(ctx, year, month);
+    case "esi-company-summary":
+      return esiCompanySummary(ctx, year, Boolean(params.financial));
+    case "esi-coverage":
+      return esiCoverage(ctx, year, month);
+    case "esi-form-5":
+      return esiForm5(ctx, year);
+    case "pt-summary":
+      return ptSummary(ctx, year, Boolean(params.financial));
+    case "employee-salary-summary":
+      return employeeSalarySummary(ctx, year, Boolean(params.financial));
+    case "department-summary":
+      return departmentSummary(ctx, year, month);
+    case "company-monthwise-summary":
+      return companyMonthwiseSummary(ctx, year, Boolean(params.financial));
+    case "gender-summary":
+      return genderSummary(ctx, year, month);
+    case "ot-monthwise-summary":
+      return overtimeMonthwise(ctx, year, Boolean(params.financial));
+    case "birthday-report":
+      return birthdayReport(ctx, year, month);
+    case "join-left-report":
+      return joinLeftReport(ctx, year, Boolean(params.financial));
+    case "increment-report":
+      return incrementReport(ctx, year, Boolean(params.financial));
+    case "ctc-report":
+      return ctcReport(ctx);
+    case "leave-balance-register":
+      return leaveBalanceRegister(ctx, year);
     case "form-24q":
       return form24q(ctx, year);
     case "tax-calculation-sheet":

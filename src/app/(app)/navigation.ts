@@ -1,6 +1,6 @@
 import type { SVGProps, ComponentType } from "react";
 import type { Product } from "@/lib/products";
-import { HR_REPORTS, INCENTIVE_REPORT_KEYS } from "@/lib/hr/reportCatalog";
+import { COMPLIANCE_REPORT_KEYS, HR_REPORTS, INCENTIVE_REPORT_KEYS } from "@/lib/hr/reportCatalog";
 import { ANALYSIS_PERMISSIONS, analysisPermission, hrReportPermission, reportPermission } from "@/lib/auth/permissionCatalog";
 import {
   IconDashboard,
@@ -174,6 +174,7 @@ export const NAV_SECTIONS: NavSection[] = [
           { href: "/hr/payroll/fnf", label: "F & F Settlement", enabled: true, keywords: "full and final settlement fnf exit resignation leave encashment notice" },
           { href: "/hr-pay-components", label: "Pay Components", enabled: true, createHref: "/hr-pay-components/new", keywords: "pay head component earning deduction bonus incentive" },
           { href: "/hr-tax-declarations", label: "Tax Declarations", enabled: true, isNew: true, createHref: "/hr-tax-declarations/new", keywords: "income tax declaration investment 80c 80d hra rent regime old new tds proof" },
+          { href: "/hr-fines", label: "Fines & Damage Deductions", enabled: true, isNew: true, createHref: "/hr-fines/new", keywords: "fine penalty damage loss deduction show cause code on wages register sec 19 21 misconduct" },
         ],
       },
       {
@@ -272,8 +273,17 @@ export const NAV_SECTIONS: NavSection[] = [
             createHref: "/hr/reports/custom/new",
             keywords: "custom report builder own report choose columns fields filters group summary detailed save export employee contractor",
           },
-          ...HR_REPORTS.filter((r) => !INCENTIVE_REPORT_KEYS.has(r.key)).map((r) => ({ href: `/hr/reports/${r.key}`, label: r.label, enabled: true, keywords: r.keywords })),
+          ...HR_REPORTS.filter((r) => !INCENTIVE_REPORT_KEYS.has(r.key) && !COMPLIANCE_REPORT_KEYS.has(r.key)).map((r) => ({ href: `/hr/reports/${r.key}`, label: r.label, enabled: true, keywords: r.keywords })),
         ],
+      },
+      {
+        key: "hr-compliance-reports",
+        label: "Compliance Reports",
+        hubHref: "/hr/reports/compliance",
+        keywords: "compliance statutory register return form code on wages factories act pf esi esic pt bonus tds labour law muster roll form a b c d",
+        icon: IconShield,
+        // In the order of the Compliance Reports page's groups.
+        children: [...COMPLIANCE_REPORT_KEYS].flatMap((k) => HR_REPORTS.filter((r) => r.key === k)).map((r) => ({ href: `/hr/reports/${r.key}`, label: r.label, enabled: true, keywords: r.keywords })),
       },
       {
         key: "hr-settings",
@@ -813,6 +823,7 @@ const ROUTE_PERMISSIONS: Record<string, string> = {
   "/hr/payroll/fnf": "hr-fnf.view",
   "/hr-pay-components": "hr-pay-components.view",
   "/hr-tax-declarations": "hr-tax-declarations.view",
+  "/hr-fines": "hr-fines.view",
   "/hr/settings": "hr-settings-home.view",
   "/hr/settings/payroll": "hr-payroll-settings.view",
   "/hr/settings/pf": "hr-pf-settings.view",
@@ -906,6 +917,7 @@ const CREATE_PERMISSIONS: Record<string, string> = {
   "/hr-pt-slabs/new": "hr-pt-slabs.create",
   "/hr-pay-components/new": "hr-pay-components.create",
   "/hr-tax-declarations/new": "hr-tax-declarations.create",
+  "/hr-fines/new": "hr-fines.create",
   "/hr-attendance-reasons/new": "hr-attendance-reasons.create",
   "/hr-ot-settings/new": "hr-ot-settings.create",
   "/hr-ot-matrices/new": "hr-ot-matrices.create",

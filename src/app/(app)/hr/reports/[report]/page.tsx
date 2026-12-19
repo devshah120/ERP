@@ -5,6 +5,7 @@ import Link from "next/link";
 import { notFound, useParams } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { hrReport, type HrReportPayload } from "@/lib/hr/reportCatalog";
+import { REGISTER_FORMATS } from "@/lib/hr/registerFormats";
 import { applyReportView, reportFilterFields, reportViewParams } from "@/lib/hr/reportView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import ConfirmDialog from "@/components/table/ConfirmDialog";
@@ -176,6 +177,16 @@ function HrReportView({ reportKey: key }: { reportKey: string }) {
               title={nothingToFile ? nothingToFileHint : undefined}
             >
               <IconDownload /> CSV
+            </a>
+            <a
+              href={nothingToFile ? undefined : downloadHref(`/api/hr/reports/${key}`, fileParams, "pdf")}
+              target="_blank"
+              rel="noopener"
+              className="button buttonSecondary"
+              aria-disabled={nothingToFile || undefined}
+              title={nothingToFile ? nothingToFileHint : REGISTER_FORMATS[key] ? `Print as ${[REGISTER_FORMATS[key].form, REGISTER_FORMATS[key].title].filter(Boolean).join(" ")}` : "Download as PDF"}
+            >
+              <IconPrint /> {REGISTER_FORMATS[key] ? "Register PDF" : "PDF"}
             </a>
             {nothingToFile && (
               // Always visible so the file is easy to find; it unlocks once at least one member's line can be accepted.

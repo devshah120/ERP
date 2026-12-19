@@ -218,7 +218,7 @@ export function useMasterOptions(resource: string, label: (r: Record<string, unk
 }
 
 /** Downloads a server-generated export (xlsx/csv) through a plain link, keeping cookies. */
-export function downloadHref(path: string, params: Record<string, string | number | undefined>, format: "xlsx" | "csv") {
+export function downloadHref(path: string, params: Record<string, string | number | undefined>, format: "xlsx" | "csv" | "pdf") {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, String(v));
   q.set("format", format);

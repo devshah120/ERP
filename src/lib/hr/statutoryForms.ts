@@ -1,7 +1,7 @@
 import { Types } from "mongoose";
 import Decimal from "decimal.js";
 import { AppError } from "@/lib/errors/AppError";
-import { Attendance, Employee, LeaveApplication, LeaveType, PayrollRun, Payslip, WORKING_STATUSES } from "@/models/hr";
+import { Attendance, Employee, HrGrade, LeaveApplication, LeaveType, PayrollRun, Payslip, WORKING_STATUSES } from "@/models/hr";
 import { Contractor, ContractAttendance, ContractWorker, LabourPayrollRun, LabourWageSlip } from "@/models/contractLabour";
 import type { AuthContext } from "@/lib/auth/context";
 import type { HrReportPayload } from "./reportCatalog";
@@ -203,22 +203,27 @@ export async function form10(ctx: AuthContext, year: number, month: number): Pro
 
 export async function form12(ctx: AuthContext): Promise<HrReportPayload> {
   const today = todayIn(await businessTimeZone(ctx.businessId));
-  const [emps, workers, contractors, cal] = await Promise.all([
+  const [emps, workers, contractors, cal, grades] = await Promise.all([
     Employee.find({ businessId: ctx.businessId, deletedAt: null, employmentStatus: { $in: WORKING_STATUSES }, dateOfJoining: { $lte: today } }).sort({ employeeCode: 1 }).lean<AnyDoc[]>(),
     ContractWorker.find({ businessId: ctx.businessId, deletedAt: null, status: "ACTIVE", $or: [{ dateOfExit: null }, { dateOfExit: { $gte: today } }] }).sort({ workerCode: 1 }).lean<AnyDoc[]>(),
     Contractor.find({ businessId: ctx.businessId }, { name: 1, shiftId: 1 }).lean<AnyDoc[]>(),
     loadCalendar(ctx.businessId, today, today),
+    HrGrade.find({ businessId: ctx.businessId }, { name: 1 }).lean<AnyDoc[]>(),
   ]);
   const labels = await employeeLabels(ctx.businessId, emps.map((e) => e._id));
   const contractorBy = new Map(contractors.map((c) => [String(c._id), c]));
+  const gradeName = new Map(grades.map((g) => [String(g._id), g.name as string]));
+  const weekday = (w: string) => w.charAt(0) + w.slice(1, 3).toLowerCase();
 
-  const row = (w: AnyDoc, x: { code: string; address: string; work: string; engaged: string; shiftId: unknown }) => {
+  const row = (w: AnyDoc, x: { code: string; address: string; work: string; skill: string; engaged: string; shiftId: unknown; statutory: string }) => {
     const age = ageOn(w.dateOfBirth, today);
     const shift = shiftFor(cal, x.shiftId);
+    const exit = w.dateOfExit ? `Leaving on ${fmt(w.dateOfExit).split("-").reverse().join("-")}${w.exitReason ? ` (${w.exitReason})` : ""}` : "";
     const remarks = [
-      age === null ? "Date of birth missing" : age < 18 ? "Under 18: needs a certificate of fitness, not for the adult register" : "",
+      x.engaged === "Direct" ? "" : `Through ${x.engaged || "contractor"}`,
+      exit,
+      age === null ? "Date of birth missing" : age < 18 ? "Under 18: needs a certificate of fitness" : "",
       w.fatherOrSpouseName ? "" : "Father's / husband's name missing",
-      x.address ? "" : "Address missing",
     ].filter(Boolean);
     return {
       code: x.code,
@@ -230,51 +235,54 @@ export async function form12(ctx: AuthContext): Promise<HrReportPayload> {
       gender: w.gender ? String(w.gender).charAt(0) + String(w.gender).slice(1).toLowerCase() : "",
       dateOfJoining: fmt(w.dateOfJoining),
       work: x.work,
+      skill: x.skill,
       engaged: x.engaged,
-      group: "",
       relay: `${shift.name} (${shift.startTime}–${shift.endTime})`,
-      certificate: "",
-      token: x.code,
+      weeklyRest: (shift.weeklyOffs ?? []).map(weekday).join(", ") || "-",
+      statutory: x.statutory,
+      card: x.code,
       remarks: remarks.join("; "),
     };
   };
+  const ids = (e: AnyDoc) => [e.pfNumber ? `PF ${e.pfNumber}` : "", e.uanNumber ? `UAN ${e.uanNumber}` : "", e.esiNumber ? `ESIC ${e.esiNumber}` : ""].filter(Boolean).join(" / ") || "-";
   const rows = [
     ...emps.map((e) =>
       row(e, {
         code: e.employeeCode,
         address: e.currentAddress || e.permanentAddress || "",
-        work: [labels.get(String(e._id))?.designation, labels.get(String(e._id))?.department].filter(Boolean).join(", "),
+        work: [labels.get(String(e._id))?.department, labels.get(String(e._id))?.designation].filter(Boolean).join(" / "),
+        skill: e.gradeId ? gradeName.get(String(e.gradeId)) ?? "" : "",
         engaged: "Direct",
         shiftId: e.shiftId,
+        statutory: ids(e),
       })
     ),
     ...workers.map((w) => {
       const own = (w.contractorIds ?? []).map((c: unknown) => contractorBy.get(String(c))).filter(Boolean) as AnyDoc[];
       const skill = w.skillCategory ? String(w.skillCategory).toLowerCase().replace(/_/g, "-") : "";
-      return row(w, { code: w.workerCode, address: w.address ?? "", work: skill ? `${skill.charAt(0).toUpperCase()}${skill.slice(1)} labour` : "Labour", engaged: own.map((c) => c.name).join(", "), shiftId: w.shiftId ?? own[0]?.shiftId });
+      return row(w, { code: w.workerCode, address: w.address ?? "", work: "Contract labour", skill: skill ? `${skill.charAt(0).toUpperCase()}${skill.slice(1)}` : "", engaged: own.map((c) => c.name).join(", "), shiftId: w.shiftId ?? own[0]?.shiftId, statutory: ids(w) });
     }),
   ].map((r, i) => ({ sr: i + 1, ...r }));
 
   return {
     title: "Form 12 Register of Adult Workers",
-    filterNote: `Everyone working on ${dayKey(today).split("-").reverse().join("/")}: employees and active contract workers. The token number is the employee or worker code. The group letter and an adolescent's certificate number are filled in by hand.`,
+    filterNote: `Everyone working on ${dayKey(today).split("-").reverse().join("/")}: employees and active contract workers. Skill / grade is the employee's grade or the worker's skill category; weekly rest is the shift's weekly off; the leave / wage card number is the employee or worker code.`,
     columns: [
-      { key: "sr", label: "Sr. no.", type: "number" },
-      { key: "code", label: "Code" },
-      { key: "name", label: "Name" },
+      { key: "sr", label: "Sl. no.", type: "number" },
+      { key: "code", label: "Emp. code" },
+      { key: "name", label: "Name of worker" },
       { key: "father", label: "Father's / husband's name" },
-      { key: "address", label: "Residential address" },
       { key: "dateOfBirth", label: "Date of birth", type: "date" },
       { key: "age", label: "Age", type: "number" },
-      { key: "gender", label: "Sex" },
-      { key: "dateOfJoining", label: "Date of entry", type: "date" },
-      { key: "work", label: "Nature of work" },
-      { key: "engaged", label: "Engaged through" },
-      { key: "group", label: "Letter of group" },
-      { key: "relay", label: "Shift / relay" },
-      { key: "certificate", label: "Certificate no. and date (adolescent)" },
-      { key: "token", label: "Token no." },
-      { key: "remarks", label: "Remarks" },
+      { key: "gender", label: "Gender" },
+      { key: "work", label: "Nature of work / department / designation" },
+      { key: "skill", label: "Skill category / grade" },
+      { key: "relay", label: "Shift and timing (relay)" },
+      { key: "weeklyRest", label: "Weekly rest day" },
+      { key: "dateOfJoining", label: "Date of joining", type: "date" },
+      { key: "statutory", label: "PF / UAN / ESIC no." },
+      { key: "card", label: "Leave / wage card no." },
+      { key: "remarks", label: "Remarks / date of exit" },
     ],
     rows,
     summary: [
@@ -374,68 +382,71 @@ const noLeaveType = "No leave type is set up as earned leave. Tick “Carry forw
 
 export async function form15(ctx: AuthContext, year: number): Promise<HrReportPayload> {
   const { rows: people, codes, end, running } = await leaveYear(ctx, year);
-  const rows = people.map((p, i) => ({
-    sr: i + 1,
-    code: p.emp.employeeCode,
-    name: p.emp.name,
-    father: p.emp.fatherOrSpouseName ?? "",
-    department: p.department,
-    dateOfEntry: fmt(p.emp.dateOfJoining),
-    dateOfDischarge: fmt(p.emp.dateOfExit),
-    daysWorked: p.daysWorked,
-    layOff: "",
-    maternity: p.maternity,
-    leaveEnjoyed: p.enjoyed,
-    totalDays: p.counted,
-    opening: p.opening,
-    earned: p.earned,
-    credit: new Decimal(p.opening).plus(p.earned).toNumber(),
-    refused: "",
-    leaveDates: p.leaves.map(leaveDates).join(", "),
-    balance: p.balance,
-    statutory: p.statutory.days,
-    dailyRate: p.dailyRate.toFixed(2),
-    leaveWages: p.dailyRate.times(p.enjoyed).toFixed(2),
-    concession: "",
-    remarks: [p.statutory.qualifies ? "" : running ? "Minimum days not reached yet" : "Minimum days not reached", p.emp.fatherOrSpouseName ? "" : "Father's / husband's name missing"].filter(Boolean).join("; "),
-  }));
+  const labels = await employeeLabels(ctx.businessId, people.map((p) => p.emp._id));
+  const rows = people.map((p, i) => {
+    const days = (l: AnyDoc) => `${leaveDates(l)} (${l.days})`;
+    const discharge = p.emp.dateOfExit ? `Discharged ${fmt(p.emp.dateOfExit).split("-").reverse().join("-")}` : "";
+    return {
+      sr: i + 1,
+      code: p.emp.employeeCode,
+      name: p.emp.name,
+      father: p.emp.fatherOrSpouseName ?? "",
+      department: [p.department, labels.get(String(p.emp._id))?.designation].filter(Boolean).join(" / "),
+      dateOfEntry: fmt(p.emp.dateOfJoining),
+      dateOfDischarge: fmt(p.emp.dateOfExit),
+      opening: p.opening,
+      daysWorked: p.daysWorked,
+      totalDays: p.counted,
+      interruptions: [p.maternity ? `Maternity ${p.maternity}` : ""].filter(Boolean).join("; ") || "-",
+      maternity: p.maternity,
+      earned: p.earned,
+      statutory: p.statutory.days,
+      leaveDates: p.leaves.map(days).join(", ") || "-",
+      leaveEnjoyed: p.enjoyed,
+      refused: 0,
+      balance: p.balance,
+      dailyRate: p.dailyRate.toFixed(2),
+      leaveWages: p.dailyRate.times(p.enjoyed).toFixed(2),
+      discharge: discharge || "-",
+      remarks: [
+        `By law ${p.statutory.days} day(s)`,
+        p.statutory.qualifies ? "" : running ? "240 days not reached yet" : "240 days not reached",
+        p.emp.fatherOrSpouseName ? "" : "Father's / husband's name missing",
+      ]
+        .filter(Boolean)
+        .join("; "),
+    };
+  });
   const leaveWages = rows.reduce((t, r) => t.plus(r.leaveWages), ZERO).toFixed(2);
   return {
     title: `Form 15 Register of Leave with Wages ${year}`,
     filterNote:
       (codes ? `Leave with wages here is ${codes}. ` : noLeaveType) +
-      `${running ? `Days are counted up to ${upTo(end)}. ` : ""}“Leave earned” is what your leave policy grants for the year; “By law” is one day for every ${LEAVE_PER_DAYS} days worked once ${LEAVE_MINIMUM_DAYS} days are reached (two-thirds of the remaining days for someone who joined in the year), due in the next year. The day's rate is monthly gross ÷ ${WAGE_DAYS}. Working days with no attendance count as worked, as in payroll. Lay-off days, refused leave and concessions are filled in by hand.`,
+      `${running ? `Days are counted up to ${upTo(end)}. ` : ""}Qualifying days are days worked plus maternity leave (up to 12 weeks) and leave enjoyed. “Leave earned” is what your leave policy grants for the year; the remarks give the legal minimum: one day for every ${LEAVE_PER_DAYS} days worked once ${LEAVE_MINIMUM_DAYS} days are reached (two-thirds of the remaining days for someone who joined in the year), due in the next year. Leave wages are monthly gross ÷ ${WAGE_DAYS} a day. Working days with no attendance count as worked, as in payroll. Lay-off days and leave refused are filled in by hand.`,
     columns: [
-      { key: "sr", label: "Sr. no.", type: "number" },
-      { key: "code", label: "No. in register" },
-      { key: "name", label: "Name" },
-      { key: "father", label: "Father's / husband's name" },
-      { key: "department", label: "Department" },
-      { key: "dateOfEntry", label: "Date of entry", type: "date" },
-      { key: "dateOfDischarge", label: "Date of discharge", type: "date" },
-      { key: "daysWorked", label: "Days worked", type: "number" },
-      { key: "layOff", label: "Lay-off days", type: "number" },
-      { key: "maternity", label: "Maternity leave", type: "number" },
-      { key: "leaveEnjoyed", label: "Leave with wages enjoyed", type: "number" },
-      { key: "totalDays", label: "Total days counted", type: "number" },
-      { key: "opening", label: "Balance from last year", type: "number" },
-      { key: "earned", label: "Leave earned this year", type: "number" },
-      { key: "credit", label: "Total credit", type: "number" },
+      { key: "sr", label: "Sl. no.", type: "number" },
+      { key: "code", label: "Worker ID" },
+      { key: "name", label: "Name of worker" },
+      { key: "department", label: "Department & designation" },
+      { key: "dateOfEntry", label: "Date of joining", type: "date" },
+      { key: "opening", label: "Opening balance (1 January)", type: "number" },
+      { key: "totalDays", label: "Qualifying days worked", type: "number" },
+      { key: "interruptions", label: "Interruptions (lay-off / maternity)" },
+      { key: "earned", label: "Leave earned", type: "number" },
+      { key: "leaveDates", label: "Leave availed: dates (days)" },
+      { key: "leaveEnjoyed", label: "Leave availed (days)", type: "number" },
       { key: "refused", label: "Leave refused", type: "number" },
-      { key: "leaveDates", label: "Leave from–to" },
-      { key: "balance", label: "Balance", type: "number" },
-      { key: "statutory", label: "By law (1 per 20 days)", type: "number" },
-      { key: "dailyRate", label: "Normal rate of wages / day", type: "money" },
-      { key: "leaveWages", label: "Wages for leave", type: "money" },
-      { key: "concession", label: "Cash equivalent of concessions", type: "money" },
+      { key: "balance", label: "Closing / next year balance", type: "number" },
+      { key: "leaveWages", label: "Leave wages paid (Rs.)", type: "money" },
+      { key: "discharge", label: "Discharge / encashment" },
       { key: "remarks", label: "Remarks" },
     ],
     rows,
     totals: { leaveWages },
     summary: [
       { label: "Workers", value: String(rows.length), of: "count" },
-      { label: "Leave days enjoyed", value: people.reduce((t, p) => t.plus(p.enjoyed), ZERO).toString(), of: "sum:leaveEnjoyed" },
-      { label: "Wages for leave", value: leaveWages, of: "sum:leaveWages" },
+      { label: "Leave days availed", value: people.reduce((t, p) => t.plus(p.enjoyed), ZERO).toString(), of: "sum:leaveEnjoyed" },
+      { label: "Leave wages", value: leaveWages, of: "sum:leaveWages" },
     ],
   };
 }

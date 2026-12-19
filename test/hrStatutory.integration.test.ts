@@ -243,6 +243,8 @@ describe("Labour incentive, PF text file, salary breakdown and factory forms (re
     expect(f12.rows).toHaveLength(7);
     expect(f12.rows[0]).toMatchObject({ sr: 1, name: "asha", father: "Mohan Rao", address: "12 Mill Road", remarks: "" });
     expect(f12.rows.find((r: Any) => r.name === "full")).toMatchObject({ engaged: "Ram Labour", remarks: expect.stringContaining("Date of birth missing") });
+    expect(f12.rows.find((r: Any) => r.name === "full").remarks).toContain("Through Ram Labour");
+    expect(f12.columns.map((c: Any) => c.key)).toEqual(["sr", "code", "name", "father", "dateOfBirth", "age", "gender", "work", "skill", "relay", "weeklyRest", "dateOfJoining", "statutory", "card", "remarks"]);
 
     const el = await LeaveType.findOne({ businessId, code: "EL" }).lean<Any>();
     await LeaveAllocation.create({ businessId, employeeId: emp.dev, leaveTypeId: el._id, year: 2025, allocated: 15, carriedForward: 4 });
@@ -253,7 +255,8 @@ describe("Labour incentive, PF text file, salary breakdown and factory forms (re
     const f15 = await data("form-15", "year=2025");
     const dev = f15.rows.find((r: Any) => r.name === "dev");
     // 26,000 ÷ 26 = 1,000 a day.
-    expect(dev).toMatchObject({ opening: 4, earned: 15, credit: 19, leaveEnjoyed: 3, balance: 16, leaveDates: "02/12–04/12", dailyRate: "1000.00", leaveWages: "3000.00" });
+    expect(dev).toMatchObject({ opening: 4, earned: 15, leaveEnjoyed: 3, balance: 16, leaveDates: "02/12–04/12 (3)", dailyRate: "1000.00", leaveWages: "3000.00" });
+    expect(dev.remarks).toContain(`By law ${dev.statutory} day(s)`);
     expect(dev.statutory).toBe(Math.round(dev.daysWorked / 20));
 
     const book = await data("form-16-leave-book", `year=2025&employeeId=${emp.dev}`);

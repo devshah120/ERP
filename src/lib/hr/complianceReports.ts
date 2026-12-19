@@ -27,6 +27,7 @@ const fmt = (v: unknown) => (v ? dayKey(toDay(v as Date)) : "");
 const lineAmount = (lines: AnyDoc[] | undefined, code: string) => d((lines ?? []).find((l) => l.code === code)?.amount);
 const sumKeys = (rows: Record<string, unknown>[], keys: string[]) => Object.fromEntries(keys.map((k) => [k, rows.reduce((t, r) => t.plus(d(r[k])), ZERO).toFixed(2)]));
 const GENDER: Record<string, string> = { MALE: "Male", FEMALE: "Female", OTHER: "Other" };
+const PAY_MODE: Record<string, string> = { BANK: "by bank", CASH: "in cash", CHEQUE: "by cheque" };
 const MARITAL: Record<string, string> = { SINGLE: "Unmarried", MARRIED: "Married", DIVORCED: "Divorced", WIDOWED: "Widowed" };
 const listed = (names: string[]) => `${names.slice(0, 8).join(", ")}${names.length > 8 ? ` and ${names.length - 8} more` : ""}`;
 
@@ -43,7 +44,7 @@ export function fyMonths(fy: number): { year: number; month: number }[] {
 }
 
 /** Payslips of the live (not cancelled) runs of the months between two dates, oldest month first. */
-async function slipsBetween(businessId: Types.ObjectId, start: Date, end: Date, extra: Record<string, unknown> = {}): Promise<AnyDoc[]> {
+export async function slipsBetween(businessId: Types.ObjectId, start: Date, end: Date, extra: Record<string, unknown> = {}): Promise<AnyDoc[]> {
   const from = start.getUTCFullYear() * 12 + start.getUTCMonth();
   const to = end.getUTCFullYear() * 12 + end.getUTCMonth();
   const months = Array.from({ length: to - from + 1 }, (_, i) => ({ year: Math.floor((from + i) / 12), month: ((from + i) % 12) + 1 }));
@@ -410,7 +411,7 @@ export async function pfForm10c(ctx: AuthContext, year: number, financial: boole
 /* ------------------------------------------------------------------ */
 
 /** Each wage month of a financial year that has a payroll, with its ECR figures. */
-async function fyEcr(ctx: AuthContext, fy: number) {
+export async function fyEcr(ctx: AuthContext, fy: number) {
   const out: { year: number; month: number; ecr: Awaited<ReturnType<typeof pfEcr>> }[] = [];
   for (const m of fyMonths(fy)) {
     try {
@@ -953,15 +954,19 @@ export async function ptReturn(ctx: AuthContext, year: number, month: number, sl
 }
 
 /* ------------------------------------------------------------------ */
-/* Register of advances (Form XXII)                                     */
+/* Register of advances (Form IV, Code on Wages Central Rules)          */
 /* ------------------------------------------------------------------ */
 
 /** Register of advances: salary advances and loans given in the period, and each instalment recovered. */
 export async function advanceRegister(ctx: AuthContext, year: number, financial: boolean): Promise<HrReportPayload> {
   const p = period(year, financial);
-  const loans = await EmployeeLoan.find({ businessId: ctx.businessId, loanType: { $in: ["ADVANCE", "LOAN"] }, status: { $nin: NOT_LIVE }, issueDate: { $gte: p.start, $lte: p.end } })
-    .sort({ issueDate: 1, loanNumber: 1 })
-    .lean<AnyDoc[]>();
+  // Given in the period, or given before it and still being recovered during it.
+  const startIndex = p.start.getUTCFullYear() * 12 + p.start.getUTCMonth();
+  const loans = (
+    await EmployeeLoan.find({ businessId: ctx.businessId, loanType: { $in: ["ADVANCE", "LOAN"] }, status: { $nin: NOT_LIVE }, issueDate: { $lte: p.end } })
+      .sort({ issueDate: 1, loanNumber: 1 })
+      .lean<AnyDoc[]>()
+  ).filter((l) => toDay(l.issueDate) >= p.start || l.status === "ACTIVE" || ((l.repayments ?? []) as AnyDoc[]).some((r) => (r.year ?? 0) * 12 + (r.month ?? 1) - 1 >= startIndex));
   const emps = await Employee.find({ businessId: ctx.businessId, _id: { $in: loans.map((l) => l.employeeId) } }, { employeeCode: 1, name: 1, fatherOrSpouseName: 1 }).lean<AnyDoc[]>();
   const labels = await employeeLabels(ctx.businessId, emps.map((e) => e._id));
   const empBy = new Map(emps.map((e) => [String(e._id), e]));
@@ -977,6 +982,7 @@ export async function advanceRegister(ctx: AuthContext, year: number, financial:
       name: e.name ?? "",
       father: e.fatherOrSpouseName ?? "",
       department: labels.get(String(l.employeeId))?.department ?? "",
+      designation: labels.get(String(l.employeeId))?.designation ?? "",
       loanNumber: l.loanNumber,
       type: l.loanType === "LOAN" ? "Loan" : "Advance",
       issueDate: fmt(l.issueDate),
@@ -984,34 +990,31 @@ export async function advanceRegister(ctx: AuthContext, year: number, financial:
       purpose: l.reason ?? "",
       instalments: instalments(amount, d(l.emiAmount)),
       instalmentsRecovered: reps
-        .map((r) => `${r.month && r.year ? monthLabel(r.month, r.year) : fmt(r.at)}: ${d(r.amount).toFixed(2)}`)
-        .join("; "),
+        .map((r) => `${r.month && r.year ? monthLabel(r.month, r.year) : fmt(r.at).split("-").reverse().join("-")}: ${d(r.amount).toFixed(2)}`)
+        .join("; ") || "-",
       lastRepaidOn: lastRep ? (lastRep.month && lastRep.year ? monthLabel(lastRep.month, lastRep.year) : fmt(lastRep.at)) : "",
       repaid: money(repaid),
       balance: money(amount.minus(repaid)),
-      remarks: l.status === "CLOSED" ? "Fully recovered" : "",
+      remarks: [l.loanNumber, l.loanType === "LOAN" ? "Loan" : "", l.status === "CLOSED" ? "Fully recovered" : ""].filter(Boolean).join(" · "),
     };
   });
   return {
-    title: `Register of Advances (Form XXII) ${p.label}`,
+    title: `Form IV Register of Advances ${p.label}`,
     filterNote:
-      "Advances of wages given in the period with the instalments recovered, as kept under the Minimum Wages / Contract Labour Rules (Form XXII) and the Payment of Wages Rules. From 2026 the Code on Wages (Central) Rules keep it in the combined register of wages.",
+      "Advances of wages and loans given in the period with every instalment recovered, in the format of Form IV under rule 34(1) of the Code on Wages (Central) Rules, 2026 (formerly Form XXII under the Minimum Wages / Contract Labour Rules).",
     columns: [
-      { key: "sl", label: "Sl.", type: "number" },
-      { key: "employeeCode", label: "Emp. code" },
-      { key: "name", label: "Name" },
-      { key: "father", label: "Father's / husband's name" },
-      { key: "department", label: "Department" },
-      { key: "loanNumber", label: "Advance no." },
-      { key: "type", label: "Type" },
+      { key: "sl", label: "Sl. no.", type: "number" },
+      { key: "employeeCode", label: "Employee code" },
+      { key: "name", label: "Name of employee" },
+      { key: "father", label: "Father's / spouse's name" },
+      { key: "designation", label: "Designation" },
       { key: "issueDate", label: "Date of advance", type: "date" },
-      { key: "amount", label: "Amount", type: "money" },
-      { key: "purpose", label: "Purpose" },
+      { key: "amount", label: "Amount of advance (Rs.)", type: "money" },
+      { key: "purpose", label: "Purpose of advance" },
       { key: "instalments", label: "No. of instalments", type: "number" },
-      { key: "instalmentsRecovered", label: "Instalments repaid (month: amount)" },
-      { key: "lastRepaidOn", label: "Last instalment" },
-      { key: "repaid", label: "Recovered", type: "money" },
-      { key: "balance", label: "Balance", type: "money" },
+      { key: "instalmentsRecovered", label: "Date and amount of each instalment repaid" },
+      { key: "repaid", label: "Total repaid (Rs.)", type: "money" },
+      { key: "balance", label: "Balance due (Rs.)", type: "money" },
       { key: "remarks", label: "Remarks" },
     ],
     rows,
@@ -1041,19 +1044,22 @@ export async function bonusRegister(ctx: AuthContext, fy: number): Promise<HrRep
   const start = new Date(Date.UTC(fy, 3, 1));
   const end = new Date(Date.UTC(fy + 1, 2, 31));
   const slips = await slipsBetween(ctx.businessId, start, end, { status: { $in: ["APPROVED", "PAID"] } });
-  const emps = await Employee.find({ businessId: ctx.businessId, _id: { $in: [...new Set(slips.map((s) => String(s.employeeId)))] } }, { employeeCode: 1, name: 1, fatherOrSpouseName: 1, dateOfBirth: 1, bonusApplicable: 1 }).lean<AnyDoc[]>();
+  const emps = await Employee.find({ businessId: ctx.businessId, _id: { $in: [...new Set(slips.map((s) => String(s.employeeId)))] } }, { employeeCode: 1, name: 1, fatherOrSpouseName: 1, dateOfBirth: 1, bonusApplicable: 1, salaryPaymentMode: 1 }).lean<AnyDoc[]>();
+  const runs = await PayrollRun.find({ businessId: ctx.businessId, _id: { $in: [...new Set(slips.map((s) => String(s.payrollRunId)))] } }, { paidAt: 1 }).lean<AnyDoc[]>();
+  const runBy = new Map(runs.map((r) => [String(r._id), r]));
   const empBy = new Map(emps.map((e) => [String(e._id), e]));
   const da = (lines: AnyDoc[] | undefined) => lineAmount(lines, "DA");
-  type Acc = { days: Decimal; wages: Decimal; bonusWages: Decimal; paid: Decimal; eligibleMonths: number; months: number; designation: string };
+  type Acc = { days: Decimal; wages: Decimal; bonusWages: Decimal; paid: Decimal; puja: Decimal; interim: Decimal; setOff: Decimal; eligibleMonths: number; months: number; designation: string; department: string; payments: string[] };
   const acc = new Map<string, Acc>();
   for (const s of slips) {
     const e = empBy.get(String(s.employeeId));
     if (!e?.bonusApplicable) continue;
-    const a = acc.get(String(s.employeeId)) ?? acc.set(String(s.employeeId), { days: ZERO, wages: ZERO, bonusWages: ZERO, paid: ZERO, eligibleMonths: 0, months: 0, designation: "" }).get(String(s.employeeId))!;
+    const a = acc.get(String(s.employeeId)) ?? acc.set(String(s.employeeId), { days: ZERO, wages: ZERO, bonusWages: ZERO, paid: ZERO, puja: ZERO, interim: ZERO, setOff: ZERO, eligibleMonths: 0, months: 0, designation: "", department: "", payments: [] }).get(String(s.employeeId))!;
     const fullMonth = d(s.structure?.basic).plus(((s.structure?.extraHeads ?? []) as AnyDoc[]).filter((h) => h.code === "DA").reduce((t, h) => t.plus(d(h.amount)), ZERO));
     const earned = lineAmount(s.earnings, "BASIC").plus(da(s.earnings));
     a.months += 1;
     a.designation = s.employee?.designation || a.designation;
+    a.department = s.employee?.department || a.department;
     a.days = a.days.plus(s.payableDays ?? 0);
     a.wages = a.wages.plus(earned);
     if (fullMonth.lte(BONUS_ELIGIBLE_WAGES)) {
@@ -1062,7 +1068,22 @@ export async function bonusRegister(ctx: AuthContext, fy: number): Promise<HrRep
       const ceiling = new Decimal(BONUS_WAGE_CEILING).times(d(s.payableDays)).dividedBy(d(s.daysInMonth || 30));
       a.bonusWages = a.bonusWages.plus(fullMonth.gt(BONUS_WAGE_CEILING) ? Decimal.min(earned, ceiling) : earned);
     }
-    a.paid = a.paid.plus(((s.earnings ?? []) as AnyDoc[]).filter((l) => /BONUS/i.test(String(l.code))).reduce((t, l) => t.plus(d(l.amount)), ZERO));
+    // Bonus paid in the year, by kind: Puja / customary (festival) bonus and interim bonus are set off against the bonus payable.
+    for (const l of (s.earnings ?? []) as AnyDoc[]) {
+      const text = `${l.code ?? ""} ${l.label ?? ""}`;
+      if (!/bonus|puja|festival|customary/i.test(text)) continue;
+      const v = d(l.amount);
+      if (/puja|festival|customary/i.test(text)) a.puja = a.puja.plus(v);
+      else if (/interim/i.test(text)) a.interim = a.interim.plus(v);
+      else {
+        a.paid = a.paid.plus(v);
+        const run = runBy.get(String(s.payrollRunId));
+        const on = run?.paidAt;
+        a.payments.push(`${on ? fmt(on).split("-").reverse().join("-") : monthLabel(s.month, s.year)} ${PAY_MODE[String(s.employee?.paymentMode ?? "")] ?? ""}`.trim());
+      }
+    }
+    // Recoveries of bonus (e.g. for financial loss caused by misconduct, Sec. 18 of the Bonus Act) are deductions named "bonus".
+    a.setOff = a.setOff.plus(((s.deductions ?? []) as AnyDoc[]).filter((l) => /bonus/i.test(`${l.code ?? ""} ${l.label ?? ""}`)).reduce((t, l) => t.plus(d(l.amount)), ZERO));
   }
   const rows = [...acc.entries()]
     .map(([id, a]) => ({ e: empBy.get(id), a }))
@@ -1071,41 +1092,51 @@ export async function bonusRegister(ctx: AuthContext, fy: number): Promise<HrRep
       const eligible = a.days.gte(BONUS_MIN_DAYS) && a.eligibleMonths > 0;
       const bonus = eligible ? a.bonusWages.times(BONUS_MIN_PERCENT).dividedBy(100).toDecimalPlaces(0, Decimal.ROUND_HALF_UP) : ZERO;
       const age = ageOn(e.dateOfBirth, end);
+      const netPayable = Decimal.max(ZERO, bonus.minus(a.puja).minus(a.interim).minus(a.setOff));
+      const eligibility = !eligible ? (a.days.lt(BONUS_MIN_DAYS) ? "Under 30 days worked" : "Salary above ₹21,000") : a.eligibleMonths < a.months ? "Part of the year" : "Eligible";
+      const balance = Decimal.max(ZERO, netPayable.minus(a.paid));
       return {
         sl: i + 1,
         employeeCode: e.employeeCode,
         name: e.name,
         father: e.fatherOrSpouseName ?? "",
         age: age ?? "",
-        designation: a.designation,
+        designation: [a.designation, a.department].filter(Boolean).join(" / "),
         daysWorked: a.days.toNumber(),
         wages: money(a.wages),
         bonusWages: money(a.bonusWages),
         bonusPayable: money(bonus),
+        puja: money(a.puja),
+        interim: money(a.interim),
+        setOff: money(a.setOff),
+        netPayable: money(netPayable),
         paid: money(a.paid),
-        balance: money(Decimal.max(ZERO, bonus.minus(a.paid))),
-        eligibility: !eligible ? (a.days.lt(BONUS_MIN_DAYS) ? "Under 30 days worked" : "Salary above ₹21,000") : a.eligibleMonths < a.months ? "Part of the year" : "Eligible",
-        remarks: age !== null && age < 15 ? "Under 15: bonus is for adult employees' register" : "",
+        paidOn: a.payments.join("; "),
+        balance: money(balance),
+        eligibility,
+        remarks: [eligibility === "Eligible" ? "" : eligibility, balance.gt(0) ? `Still payable ${money(balance)}` : "", age !== null && age < 15 ? "Under 15" : ""].filter(Boolean).join("; "),
       };
     });
-  const totals = sumKeys(rows, ["wages", "bonusWages", "bonusPayable", "paid", "balance"]);
+  const totals = sumKeys(rows, ["wages", "bonusWages", "bonusPayable", "puja", "interim", "setOff", "netPayable", "paid", "balance"]);
   return {
-    title: `Bonus Register (Form C) FY ${fy}-${String((fy + 1) % 100).padStart(2, "0")}`,
-    filterNote: `Employees marked "Bonus applicable", from approved payrolls. Under the Payment of Bonus Act employees drawing up to ₹${BONUS_ELIGIBLE_WAGES} a month (basic + DA) who worked at least ${BONUS_MIN_DAYS} days get at least ${BONUS_MIN_PERCENT}% of their wages, counted as ₹${BONUS_WAGE_CEILING} a month (or the minimum wage, if higher) when above it; the maximum is 20% from the allocable surplus. Paid = earnings with "BONUS" in the code (Variable Pay). Pay within 8 months of the year's end.`,
+    title: `Register of Bonus Paid, accounting year ${fy}-${String((fy + 1) % 100).padStart(2, "0")}`,
+    filterNote: `Employees marked "Bonus applicable", from approved payrolls. Under the Payment of Bonus Act employees drawing up to ₹${BONUS_ELIGIBLE_WAGES} a month (basic + DA) who worked at least ${BONUS_MIN_DAYS} days get at least ${BONUS_MIN_PERCENT}% of their wages, counted as ₹${BONUS_WAGE_CEILING} a month (or the minimum wage, if higher) when above it; the maximum is 20% from the allocable surplus. Bonus paid = Variable Pay earnings named "bonus"; those named "puja", "festival" or "customary" are customary bonus and those named "interim" interim bonus, both set off against the bonus payable; deductions named "bonus" are set-offs. The bonus is worked out on wages capped as above. Pay within 8 months of the year's end.`,
     columns: [
-      { key: "sl", label: "Sl.", type: "number" },
+      { key: "sl", label: "Sl. no.", type: "number" },
       { key: "employeeCode", label: "Emp. code" },
-      { key: "name", label: "Name" },
+      { key: "name", label: "Name of employee" },
       { key: "father", label: "Father's name" },
       { key: "age", label: "Age", type: "number" },
-      { key: "designation", label: "Designation" },
-      { key: "daysWorked", label: "Days worked", type: "number" },
-      { key: "wages", label: "Salary / wages (basic + DA)", type: "money" },
-      { key: "bonusWages", label: "Wages for bonus", type: "money" },
-      { key: "bonusPayable", label: "Bonus @ 8.33%", type: "money" },
-      { key: "paid", label: "Bonus paid", type: "money" },
-      { key: "balance", label: "Still payable", type: "money" },
-      { key: "eligibility", label: "Eligibility" },
+      { key: "designation", label: "Designation / department" },
+      { key: "daysWorked", label: "Days worked in the year", type: "number" },
+      { key: "wages", label: "Total wages earned (basic + DA)", type: "money" },
+      { key: "bonusPayable", label: "Bonus payable @ 8.33%", type: "money" },
+      { key: "puja", label: "Puja / customary bonus paid", type: "money" },
+      { key: "interim", label: "Interim bonus paid", type: "money" },
+      { key: "setOff", label: "Deductions / set-off", type: "money" },
+      { key: "netPayable", label: "Net bonus payable", type: "money" },
+      { key: "paid", label: "Net bonus paid", type: "money" },
+      { key: "paidOn", label: "Date and mode of payment" },
       { key: "remarks", label: "Remarks" },
     ],
     rows,

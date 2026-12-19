@@ -1278,6 +1278,62 @@ const MONTH_OPTIONS = ["January", "February", "March", "April", "May", "June", "
 /** 0 and 13 are PAYOUT_SAME_MONTH and PAYOUT_NEXT_MONTH (src/models/contractLabour.ts). */
 const LABOUR_PAYOUT_OPTIONS = [{ value: "0", label: "The same month" }, { value: "13", label: "The next month" }, ...MONTH_OPTIONS];
 
+const FINE_TYPE_LABELS: Record<string, string> = { FINE: "Fine", DAMAGE_LOSS: "Damage or loss" };
+
+const fines = master("hr-fines", "Fines & Damage Deductions", "Fine / damage deduction", {
+  titleField: "code",
+  columns: [
+    { key: "code", label: "Code", filterParam: "code", sortField: "code" },
+    { key: "type", label: "Type", type: "label", labels: FINE_TYPE_LABELS, filterParam: "type" },
+    { key: "employeeId", label: "Employee", type: "reference", reference: EMPLOYEE_REF },
+    { key: "offenceDate", label: "Date", type: "date", sortField: "offenceDate" },
+    { key: "particulars", label: "Act / omission or damage" },
+    { key: "wageMonth", label: "Wage month", type: "label", labels: Object.fromEntries(MONTH_OPTIONS.map((o) => [o.value, o.label])) },
+    { key: "wageYear", label: "Year", type: "number", sortField: "wageYear" },
+    { key: "amount", label: "Amount", type: "money" },
+    { key: "showCauseGiven", label: "Show cause given", type: "yesno" },
+    { key: "realisedOn", label: "Realised on", type: "date" },
+    statusColumn,
+  ],
+  sections: [
+    {
+      label: "Fine or deduction",
+      description:
+        "Code on Wages, 2019: a fine only for an act or omission on the approved list, at most 3% of the wage period's wages, never in instalments (Sec. 19); a deduction for damage or loss only for the employee's neglect or default, never more than the loss (Sec. 21). Both only after the employee was heard. The Register of Fines and the Register of Deductions for Damage or Loss read these. Enter the amount in that month's payroll too (Variable Pay, a deduction whose name contains “fine” or “damage”).",
+      fields: [
+        { name: "type", label: "Type", type: "select", options: opts(FINE_TYPE_LABELS), defaultValue: "FINE", required: true },
+        { name: "employeeId", label: "Employee", type: "reference", reference: EMPLOYEE_REF, required: true },
+        { name: "offenceDate", label: "Date of act / omission, or of damage / loss", type: "date", required: true },
+        { name: "particulars", label: "Act or omission / particulars of damage or loss", type: "textarea", fullWidth: true, required: true },
+        { name: "code", label: "Code", type: "text", hint: "Leave blank to number automatically" },
+        statusField,
+      ],
+    },
+    {
+      label: "Show cause",
+      fields: [
+        { name: "showCauseGiven", label: "Employee was given an opportunity to show cause", type: "checkbox", defaultValue: false, fullWidth: true },
+        { name: "showCauseDate", label: "Date heard", type: "date" },
+        { name: "heardInPresenceOf", label: "Explanation heard in the presence of", type: "text" },
+      ],
+    },
+    {
+      label: "Amount and recovery",
+      fields: [
+        { name: "wageMonth", label: "Wage period: month", type: "select", options: MONTH_OPTIONS, required: true },
+        { name: "wageYear", label: "Wage period: year", type: "number", required: true, placeholder: "2026" },
+        { name: "wagesPayable", label: "Wages payable for the period (₹)", type: "money", defaultValue: "0", hint: "0 = read from the payslip" },
+        { name: "amount", label: "Amount imposed (₹)", type: "money", required: true },
+        { name: "instalments", label: "Instalments", type: "number", defaultValue: 1, hint: "Damage or loss only; a fine is one amount" },
+        { name: "realisedOn", label: "Date realised / last recovered", type: "date" },
+        { name: "recoveryDetails", label: "Recovery dates and amounts", type: "text", fullWidth: true, placeholder: "07-11-2026 Rs 500; 07-12-2026 Rs 500" },
+        { name: "remarks", label: "Remarks", type: "textarea", fullWidth: true },
+      ],
+    },
+  ],
+});
+
+
 const labourIncentiveMatrices = master("hr-labour-incentive-matrices", "Labour Incentive Matrix", "Labour incentive matrix", {
   help: "hr-labour-incentive-matrices",
   columns: [
@@ -1440,6 +1496,7 @@ export const HR_RESOURCE_UI: Record<string, ResourceUi> = {
   "hr-salary-heads": salaryHeads,
   "hr-pt-slabs": ptSlabs,
   "hr-tax-declarations": taxDeclarations,
+  "hr-fines": fines,
   "hr-pay-components": payComponents,
   "hr-incentive-matrices": incentiveMatrices,
   "hr-departments": departments,

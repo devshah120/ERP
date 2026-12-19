@@ -181,7 +181,7 @@ export async function toXlsx(payload: ExportPayload): Promise<Buffer> {
 }
 
 /** Filename-safe slug, e.g. "Sales Register" → "sales-register". */
-export function exportFilename(title: string, format: ExportFormat): string {
+export function exportFilename(title: string, format: ExportFormat | "pdf"): string {
   const slug = title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")

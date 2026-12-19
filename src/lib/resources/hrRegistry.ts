@@ -64,6 +64,7 @@ import {
   TAX_REGIMES,
 } from "@/models/hr";
 import { LetterTemplate } from "@/models/letters";
+import { HrFine, FINE_TYPES } from "@/models/fines";
 import { LETTER_TYPES } from "@/lib/hr/letterFields";
 import { sanitizeLetterHtml, htmlText } from "@/lib/hr/letterHtml";
 import type { ResourceDefinition } from "./types";
@@ -1252,6 +1253,44 @@ const taxDeclarations = define("hr-tax-declarations", "Tax declaration", {
   }),
 });
 
+/**
+ * Fines and deductions for damage or loss (Code on Wages Sec. 18, 19, 21):
+ * the Register of Fines and the Register of Deductions for Damage or Loss read
+ * these. A fine is one amount, never in instalments.
+ */
+const fines = define("hr-fines", "Fine / damage deduction", {
+  model: HrFine,
+  autoCode: { field: "code", prefix: "FIN", entityType: "HR_FINE" },
+  fields: {
+    code: optionalCode,
+    type: z.enum(FINE_TYPES).default("FINE"),
+    employeeId: idRef("Choose the employee"),
+    offenceDate: requiredDate,
+    particulars: z.string({ error: "Describe the act or omission, or the damage or loss" }).trim().min(1, "Describe the act or omission, or the damage or loss").max(500),
+    showCauseGiven: z.coerce.boolean().default(false),
+    showCauseDate: optionalDate,
+    heardInPresenceOf: optionalText(150),
+    wageYear: z.coerce.number({ error: "Enter the wage period's year" }).int().min(2015).max(2100),
+    wageMonth: z.coerce.number({ error: "Choose the wage period's month" }).int().min(1).max(12),
+    wagesPayable: money,
+    amount: moneyStringSchema.refine((v) => Number(v) > 0, "Enter the amount"),
+    instalments: z.coerce.number().int().min(1).max(60).default(1),
+    realisedOn: optionalDate,
+    recoveryDetails: optionalText(500),
+    remarks: notes,
+    status,
+  },
+  refine: (v, ctx) => {
+    if (v.type === "FINE" && Number(v.instalments ?? 1) > 1) ctx.addIssue({ code: "custom", path: ["instalments"], message: "A fine can't be recovered in instalments (Sec. 19)" });
+  },
+  searchFields: ["code", "particulars"],
+  filterFields: { code: "code", type: "type", wageYear: "wageYear", wageMonth: "wageMonth" },
+  sortableFields: ["code", "offenceDate", "wageYear", "createdAt"],
+  defaultSort: "offenceDate",
+  defaultSortDir: "desc",
+  toDocument: documentConverter({ refs: ["employeeId"], money: ["wagesPayable", "amount"], dates: ["offenceDate", "showCauseDate", "realisedOn"] }),
+});
+
 export const HR_RESOURCES: Record<string, ResourceDefinition> = {
   "hr-salary-structures": salaryStructures,
   "hr-salary-heads": salaryHeads,
@@ -1281,4 +1320,5 @@ export const HR_RESOURCES: Record<string, ResourceDefinition> = {
   "hr-assets": assets,
   "hr-appraisals": appraisals,
   "hr-letter-templates": letterTemplates,
+  "hr-fines": fines,
 };

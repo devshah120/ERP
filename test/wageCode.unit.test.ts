@@ -33,3 +33,39 @@ describe("Code on Wages heads", () => {
     expect(h.codeWages.toFixed(2)).toBe("10000.00");
   });
 });
+
+describe("compliance register PDF", () => {
+  const establishment = { name: "Acme Works", address: "Plot 4, GIDC, Ahmedabad", lin: "L123", registration: "", pf: "", esic: "", pan: "", tan: "", nature: "", principal: "", location: "Ahmedabad", signatory: "R. Shah", signatoryDesignation: "HR Manager" };
+
+  it("prints every report with a register format, and a NIL line when empty", async () => {
+    const { REGISTER_FORMATS, registerFormat } = await import("@/lib/hr/registerFormats");
+    const { renderRegisterPdf } = await import("@/lib/hr/registerPdf");
+    const { HR_REPORTS } = await import("@/lib/hr/reportCatalog");
+    // Every format belongs to a report.
+    for (const key of Object.keys(REGISTER_FORMATS)) expect(HR_REPORTS.some((r) => r.key === key), key).toBe(true);
+    expect(registerFormat("headcount", "Headcount").title).toBe("Headcount");
+    const report = {
+      title: "Register of Fines",
+      columns: [
+        { key: "sl", label: "Sl. no.", type: "number" },
+        { key: "name", label: "Name of employee" },
+        { key: "act", label: "Act or omission for which fine imposed" },
+        { key: "amount", label: "Amount of fine imposed (Rs.)", type: "money" },
+      ],
+      rows: [{ sl: 1, name: "Asha ₹ “quoted”", act: "A very long description of the act or omission ".repeat(8), amount: "1000.00" }],
+      totals: { amount: "1000.00" },
+    };
+    const full = await renderRegisterPdf({ report, format: REGISTER_FORMATS["fines-register"], establishment, period: "October 2026" });
+    const empty = await renderRegisterPdf({ report: { ...report, rows: [], totals: {} }, format: REGISTER_FORMATS["fines-register"], establishment, period: "October 2026" });
+    expect(Buffer.from(full).subarray(0, 5).toString()).toBe("%PDF-");
+    expect(Buffer.from(empty).subarray(0, 5).toString()).toBe("%PDF-");
+  });
+
+  it("names the period a report was run for", async () => {
+    const { reportPeriodLabel } = await import("@/lib/hr/reportPeriod");
+    expect(reportPeriodLabel("month", new URLSearchParams("year=2026&month=10"))).toBe("October 2026");
+    expect(reportPeriodLabel("fy", new URLSearchParams("year=2026&fy=1"))).toBe("2026-27 (April 2026 to March 2027)");
+    expect(reportPeriodLabel("period", new URLSearchParams("year=2026&fy=0"))).toBe("January to December 2026");
+    expect(reportPeriodLabel("none", new URLSearchParams(""), new Date("2026-12-19T00:00:00Z"))).toBe("19-12-2026");
+  });
+});

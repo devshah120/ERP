@@ -1,10 +1,13 @@
 import Decimal from "decimal.js";
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+import type { Establishment } from "./registerPdf";
 
 /*
  * Salary slips as real PDF files (one A4 page per payslip), for download by
- * HR and employees and for a whole payroll run at once. Same content as the
- * on-screen payslip.
+ * HR and employees and for a whole payroll run at once, in the layout of the
+ * wage slip (Form XVI) under the Code on Wages: establishment, employee and
+ * wage period details, earnings and deductions under the form's heads, net
+ * wages in words and the signatures.
  */
 
 interface Line {
@@ -54,14 +57,13 @@ const MARGIN = 36;
 const LOGO_BOX = { w: 110, h: 54 };
 const INK = rgb(0.11, 0.13, 0.17);
 const MUTED = rgb(0.42, 0.45, 0.5);
-const RULE = rgb(0.85, 0.87, 0.9);
 const WHITE = rgb(1, 1, 1);
-const PANEL = rgb(0.972, 0.979, 0.988);
-const ZEBRA = rgb(0.976, 0.982, 0.99);
 // The app's brand blue (globals.css --accent, --accent-active, --accent-soft).
 const ACCENT = rgb(0.039, 0.482, 0.749);
 const ACCENT_DARK = rgb(0.027, 0.337, 0.537);
 const ACCENT_SOFT = rgb(0.906, 0.953, 0.984);
+const GRID = rgb(0.55, 0.58, 0.64);
+const SHADE = rgb(0.94, 0.95, 0.97);
 
 /** Standard PDF fonts only speak WinAnsi; keep text printable. */
 export function pdfText(s: unknown): string {
@@ -135,8 +137,7 @@ function drawPayslip(page: PDFPage, p: PayslipPrintData, f: Fonts, opts: Payslip
     return `${t.trimEnd()}...`;
   };
   const prepared = (s: string, size: number, o: TextOpts) => (o.maxW ? fit(s, size, o.maxW, o.bold) : pdfText(s));
-  const text = (s: string, x: number, y: number, size = 9, o: TextOpts = {}) =>
-    page.drawText(prepared(s, size, o), { x, y, size, font: fontOf(o.bold), color: o.color ?? INK });
+  const text = (s: string, x: number, y: number, size = 9, o: TextOpts = {}) => page.drawText(prepared(s, size, o), { x, y, size, font: fontOf(o.bold), color: o.color ?? INK });
   const right = (s: string, xRight: number, y: number, size = 9, o: TextOpts = {}) => {
     const t = prepared(s, size, o);
     page.drawText(t, { x: xRight - fontOf(o.bold).widthOfTextAtSize(t, size), y, size, font: fontOf(o.bold), color: o.color ?? INK });
@@ -145,207 +146,217 @@ function drawPayslip(page: PDFPage, p: PayslipPrintData, f: Fonts, opts: Payslip
     const t = prepared(s, size, o);
     page.drawText(t, { x: xMid - fontOf(o.bold).widthOfTextAtSize(t, size) / 2, y, size, font: fontOf(o.bold), color: o.color ?? INK });
   };
-  /** A rounded box by its top-left corner (PDF y grows upwards, the SVG path's downwards). */
-  const box = (x: number, yTop: number, w: number, h: number, o: { fill?: Color; border?: Color; r?: number }) => {
-    const r = Math.min(o.r ?? 6, h / 2, w / 2);
-    const k = r * 0.5523;
-    const path =
-      `M ${r} 0 L ${w - r} 0 C ${w - r + k} 0 ${w} ${r - k} ${w} ${r} L ${w} ${h - r} C ${w} ${h - r + k} ${w - r + k} ${h} ${w - r} ${h} ` +
-      `L ${r} ${h} C ${r - k} ${h} 0 ${h - r + k} 0 ${h - r} L 0 ${r} C 0 ${r - k} ${r - k} 0 ${r} 0 Z`;
-    page.drawSvgPath(path, { x, y: yTop, color: o.fill, borderColor: o.border, borderWidth: o.border ? 0.7 : 0 });
-  };
-  const sectionLabel = (s: string, x: number, y: number) => text(s, x, y, 7.5, { bold: true, color: ACCENT });
+  const rule = (yy: number, x1 = L, x2 = R, t = 0.6) => page.drawLine({ start: { x: x1, y: yy }, end: { x: x2, y: yy }, thickness: t, color: GRID });
+  const est = opts.establishment;
 
-  // Band across the top of the page.
-  page.drawRectangle({ x: 0, y: A4.h - 7, width: A4.w, height: 7, color: ACCENT });
+  /* Heading: form number, title, rule */
+  let y = A4.h - MARGIN;
+  center("FORM XVI", A4.w / 2, y - 9, 9, { bold: true });
+  center("WAGE SLIP", A4.w / 2, y - 25, 15, { bold: true, color: ACCENT });
+  center("[See rule 34(2)]  The Code on Wages, 2019 and the Code on Wages (Central) Rules, 2026", A4.w / 2, y - 37, 7.5, { color: MUTED });
+  y -= 48;
 
-  /* Letterhead: logo, company, and the slip's title on the right */
-  const headTop = A4.h - 30;
-  let textX = L;
+  /* Establishment: logo, name, address and registration numbers */
+  const estTop = y;
+  let textX = L + 8;
   let logoH = 0;
   if (logo) {
-    const dims = logo.scale(Math.min(LOGO_BOX.w / logo.width, LOGO_BOX.h / logo.height));
-    page.drawImage(logo, { x: L, y: headTop - dims.height, width: dims.width, height: dims.height });
-    textX = L + dims.width + 14;
-    logoH = dims.height;
+    const dims = logo.scale(Math.min(LOGO_BOX.w / logo.width, (LOGO_BOX.h - 8) / logo.height));
+    page.drawImage(logo, { x: L + 8, y: estTop - 6 - dims.height, width: dims.width, height: dims.height });
+    textX = L + 8 + dims.width + 12;
+    logoH = dims.height + 12;
   }
-  const titleW = 150;
-  const nameW = R - titleW - textX - 10;
-  let ty = headTop - 15;
-  for (const l of wrap(p.business.name || p.business.tradeName || "", f.bold, 15, nameW).slice(0, 2)) {
-    text(l, textX, ty, 15, { bold: true });
-    ty -= 17;
+  const name = est?.name || p.business.name || p.business.tradeName || "";
+  const address = est?.address || p.business.address;
+  let ty = estTop - 17;
+  for (const l of wrap(name, f.bold, 12, R - textX - 8).slice(0, 2)) {
+    text(l, textX, ty, 12, { bold: true });
+    ty -= 14;
   }
-  ty += 3;
-  for (const l of wrap(p.business.address, f.regular, 8.5, nameW).slice(0, 2)) {
-    text(l, textX, ty, 8.5, { color: MUTED });
-    ty -= 11;
+  for (const l of wrap(address, f.regular, 8, R - textX - 8).slice(0, 2)) {
+    text(l, textX, ty, 8, { color: MUTED });
+    ty -= 10;
   }
-  right("SALARY SLIP", R, headTop - 16, 17, { bold: true, color: ACCENT });
-  right(`Pay period: ${p.period}`, R, headTop - 31, 9.5, { color: MUTED });
-  let y = Math.min(headTop - logoH, ty + 4, headTop - 40) - 10;
-  page.drawLine({ start: { x: L, y }, end: { x: R, y }, thickness: 1.2, color: ACCENT });
-  y -= 14;
+  const ids = [est?.lin ? `LIN: ${est.lin}` : "", est?.registration ? `Registration no.: ${est.registration}` : "", est?.pf ? `PF code: ${est.pf}` : "", est?.esic ? `ESIC code: ${est.esic}` : ""].filter(Boolean).join("   ");
+  if (ids) {
+    text(ids, textX, ty, 7.5, { maxW: R - textX - 8 });
+    ty -= 10;
+  }
+  y = Math.min(ty - 4, estTop - logoH);
+  page.drawRectangle({ x: L, y, width: W, height: estTop - y, borderColor: GRID, borderWidth: 0.8 });
 
-  /* Employee details panel */
+  /* Employee and wage period details: a ruled grid, label | value, two pairs a row */
   const masked = p.employee.bankAccountNumber ? `xxxx${p.employee.bankAccountNumber.slice(-4)}` : "-";
-  // Payroll Settings → "Display bank name in payslip"; the account's last four digits always show.
   const bankName = opts.showBankName === false ? "" : p.employee.bankName ?? "";
-  const bank = (p.employee.paymentMode ?? "BANK") === "BANK" ? `${bankName} ${masked}`.trim() : p.employee.paymentMode ?? "";
+  const bank = (p.employee.paymentMode ?? "BANK") === "BANK" ? `${bankName} ${masked}`.trim() : p.employee.paymentMode === "CASH" ? "Cash" : p.employee.paymentMode === "CHEQUE" ? "Cheque" : p.employee.paymentMode ?? "";
+  const extra = opts.employees?.get(p.employee.code);
   const meta: [string, string][] = [
-    ["Employee name", p.employee.name],
+    ["Name of employee", p.employee.name],
     ["Employee code", p.employee.code],
+    ["Father's / husband's name", extra?.fatherName || "-"],
     ["Designation", p.employee.designation || "-"],
     ["Department", p.employee.department || "-"],
     ["Date of joining", fmtDay(p.employee.dateOfJoining)],
-    ["PAN", p.employee.panNumber || "-"],
     ["UAN", p.employee.uanNumber || "-"],
-    ["ESI number", p.employee.esiNumber || "-"],
-    ["Bank", bank || "-"],
-    ["Pay period", p.period],
+    ["ESIC IP no.", p.employee.esiNumber || "-"],
+    ["PAN", p.employee.panNumber || "-"],
+    ["Bank account / mode", bank || "-"],
+    ["Wage period", p.period],
+    ["Days in the period", String(p.daysInMonth)],
+    ["Days worked", String(p.presentDays)],
+    ["Leave / holidays / off days", `${p.paidLeaveDays} / ${p.holidays} / ${p.weeklyOffs}`],
+    ["Days paid", String(p.payableDays)],
+    ["Loss of pay days", String(p.lopDays)],
   ];
-  const metaRowH = 16;
-  const metaRows = Math.ceil(meta.length / 2);
-  const panelH = 26 + metaRows * metaRowH;
-  box(L, y, W, panelH, { fill: PANEL, border: RULE });
-  sectionLabel("EMPLOYEE DETAILS", L + 12, y - 15);
-  const colW = (W - 24) / 2;
-  const labelW = 86;
-  let my = y - 32;
+  const rowH = 15;
+  const colW = W / 2;
+  const labelW = 118;
+  const gridTop = y;
   for (let i = 0; i < meta.length; i += 2) {
+    rule(y - rowH);
     for (let c = 0; c < 2; c++) {
       const item = meta[i + c];
       if (!item) continue;
-      const x = L + 12 + c * colW;
-      text(item[0], x, my, 8, { color: MUTED });
-      text(item[1], x + labelW, my, 9, { bold: item[0] === "Employee name", maxW: colW - labelW - 12 });
+      const x = L + c * colW;
+      page.drawRectangle({ x, y: y - rowH, width: labelW, height: rowH, color: SHADE });
+      text(item[0], x + 5, y - 10.5, 7.5, { color: MUTED, maxW: labelW - 8 });
+      text(item[1], x + labelW + 5, y - 10.5, 8.5, { bold: item[0] === "Name of employee", maxW: colW - labelW - 10 });
     }
-    my -= metaRowH;
+    y -= rowH;
   }
-  y -= panelH + 12;
+  page.drawRectangle({ x: L, y, width: W, height: gridTop - y, borderColor: GRID, borderWidth: 0.8 });
+  page.drawLine({ start: { x: L + colW, y: gridTop }, end: { x: L + colW, y }, thickness: 0.6, color: GRID });
+  [L + labelW, L + colW + labelW].forEach((x) => page.drawLine({ start: { x, y: gridTop }, end: { x, y }, thickness: 0.4, color: GRID }));
+  y -= 12;
 
-  /* Summary cards */
-  const earningsTotal = new Decimal(p.grossEarnings || "0").plus(p.reimbursements || "0").toFixed(2);
-  const cards: { label: string; value: string; sub?: string; strong?: boolean }[] = [
-    { label: "Paid days", value: `${p.payableDays} / ${p.daysInMonth}`, sub: p.lopDays ? `Loss of pay: ${p.lopDays} day(s)` : "No loss of pay" },
-    { label: "Total earnings", value: `Rs. ${inr(earningsTotal)}` },
-    { label: "Total deductions", value: `Rs. ${inr(p.totalDeductions)}` },
-    { label: "NET PAY", value: `Rs. ${inr(p.netPay)}`, strong: true },
+  /* Earnings and deductions in the form's heads */
+  const is = (l: Line, re: RegExp) => re.test(l.code) || re.test(l.label);
+  const sum = (ls: Line[]) => ls.reduce((t, l) => t.plus(l.amount || "0"), new Decimal(0));
+  const taken = new Set<Line>();
+  const pick = (ls: Line[], test: (l: Line) => boolean) => {
+    const out = ls.filter((l) => !taken.has(l) && test(l));
+    out.forEach((l) => taken.add(l));
+    return out;
+  };
+  const basic = pick(p.earnings, (l) => l.code === "BASIC");
+  const da = pick(p.earnings, (l) => l.code === "DA" || is(l, /dearness/i));
+  const hra = pick(p.earnings, (l) => l.code === "HRA");
+  const ot = pick(p.earnings, (l) => l.code === "OT" || is(l, /overtime/i));
+  const reimb = pick(p.earnings, (l) => l.code === "REIMB");
+  const otherEarn = pick(p.earnings, () => true);
+  const epf = pick(p.deductions, (l) => l.code === "PF" || l.code === "VPF");
+  const esi = pick(p.deductions, (l) => l.code === "ESI");
+  const pt = pick(p.deductions, (l) => l.code === "PT");
+  const lwf = pick(p.deductions, (l) => l.code === "LWF" || is(l, /labour welfare|\blwf\b/i));
+  const tds = pick(p.deductions, (l) => l.code === "TDS");
+  const adv = pick(p.deductions, (l) => l.code === "LOAN" || is(l, /advance|loan/i));
+  const fines = pick(p.deductions, (l) => is(l, /fine|damage|loss/i));
+  const otherDed = pick(p.deductions, () => true);
+  const earnings: [string, Decimal][] = [
+    ["Basic wages", sum(basic)],
+    ["Dearness allowance", sum(da)],
+    ["House rent allowance", sum(hra)],
+    ["Overtime wages (at twice the ordinary rate)", sum(ot)],
+    ["Other allowances", sum(otherEarn)],
+    ...(reimb.length ? ([["Reimbursements", sum(reimb)]] as [string, Decimal][]) : []),
   ];
-  const cardGap = 8;
-  const cardW = (W - cardGap * (cards.length - 1)) / cards.length;
-  const cardH = 52;
-  cards.forEach((c, i) => {
-    const x = L + i * (cardW + cardGap);
-    box(x, y, cardW, cardH, c.strong ? { fill: ACCENT } : { fill: WHITE, border: RULE });
-    text(c.label, x + 10, y - 15, 7.5, { bold: c.strong, color: c.strong ? ACCENT_SOFT : MUTED });
-    let size = 14;
-    while (size > 8 && f.bold.widthOfTextAtSize(pdfText(c.value), size) > cardW - 20) size -= 0.5;
-    text(c.value, x + 10, y - 34, size, { bold: true, color: c.strong ? WHITE : INK });
-    if (c.sub) text(c.sub, x + 10, y - 45, 7, { color: MUTED, maxW: cardW - 20 });
-  });
-  y -= cardH + 14;
-
-  /* Earnings and deductions side by side */
-  const gap = 14;
-  const tableW = (W - gap) / 2;
-  const rowH = 17;
-  const headH = 19;
-  const tables: { title: string; lines: Line[]; totalLabel: string; total: string }[] = [
-    { title: "EARNINGS", lines: p.earnings, totalLabel: "Total earnings", total: earningsTotal },
-    { title: "DEDUCTIONS", lines: p.deductions, totalLabel: "Total deductions", total: p.totalDeductions },
+  const deductions: [string, Decimal][] = [
+    ["Employees' provident fund", sum(epf)],
+    ["Employees' state insurance", sum(esi)],
+    ["Professional tax", sum(pt)],
+    ["Labour welfare fund", sum(lwf)],
+    ["Income tax (TDS)", sum(tds)],
+    ["Advances / loans recovered", sum(adv)],
+    ["Fines / deductions for damage or loss", sum(fines)],
+    ["Other deductions", sum(otherDed)],
   ];
-  const rows = Math.max(p.earnings.length, p.deductions.length, 1);
+  const earningsTotal = new Decimal(p.grossEarnings || "0").plus(p.reimbursements || "0");
+  const tableW = W / 2;
+  const lineH = 15;
   const top = y;
-  tables.forEach((t, idx) => {
-    const x = L + idx * (tableW + gap);
+  const rows = Math.max(earnings.length, deductions.length);
+  [
+    { title: "EARNINGS", lines: earnings, total: ["Gross wages", earningsTotal] as [string, Decimal] },
+    { title: "DEDUCTIONS", lines: deductions, total: ["Total deductions", new Decimal(p.totalDeductions || "0")] as [string, Decimal] },
+  ].forEach((t, idx) => {
+    const x = L + idx * tableW;
     let ry = top;
-    page.drawRectangle({ x, y: ry - headH, width: tableW, height: headH, color: ACCENT });
-    text(t.title, x + 9, ry - 13, 8.5, { bold: true, color: WHITE });
-    right("AMOUNT (Rs.)", x + tableW - 9, ry - 13, 8.5, { bold: true, color: WHITE });
-    ry -= headH;
+    page.drawRectangle({ x, y: ry - lineH, width: tableW, height: lineH, color: ACCENT });
+    text(t.title, x + 6, ry - 10.5, 8, { bold: true, color: WHITE });
+    right("Rs.", x + tableW - 6, ry - 10.5, 8, { bold: true, color: WHITE });
+    ry -= lineH;
     for (let i = 0; i < rows; i++) {
-      if (i % 2 === 1) page.drawRectangle({ x, y: ry - rowH, width: tableW, height: rowH, color: ZEBRA });
       const l = t.lines[i];
       if (l) {
-        text(l.label, x + 9, ry - 12, 9, { maxW: tableW - 100 });
-        right(inr(l.amount), x + tableW - 9, ry - 12, 9);
-      } else if (i === 0) {
-        text("None", x + 9, ry - 12, 9, { color: MUTED });
+        text(l[0], x + 6, ry - 10.5, 8, { maxW: tableW - 80 });
+        right(inr(l[1].toFixed(2)), x + tableW - 6, ry - 10.5, 8.5);
       }
-      ry -= rowH;
+      rule(ry - lineH, x, x + tableW, 0.4);
+      ry -= lineH;
     }
-    page.drawRectangle({ x, y: ry - headH, width: tableW, height: headH, color: ACCENT_SOFT });
-    text(t.totalLabel, x + 9, ry - 13, 9, { bold: true, color: ACCENT_DARK });
-    right(inr(t.total), x + tableW - 9, ry - 13, 9, { bold: true, color: ACCENT_DARK });
-    ry -= headH;
-    page.drawRectangle({ x, y: ry, width: tableW, height: top - ry, borderColor: RULE, borderWidth: 0.7 });
+    page.drawRectangle({ x, y: ry - lineH, width: tableW, height: lineH, color: SHADE });
+    text(t.total[0], x + 6, ry - 10.5, 8.5, { bold: true });
+    right(inr(t.total[1].toFixed(2)), x + tableW - 6, ry - 10.5, 8.5, { bold: true });
+    ry -= lineH;
+    page.drawRectangle({ x, y: ry, width: tableW, height: top - ry, borderColor: GRID, borderWidth: 0.8 });
+    page.drawLine({ start: { x: x + tableW - 70, y: top - lineH }, end: { x: x + tableW - 70, y: ry }, thickness: 0.4, color: GRID });
   });
-  y = top - headH * 2 - rowH * rows - 14;
+  y = top - lineH * (rows + 2);
 
-  /* Net pay in words */
-  const wordsX = L + 112;
-  const words = wrap(p.netPayInWords, f.bold, 9, R - wordsX - 12).slice(0, 3);
-  const wordsH = 12 + words.length * 12;
-  box(L, y, W, wordsH, { fill: ACCENT_SOFT });
-  text("Net pay in words", L + 12, y - 16, 8, { bold: true, color: ACCENT_DARK });
-  words.forEach((l, i) => text(l, wordsX, y - 16 - i * 12, 9, { bold: true }));
-  y -= wordsH + 20;
+  /* Net wages and in words */
+  const netH = 34;
+  page.drawRectangle({ x: L, y: y - netH, width: W, height: netH, color: ACCENT_SOFT, borderColor: GRID, borderWidth: 0.8 });
+  text("NET WAGES PAYABLE", L + 8, y - 14, 9, { bold: true, color: ACCENT_DARK });
+  right(`Rs. ${inr(p.netPay)}`, R - 8, y - 14, 12, { bold: true, color: ACCENT_DARK });
+  text(`In words: ${p.netPayInWords}`, L + 8, y - 27, 8, { maxW: W - 16 });
+  y -= netH + 12;
 
-  /* Notes, laid out first so the leave table knows how much room it has */
+  /* What "other" holds, employer contributions and revisions */
+  const detail = (ls: Line[]) => ls.map((l) => `${l.label} ${inr(l.amount)}`).join(", ");
   const notes: string[] = [];
-  if (p.employerContributions.length > 0) {
-    notes.push(`Employer contributions (not deducted from pay): ${p.employerContributions.map((l) => `${l.label} Rs. ${inr(l.amount)}`).join(", ")}`);
-  }
-  if (p.salaryRevisedOn && p.salaryRevisedOn.length > 0) {
-    notes.push(`Salary revised on ${p.salaryRevisedOn.map((x) => fmtDay(x)).join(", ")}; earnings are paid at each rate for the days it applied.`);
-  }
-  notes.push(`Attendance: ${p.presentDays} present, ${p.paidLeaveDays} paid leave, ${p.holidays} holidays, ${p.weeklyOffs} weekly offs.`);
-  const noteLines = notes.map((n) => wrap(n, f.regular, 8, W));
-  const notesH = noteLines.reduce((h, ls) => h + ls.length * 10.5 + 3, 0);
-  const footerTop = MARGIN + 24;
+  if (otherEarn.length) notes.push(`Other allowances: ${detail(otherEarn)}.`);
+  if (otherDed.length) notes.push(`Other deductions: ${detail(otherDed)}.`);
+  if (fines.length) notes.push(`Fines / damage or loss: ${detail(fines)}.`);
+  if (p.employerContributions.length > 0) notes.push(`Employer's contributions (not deducted from wages): ${detail(p.employerContributions)}.`);
+  if (p.salaryRevisedOn && p.salaryRevisedOn.length > 0) notes.push(`Wages revised on ${p.salaryRevisedOn.map((x) => fmtDay(x)).join(", ")}; paid at each rate for the days it applied.`);
+  const noteLines = notes.flatMap((n) => wrap(n, f.regular, 7.5, W));
+  const footerTop = MARGIN + 58;
 
-  /* Leave details */
+  /* Leave details, as many rows as there is room for */
   const leave = p.leaveDetails ?? [];
   if (leave.length > 0) {
     const days = (v: number | null) => (v === null ? "-" : v.toFixed(2));
-    const nameColW = W * 0.34;
+    const nameColW = W * 0.4;
     const numW = (W - nameColW) / 4;
-    sectionLabel("LEAVE DETAILS", L, y);
-    y -= 8;
-    page.drawRectangle({ x: L, y: y - rowH, width: W, height: rowH, color: ACCENT_SOFT });
-    text("Leave type", L + 9, y - 12, 8.5, { bold: true, color: ACCENT_DARK });
-    ["Opening", "Credited", "Availed", "Balance"].forEach((h, i) => right(h, L + nameColW + (i + 1) * numW - 9, y - 12, 8.5, { bold: true, color: ACCENT_DARK }));
-    y -= rowH;
-    // As many rows as the page has room for; the rest are counted in a line.
-    const room = Math.max(1, Math.floor((y - footerTop - notesH - 12) / rowH));
-    const shown = leave.length > room ? leave.slice(0, room - 1) : leave;
-    shown.forEach((l, i) => {
-      if (i % 2 === 1) page.drawRectangle({ x: L, y: y - rowH, width: W, height: rowH, color: ZEBRA });
-      text(`${l.code} - ${l.name}`, L + 9, y - 12, 9, { maxW: nameColW - 14 });
-      [l.opening, l.credited, l.availed, l.balance].forEach((v, k) => right(days(v), L + nameColW + (k + 1) * numW - 9, y - 12, 9, { bold: k === 3 }));
-      y -= rowH;
+    page.drawRectangle({ x: L, y: y - lineH, width: W, height: lineH, color: SHADE });
+    text("Leave", L + 6, y - 10.5, 8, { bold: true });
+    ["Opening", "Credited", "Availed", "Balance"].forEach((h, i) => right(h, L + nameColW + (i + 1) * numW - 6, y - 10.5, 8, { bold: true }));
+    y -= lineH;
+    const room = Math.max(1, Math.floor((y - footerTop - noteLines.length * 9.5 - 10) / lineH));
+    const shown = leave.length > room ? leave.slice(0, room) : leave;
+    shown.forEach((l) => {
+      text(`${l.code} - ${l.name}`, L + 6, y - 10.5, 8, { maxW: nameColW - 10 });
+      [l.opening, l.credited, l.availed, l.balance].forEach((v, k) => right(days(v), L + nameColW + (k + 1) * numW - 6, y - 10.5, 8, { bold: k === 3 }));
+      rule(y - lineH, L, R, 0.4);
+      y -= lineH;
     });
-    if (shown.length < leave.length) {
-      text(`${leave.length - shown.length} more leave type(s) not shown`, L + 9, y - 12, 8.5, { color: MUTED });
-      y -= rowH;
-    }
-    page.drawLine({ start: { x: L, y }, end: { x: R, y }, thickness: 0.7, color: RULE });
-    y -= 14;
+    page.drawRectangle({ x: L, y, width: W, height: lineH * (shown.length + 1), borderColor: GRID, borderWidth: 0.8 });
+    y -= 10;
+  }
+  for (const l of noteLines) {
+    if (y < footerTop + 4) break;
+    text(l, L, y - 7.5, 7.5, { color: MUTED });
+    y -= 9.5;
   }
 
-  /* Notes */
-  for (const ls of noteLines) {
-    for (const l of ls) {
-      text(l, L, y, 8, { color: MUTED });
-      y -= 10.5;
-    }
-    y -= 3;
-  }
-
-  /* Footer */
-  page.drawLine({ start: { x: L, y: MARGIN + 14 }, end: { x: R, y: MARGIN + 14 }, thickness: 0.6, color: RULE });
-  center("This is a computer-generated payslip and does not need a signature.", A4.w / 2, MARGIN + 2, 7.5, { color: MUTED });
+  /* Signatures */
+  const sy = MARGIN + 30;
+  page.drawLine({ start: { x: L, y: sy }, end: { x: L + 190, y: sy }, thickness: 0.6, color: INK });
+  page.drawLine({ start: { x: R - 190, y: sy }, end: { x: R, y: sy }, thickness: 0.6, color: INK });
+  text(est?.signatory ? `${est.signatory}${est.signatoryDesignation ? `, ${est.signatoryDesignation}` : ""}` : "Signature of employer / authorised signatory", L, sy - 10, 7.5, { maxW: 190 });
+  if (est?.signatory) text("Employer / authorised signatory", L, sy - 19, 7, { color: MUTED });
+  text("Signature / thumb impression of employee", R - 190, sy - 10, 7.5);
+  center("Issued under the Code on Wages, 2019. Keep this slip with your records.", A4.w / 2, MARGIN - 4, 6.5, { color: MUTED });
 
   if (p.status === "DRAFT") {
     page.drawText("DRAFT", { x: 150, y: 260, size: 120, font: f.bold, color: MUTED, opacity: 0.1, rotate: degrees(35) });
@@ -357,6 +368,10 @@ export interface PayslipPdfOptions {
   showBankName?: boolean;
   /** The workspace's logo (Settings → Workspace), drawn in the letterhead. */
   logo?: { bytes: Uint8Array; mimeType: string } | null;
+  /** Payroll Settings → Establishment details (name, address, LIN, signatory) for the form's heading and signature. */
+  establishment?: Establishment;
+  /** By employee code: what the payslip's snapshot doesn't carry. */
+  employees?: Map<string, { fatherName?: string }>;
 }
 
 /** One A4 page per payslip, in the order given. */

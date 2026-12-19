@@ -4,8 +4,7 @@ import { getAuthContext, requireAnyPermission } from "@/lib/auth/context";
 import "@/models";
 import { getPayslip } from "@/lib/hr/payroll";
 import { renderPayslipsPdf, pdfFilename, pdfResponse } from "@/lib/hr/payslipPdf";
-import { getPayrollSettings } from "@/lib/hr/payrollSettings";
-import { loadBusinessLogo } from "@/lib/business/logo";
+import { payslipPdfOptions } from "@/lib/hr/payslipPdfOptions";
 
 /** One payslip as a PDF file (HR). */
 export const GET = withApiHandler(async (req: NextRequest, { params }) => {
@@ -14,5 +13,5 @@ export const GET = withApiHandler(async (req: NextRequest, { params }) => {
   const { id } = await params;
   const slip = await getPayslip(ctx, id, { self: false });
   const name = pdfFilename("Payslip", slip.employee.code, slip.period);
-  return pdfResponse(await renderPayslipsPdf([slip], name, { showBankName: (await getPayrollSettings(ctx.businessId)).showBankNameOnPayslip, logo: await loadBusinessLogo(ctx.businessId) }), name);
+  return pdfResponse(await renderPayslipsPdf([slip], name, await payslipPdfOptions(ctx.businessId, [slip])), name);
 });

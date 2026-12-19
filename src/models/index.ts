@@ -43,6 +43,7 @@ export * from "./hr";
 export * from "./contractLabour";
 export * from "./customReport";
 export * from "./letters";
+export * from "./fines";
 export * from "./approval";
 export * from "./geofence";
 export * from "./visitor";

@@ -51,6 +51,7 @@ import {
   bonusRegister,
 } from "./complianceReports";
 import { form24q, taxCalculationSheet, taxDeclarationReport, taxProjection } from "./taxReports";
+import { employeeRegister, wagesRegister, deductionRegister, overtimeRegister, damageLossRegister, wageCodeCheck } from "./wageCodeReports";
 
 const d = (v: unknown) => new Decimal(v ? String(v) : "0");
 
@@ -710,6 +711,18 @@ export async function hrReport(
       return advanceRegister(ctx, year, Boolean(params.financial));
     case "bonus-register":
       return bonusRegister(ctx, year);
+    case "wage-employee-register":
+      return employeeRegister(ctx, year, month);
+    case "wages-register":
+      return wagesRegister(ctx, year, month);
+    case "deduction-register":
+      return deductionRegister(ctx, year, month);
+    case "overtime-register":
+      return overtimeRegister(ctx, year, month);
+    case "damage-loss-register":
+      return damageLossRegister(ctx, year, Boolean(params.financial));
+    case "wage-code-check":
+      return wageCodeCheck(ctx, year, month);
     case "form-24q":
       return form24q(ctx, year);
     case "tax-calculation-sheet":

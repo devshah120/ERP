@@ -10,7 +10,7 @@ import AccessDenied from "@/components/ui/AccessDenied";
 import CatalogHub, { type HubGroup } from "@/components/ui/CatalogHub";
 import { IconUsers, IconWallet, IconClipboard, IconFactory, IconBox, IconShield } from "@/components/icons";
 
-const ICONS: Record<string, HubGroup["icon"]> = { people: IconUsers, payroll: IconWallet, statutory: IconShield, "pf-forms": IconShield, "pf-trust": IconWallet, tax: IconClipboard, forms: IconClipboard, assets: IconBox };
+const ICONS: Record<string, HubGroup["icon"]> = { people: IconUsers, payroll: IconWallet, statutory: IconShield, "pf-forms": IconShield, "pf-trust": IconWallet, tax: IconClipboard, forms: IconClipboard, "wage-code": IconShield, assets: IconBox };
 
 /** The tab a report sits under inside its group; reports not listed are only under "All". */
 const TAB_OF: Record<string, string> = {
@@ -48,6 +48,12 @@ const TAB_OF: Record<string, string> = {
   "form-16-leave-book": "Factories Act",
   "advance-register": "Wages & bonus",
   "bonus-register": "Wages & bonus",
+  "wage-code-check": "Registers",
+  "wage-employee-register": "Registers",
+  "wages-register": "Registers",
+  "deduction-register": "Registers",
+  "overtime-register": "Registers",
+  "damage-loss-register": "Registers",
 };
 
 /** Every HR report, grouped as HR looks for them; each card opens that report, and shows only with its own permission. Any report can be pinned. */

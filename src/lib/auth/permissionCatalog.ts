@@ -439,7 +439,7 @@ export function isSelfServiceKey(key: string): boolean {
  * `permissionsVersion` are upgraded once (roleUpgrade.ts), so nobody loses a
  * screen they could open before; after that the new key is revoked on its own.
  */
-export const PERMISSIONS_VERSION = 19;
+export const PERMISSIONS_VERSION = 20;
 
 /** Keys no longer checked anywhere; upgrading drops them. */
 export const RETIRED_PERMISSION_KEYS: ReadonlySet<string> = new Set([
@@ -694,6 +694,19 @@ function legacyGrantsV19(): Record<string, string[]> {
   return { "hr-self-visitors.view": ["hr-self.view"] };
 }
 
+/** Version 20: the Code on Wages registers, for whoever sees the salary register (damage or loss: the asset movements). */
+function legacyGrantsV20(): Record<string, string[]> {
+  const salary = [hrReportPermission("salary-register")];
+  return {
+    [hrReportPermission("wage-code-check")]: salary,
+    [hrReportPermission("wage-employee-register")]: salary,
+    [hrReportPermission("wages-register")]: salary,
+    [hrReportPermission("deduction-register")]: salary,
+    [hrReportPermission("overtime-register")]: salary,
+    [hrReportPermission("damage-loss-register")]: [hrReportPermission("asset-movement")],
+  };
+}
+
 /**
  * Grants per catalog version. A role is given only the grants of versions
  * newer than its own, so a right revoked after an earlier upgrade is never
@@ -719,6 +732,7 @@ export const LEGACY_GRANTS_BY_VERSION: Readonly<Record<number, Readonly<Record<s
   17: legacyGrantsV17(),
   18: legacyGrantsV18(),
   19: legacyGrantsV19(),
+  20: legacyGrantsV20(),
 };
 
 /** Every legacy grant of every version (new key → old keys). */

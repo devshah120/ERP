@@ -292,6 +292,15 @@ export async function recordChange(ctx: AuthContext, employeeId: string, input: 
     }
   }
   if (!opts.approved) {
+    // A change that changes nothing is refused before it goes to the approvers, not after the last one approves.
+    const existing = await loadChanges(ctx.businessId, emp._id);
+    const prior = existing.length ? changeAsOf(existing, effective) ?? existing[0] : null;
+    const before = snapshotOf(prior ? prior.values : emp);
+    const after = { ...before };
+    for (const [f, v] of Object.entries(input.changes)) {
+      if (v !== undefined) after[f as TrackedField] = store(f, v);
+    }
+    if (!TRACKED_FIELDS.some((f) => norm(f, before[f]) !== norm(f, after[f]))) throw AppError.badRequest("Nothing would change on that date.", "NOTHING_TO_CHANGE");
     const held = await holdChange(ctx, emp, input);
     if (held) return held;
   }

@@ -11,7 +11,7 @@
 ### Technology Stack
 - **Framework & Runtime**: Next.js 16 (App Router, Route Handlers, Server & Client Components), React 19, TypeScript 5.
 - **Database & ODM**: MongoDB with Mongoose 9. **Requires a Replica Set** (local `rs0` or MongoDB Atlas) for multi-document session transactions.
-- **Authentication**: JWT access token (15-min TTL) + rotating opaque refresh token (30-day TTL) in secure HTTP cookies; email/console OTP verification; account lockout protection.
+- **Authentication**: JWT access token (15-min TTL) + rotating opaque refresh token (30-day TTL) in secure HTTP cookies; email/console OTP verification; account lockout protection. The token carries the role's rights as a bitmap over the sorted catalog keys plus a catalog fingerprint (`src/lib/auth/tokens.ts`), never as a list: a list made big roles' cookies several KB, which nginx refused with a 502 at sign-in. A token from before a catalog change fails verification and is refreshed.
 - **Validation**: Zod (v4) schemas across all endpoints, imports, and forms.
 - **Financial Precision**: MongoDB `Decimal128` at persistence layer; `decimal.js` at runtime. **Zero floating-point numbers** for financial data.
 - **Reports & Export/Import**: ExcelJS (`.xlsx`), CSV streaming, `pdf-lib` for barcode and A4/A5/thermal document printing. Every date in every spreadsheet reads **DD-MM-YYYY** (`src/lib/format/excelDate.ts`): the exporter writes real Excel dates with `dd-mm-yyyy` / `dd-mm-yyyy hh:mm` formats, also for `yyyy-mm-dd` / ISO values in untyped columns, and converts dates in titles and filter notes; import templates show date examples as DD-MM-YYYY (`type: "date"` fields), and `parseDay` reads DD-MM-YYYY, dd/mm/yyyy and yyyy-mm-dd.

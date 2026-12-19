@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { apiFetch, ApiError } from "@/lib/api/client";
+import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import Modal from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import EmployeePicker from "./EmployeePicker";
@@ -25,7 +26,7 @@ export default function AssignDialog({ geofence, options, onClose, onDone }: { g
     setBusy(true);
     try {
       const r = await apiFetch<{ added: number }>(`/api/hr/geofences/${geofence.id}/assignments`, { method: "POST", body: JSON.stringify({ employeeIds: [...picked] }) });
-      toast.success(`${r.added} assigned to ${geofence.name}`, "Their app starts tracking this geofence the next time it checks in.");
+      if (!notifyHeld(toast, r)) toast.success(`${r.added} assigned to ${geofence.name}`, "Their app starts tracking this geofence the next time it checks in.");
       onDone();
       onClose();
     } catch (err) {

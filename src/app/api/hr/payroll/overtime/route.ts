@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { withApiHandler } from "@/lib/http/withApiHandler";
 import { ok } from "@/lib/http/response";
 import { getAuthContext, requirePermission } from "@/lib/auth/context";
+import { okOrHeld } from "@/lib/approvals/http";
 import "@/models";
 import { overtimeCalculation, postOvertime, overtimeQuery } from "@/lib/hr/overtime";
 import { buildExportResponse } from "@/lib/export/exporter";
@@ -69,6 +70,5 @@ export const GET = withApiHandler(async (req: NextRequest) => {
 export const POST = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
   requirePermission(ctx, "hr-overtime.process");
-  const r = await postOvertime(ctx, overtimeQuery.parse(await req.json()));
-  return ok(r);
+  return okOrHeld(await postOvertime(ctx, overtimeQuery.parse(await req.json())), "Overtime added to payroll");
 });

@@ -10,6 +10,8 @@ import { Employee, HrDepartment } from "@/models/hr";
 import { EmployeeLocation, Geofence, GeofenceAssignment, GeofenceEvent, GeofencePresence, GeofenceSettings, GEOFENCE_PURPOSES, GEOFENCE_STATUSES, GEOFENCE_TYPES } from "@/models/geofence";
 import { normalizePolygon, polygonAreaCentroid, shapeBBox, shapeProblem, type Shape } from "./geo";
 import { TIME_RE } from "./schedule";
+import { holdForApproval } from "@/lib/approvals/service";
+import type { HeldResult } from "@/lib/approvals/catalog";
 import {
   employeeScope,
   findGeofence,
@@ -209,10 +211,57 @@ export async function getGeofence(ctx: AuthContext, id: string) {
   };
 }
 
-export async function createGeofence(ctx: AuthContext, input: GeofenceInput) {
+/** `approved`: the approval engine is running a change its scheme approved, so it is not held again. */
+export interface GeofenceWriteOptions {
+  approved?: boolean;
+}
+
+/** Every geofence write and the tracking settings fall under one approval document. */
+export type GeofenceChange =
+  | { op: "create"; input: GeofenceInput }
+  | { op: "update"; id: string; input: GeofenceInput }
+  | { op: "status"; id: string; status: "ACTIVE" | "INACTIVE" }
+  | { op: "delete"; id: string }
+  | { op: "assign"; id: string; employeeIds: string[] }
+  | { op: "unassign"; id: string; employeeId: string }
+  | { op: "settings"; input: z.infer<typeof settingsSchema> };
+
+const TYPE_LABEL: Record<string, string> = { CIRCLE: "Circle", POLYGON: "Polygon" };
+
+/** Holds a geofence change for approval after its own checks; null = no active scheme, go ahead. */
+async function holdGeofenceChange(ctx: AuthContext, change: GeofenceChange, what: { name?: string; summary: string; details?: { label: string; value: string }[] }): Promise<HeldResult | null> {
+  const target = change.op === "create" ? `new:${new Types.ObjectId().toHexString()}` : change.op === "settings" ? "settings" : change.id;
+  return holdForApproval(ctx, {
+    document: "hr-geofence-change",
+    targetKey: `geofence:${target}`,
+    summary: what.summary,
+    details: [...(what.name ? [{ label: "Geofence", value: what.name }] : []), ...(what.details ?? [])],
+    payload: change,
+  });
+}
+
+function shapeDetails(input: GeofenceInput): { label: string; value: string }[] {
+  return [
+    { label: "Shape", value: input.type === "CIRCLE" ? `${TYPE_LABEL.CIRCLE}, radius ${input.radius ?? "—"} m` : `${TYPE_LABEL.POLYGON}, ${input.polygon.length} corners` },
+    { label: "Purpose", value: input.purpose },
+    { label: "Status", value: input.status },
+    ...(input.address ? [{ label: "Address", value: input.address }] : []),
+    ...(input.schedule ? [{ label: "Working hours", value: `${input.schedule.start}–${input.schedule.end}` }] : []),
+  ];
+}
+
+export async function createGeofence(ctx: AuthContext, input: GeofenceInput, opts: GeofenceWriteOptions = {}) {
   await assertBranch(ctx, input.branchId);
   await assertNotifyUsers(ctx, input.notify.userIds);
   const employees = await assignableEmployees(ctx, input.employeeIds ?? []);
+  if (!opts.approved) {
+    const held = await holdGeofenceChange(ctx, { op: "create", input }, {
+      name: input.name,
+      summary: `Add geofence ${input.name}${employees.length ? ` with ${employees.length} employee(s)` : ""}`,
+      details: [...shapeDetails(input), { label: "Employees assigned", value: String(employees.length) }],
+    });
+    if (held) return held;
+  }
   const data = stored(input);
   const session = await mongoose.startSession();
   let created: AnyDoc;
@@ -234,10 +283,18 @@ export async function createGeofence(ctx: AuthContext, input: GeofenceInput) {
   return getGeofence(ctx, String(created._id));
 }
 
-export async function updateGeofence(ctx: AuthContext, id: string, input: GeofenceInput) {
+export async function updateGeofence(ctx: AuthContext, id: string, input: GeofenceInput, opts: GeofenceWriteOptions = {}) {
   const before = await findGeofence(ctx, id);
   await assertBranch(ctx, input.branchId);
   await assertNotifyUsers(ctx, input.notify.userIds);
+  if (!opts.approved) {
+    const held = await holdGeofenceChange(ctx, { op: "update", id, input }, {
+      name: `${before.code ?? ""} ${before.name}`.trim(),
+      summary: `Change geofence ${before.name}${input.name !== before.name ? ` (renamed ${input.name})` : ""}`,
+      details: shapeDetails(input),
+    });
+    if (held) return held;
+  }
   const data = stored(input);
   const session = await mongoose.startSession();
   try {
@@ -253,9 +310,17 @@ export async function updateGeofence(ctx: AuthContext, id: string, input: Geofen
   return getGeofence(ctx, id);
 }
 
-export async function setGeofenceStatus(ctx: AuthContext, id: string, status: "ACTIVE" | "INACTIVE") {
+export async function setGeofenceStatus(ctx: AuthContext, id: string, status: "ACTIVE" | "INACTIVE", opts: GeofenceWriteOptions = {}) {
   const before = await findGeofence(ctx, id);
   if (before.status === status) return getGeofence(ctx, id);
+  if (!opts.approved) {
+    const held = await holdGeofenceChange(ctx, { op: "status", id, status }, {
+      name: `${before.code ?? ""} ${before.name}`.trim(),
+      summary: `${status === "ACTIVE" ? "Switch on" : "Switch off"} geofence ${before.name}`,
+      details: [{ label: "Status", value: `${before.status} → ${status}` }],
+    });
+    if (held) return held;
+  }
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
@@ -270,8 +335,12 @@ export async function setGeofenceStatus(ctx: AuthContext, id: string, status: "A
 }
 
 /** Soft delete: the geofence and its assignments go, its entry / exit history stays for the reports. */
-export async function deleteGeofence(ctx: AuthContext, id: string) {
+export async function deleteGeofence(ctx: AuthContext, id: string, opts: GeofenceWriteOptions = {}) {
   const before = await findGeofence(ctx, id);
+  if (!opts.approved) {
+    const held = await holdGeofenceChange(ctx, { op: "delete", id }, { name: `${before.code ?? ""} ${before.name}`.trim(), summary: `Delete geofence ${before.name}` });
+    if (held) return held;
+  }
   const session = await mongoose.startSession();
   let removed = 0;
   try {
@@ -333,11 +402,21 @@ export async function listAssignments(ctx: AuthContext, id: string) {
 
 export const assignSchema = z.object({ employeeIds: z.array(z.string().refine((v) => Types.ObjectId.isValid(v), "Choose valid employees")).min(1, "Choose at least one employee").max(5000) });
 
-export async function assignEmployees(ctx: AuthContext, id: string, employeeIds: string[]) {
+export async function assignEmployees(ctx: AuthContext, id: string, employeeIds: string[], opts: GeofenceWriteOptions = {}) {
   const g = await findGeofence(ctx, id);
   const employees = await assignableEmployees(ctx, employeeIds);
   const existing = new Set((await GeofenceAssignment.find({ businessId: ctx.businessId, geofenceId: g._id, employeeId: { $in: employees } }, { employeeId: 1 }).lean<AnyDoc[]>()).map((x) => String(x.employeeId)));
   const fresh = employees.filter((e) => !existing.has(String(e)));
+  if (fresh.length && !opts.approved) {
+    const names = await Employee.find({ businessId: ctx.businessId, _id: { $in: fresh } }, { name: 1, employeeCode: 1 }).lean<AnyDoc[]>();
+    const who = names.map((e) => `${e.employeeCode} ${e.name}`);
+    const held = await holdGeofenceChange(ctx, { op: "assign", id, employeeIds }, {
+      name: `${g.code ?? ""} ${g.name}`.trim(),
+      summary: `Assign ${fresh.length} employee(s) to geofence ${g.name}`,
+      details: [{ label: "Employees", value: who.length > 12 ? `${who.slice(0, 12).join(", ")} and ${who.length - 12} more` : who.join(", ") }],
+    });
+    if (held) return held;
+  }
   if (fresh.length) {
     await GeofenceAssignment.bulkWrite(
       fresh.map((e) => ({
@@ -354,11 +433,21 @@ export async function assignEmployees(ctx: AuthContext, id: string, employeeIds:
   return { added: fresh.length, alreadyAssigned: employees.length - fresh.length };
 }
 
-export async function unassignEmployee(ctx: AuthContext, id: string, employeeId: string) {
+export async function unassignEmployee(ctx: AuthContext, id: string, employeeId: string, opts: GeofenceWriteOptions = {}) {
   const g = await findGeofence(ctx, id);
   if (!isOid(employeeId)) throw AppError.notFound("Assignment not found");
   const scope = await employeeScope(ctx);
   if (scope && !scope.some((s) => String(s) === employeeId)) throw AppError.forbidden("This employee is outside your branches.");
+  if (!opts.approved) {
+    if (!(await GeofenceAssignment.exists({ businessId: ctx.businessId, geofenceId: g._id, employeeId: oid(employeeId) }))) throw AppError.notFound("This employee is not assigned to the geofence.");
+    const emp = await Employee.findOne({ businessId: ctx.businessId, _id: oid(employeeId) }, { name: 1, employeeCode: 1 }).lean<AnyDoc>();
+    const held = await holdGeofenceChange(ctx, { op: "unassign", id, employeeId }, {
+      name: `${g.code ?? ""} ${g.name}`.trim(),
+      summary: `Remove ${emp?.name ?? "an employee"} from geofence ${g.name}`,
+      details: [{ label: "Employee", value: emp ? `${emp.employeeCode} ${emp.name}` : employeeId }],
+    });
+    if (held) return held;
+  }
   const session = await mongoose.startSession();
   let removed = 0;
   try {
@@ -407,8 +496,18 @@ export async function getSettings(ctx: AuthContext): Promise<TrackingSettings> {
   return loadSettings(ctx.businessId);
 }
 
-export async function saveSettings(ctx: AuthContext, input: z.infer<typeof settingsSchema>) {
+export async function saveSettings(ctx: AuthContext, input: z.infer<typeof settingsSchema>, opts: GeofenceWriteOptions = {}) {
   const before = await loadSettings(ctx.businessId);
+  if (!opts.approved) {
+    const b = before as unknown as Record<string, unknown>;
+    const changed = Object.entries(input).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(b[k]));
+    if (!changed.length) return before;
+    const held = await holdGeofenceChange(ctx, { op: "settings", input }, {
+      summary: "Change geofence tracking settings",
+      details: changed.slice(0, 16).map(([k, v]) => ({ label: k, value: `${JSON.stringify(b[k]) ?? "—"} → ${JSON.stringify(v)}` })),
+    });
+    if (held) return held;
+  }
   await GeofenceSettings.updateOne({ businessId: ctx.businessId }, { $set: { ...input, updatedBy: ctx.userId } }, { upsert: true });
   await recordAudit({ businessId: ctx.businessId, userId: ctx.userId, action: "UPDATE", module: "hr-geofence-settings", documentType: "GeofenceSettings", oldValue: before, newValue: input });
   return loadSettings(ctx.businessId);

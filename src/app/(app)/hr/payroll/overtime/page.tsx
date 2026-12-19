@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
+import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { useAuth } from "@/app/(app)/AuthProvider";
 import { FilterRow, NoMatches, TableTools, useTableView } from "@/components/table/TableView";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
@@ -108,6 +109,10 @@ export default function OvertimeCalculationPage() {
     setPostError(null);
     try {
       const res = await apiFetch<{ added: number; removed: number; amount: string; label: string; draftPayroll: string | null }>("/api/hr/payroll/overtime", { method: "POST", body: JSON.stringify(params) });
+      if (notifyHeld(toast, res)) {
+        setConfirming(false);
+        return;
+      }
       toast.success(
         `Overtime added to ${res.label} payroll for ${res.added} employee${res.added === 1 ? "" : "s"}`,
         res.draftPayroll ? `Regenerate draft ${res.draftPayroll} so it includes the overtime.` : "It is paid when that month's payroll is generated."
@@ -126,6 +131,10 @@ export default function OvertimeCalculationPage() {
     setPostError(null);
     try {
       const res = await apiFetch<{ credited: number; removed: number; days: number; label: string }>("/api/hr/payroll/overtime/leave", { method: "POST", body: JSON.stringify(params) });
+      if (notifyHeld(toast, res)) {
+        setCrediting(false);
+        return;
+      }
       toast.success(
         `${res.days} OT day(s) credited as leave for ${res.credited} employee${res.credited === 1 ? "" : "s"}`,
         res.removed > 0 ? `${res.removed} earlier credit(s) for ${res.label} taken back.` : `They show on Leave balances for ${params.year}.`

@@ -22,6 +22,10 @@ import { saveLabourSheet, saveLabourSheetSchema } from "@/lib/hr/contractLabour"
 import { saveLabourMonth, saveLabourMonthSchema } from "@/lib/hr/labourMonth";
 import { postLabourIncentive, labourIncentivePostSchema } from "@/lib/hr/labourIncentive";
 import { payLabourRun, cancelLabourRun, payLabourRunSchema } from "@/lib/hr/labourPayroll";
+import { postOvertime, postOtLeave, overtimeQuery } from "@/lib/hr/overtime";
+import { issueLetters, issueLettersSchema } from "@/lib/hr/letters";
+import { createGeofence, updateGeofence, setGeofenceStatus, deleteGeofence, assignEmployees, unassignEmployee, saveSettings as saveGeofenceSettings, geofenceInputSchema, type GeofenceChange } from "@/lib/geofence/service";
+import { settingsSchema as geofenceSettingsSchema } from "@/lib/geofence/common";
 import { saveSettingsSection } from "./settingsApprovals";
 import { SETTINGS_SECTIONS } from "@/lib/settings/definitions";
 import { createPayment } from "@/lib/payments/service";
@@ -112,7 +116,61 @@ async function runLabourMonth(ctx: AuthContext, p: AnyDoc): Promise<string> {
   return `${"saved" in r ? r.saved : 0} day(s) saved`;
 }
 
+/** A geofence change: each op re-checks against the geofence as it is now. */
+async function runGeofence(ctx: AuthContext, p: AnyDoc): Promise<string> {
+  const c = withPermissions(ctx, ["hr-geofences.create", "hr-geofences.edit", "hr-geofences.delete", "hr-geofence-settings.edit"]);
+  const change = p as GeofenceChange;
+  switch (change.op) {
+    case "create": {
+      const r = done(await createGeofence(c, geofenceInputSchema.parse(change.input), APPROVED));
+      return "name" in r ? `Geofence ${r.name} created` : "Geofence created";
+    }
+    case "update": {
+      const input = geofenceInputSchema.parse(change.input);
+      delete input.employeeIds;
+      done(await updateGeofence(c, String(change.id), input, APPROVED));
+      return "Geofence saved";
+    }
+    case "status":
+      done(await setGeofenceStatus(c, String(change.id), change.status === "ACTIVE" ? "ACTIVE" : "INACTIVE", APPROVED));
+      return change.status === "ACTIVE" ? "Geofence switched on" : "Geofence switched off";
+    case "delete":
+      done(await deleteGeofence(c, String(change.id), APPROVED));
+      return "Geofence deleted";
+    case "assign": {
+      const r = done(await assignEmployees(c, String(change.id), (change.employeeIds ?? []).map(String), APPROVED));
+      return `${"added" in r ? r.added : 0} employee(s) assigned`;
+    }
+    case "unassign":
+      done(await unassignEmployee(c, String(change.id), String(change.employeeId), APPROVED));
+      return "Employee removed from the geofence";
+    case "settings":
+      done(await saveGeofenceSettings(c, geofenceSettingsSchema.parse(change.input), APPROVED));
+      return "Tracking settings saved";
+    default:
+      throw AppError.badRequest("Unknown change", "BAD_PAYLOAD");
+  }
+}
+
 export const ACTION_EXECUTORS: Record<string, ActionRunner> = {
+  "hr-org-structure": (ctx, p) => runResource(ctx, p),
+  "hr-leave-policy": (ctx, p) => runResource(ctx, p),
+  "hr-overtime-setup": (ctx, p) => runResource(ctx, p),
+  "hr-tax-declaration": (ctx, p) => runResource(ctx, p),
+  "hr-contract-labour-master": (ctx, p) => runResource(ctx, p),
+  "hr-overtime-post": async (ctx, p) => {
+    const r = done(await postOvertime(ctx, overtimeQuery.parse(p), APPROVED));
+    return "added" in r ? `Overtime added to ${r.label} payroll for ${r.added} employee(s)` : "Overtime added to payroll";
+  },
+  "hr-ot-leave-credit": async (ctx, p) => {
+    const r = done(await postOtLeave(ctx, overtimeQuery.parse(p), APPROVED));
+    return "credited" in r ? `${r.days} OT day(s) credited as leave for ${r.credited} employee(s)` : "OT days credited as leave";
+  },
+  "hr-letter-issue": async (ctx, p) => {
+    const r = done(await issueLetters(ctx, issueLettersSchema.parse(p), APPROVED));
+    return "issued" in r ? `${r.issued} letter(s) issued${r.letterNos.length ? `: ${r.letterNos[0]}${r.letterNos.length > 1 ? ` to ${r.letterNos[r.letterNos.length - 1]}` : ""}` : ""}` : "Letters issued";
+  },
+  "hr-geofence-change": runGeofence,
   "hr-employee-create": (ctx, p) => runResource(ctx, p),
   "hr-employee-update": runEmployee,
   "hr-transfer": runEmployee,

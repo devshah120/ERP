@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api/client";
+import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { useAuth } from "@/app/(app)/AuthProvider";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
@@ -85,8 +86,8 @@ export default function GeofenceList() {
     setBusyId(r.id);
     try {
       const next = r.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
-      await apiFetch(`/api/hr/geofences/${r.id}/status`, { method: "POST", body: JSON.stringify({ status: next }) });
-      toast.success(next === "ACTIVE" ? `${r.name} activated` : `${r.name} deactivated`);
+      const res = await apiFetch(`/api/hr/geofences/${r.id}/status`, { method: "POST", body: JSON.stringify({ status: next }) });
+      if (!notifyHeld(toast, res)) toast.success(next === "ACTIVE" ? `${r.name} activated` : `${r.name} deactivated`);
       await load();
     } catch (err) {
       toast.error("Could not change the status", err instanceof ApiError ? err.message : undefined);
@@ -99,8 +100,8 @@ export default function GeofenceList() {
     if (!deleting) return;
     setBusy(true);
     try {
-      await apiFetch(`/api/hr/geofences/${deleting.id}`, { method: "DELETE" });
-      toast.success(`${deleting.name} deleted`, "Its entry and exit history stays in the reports.");
+      const res = await apiFetch(`/api/hr/geofences/${deleting.id}`, { method: "DELETE" });
+      if (!notifyHeld(toast, res)) toast.success(`${deleting.name} deleted`, "Its entry and exit history stays in the reports.");
       setDeleting(null);
       await load();
     } catch (err) {

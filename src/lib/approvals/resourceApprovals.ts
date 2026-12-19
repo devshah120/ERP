@@ -32,6 +32,17 @@ const ALL_OPS: Record<string, string> = {
   "hr-incentive-matrices": "hr-payroll-setup",
   "hr-labour-incentive-matrices": "hr-payroll-setup",
   "hr-appraisals": "hr-appraisal",
+  "hr-departments": "hr-org-structure",
+  "hr-designations": "hr-org-structure",
+  "hr-grades": "hr-org-structure",
+  "hr-leave-types": "hr-leave-policy",
+  "hr-leave-groups": "hr-leave-policy",
+  "hr-grade-leave-groups": "hr-leave-policy",
+  "hr-ot-settings": "hr-overtime-setup",
+  "hr-ot-matrices": "hr-overtime-setup",
+  "hr-tax-declarations": "hr-tax-declaration",
+  "hr-contractors": "hr-contract-labour-master",
+  "hr-contract-workers": "hr-contract-labour-master",
 };
 /** Resource → document for adding records only (form or import). */
 const CREATE_ONLY: Record<string, string> = {

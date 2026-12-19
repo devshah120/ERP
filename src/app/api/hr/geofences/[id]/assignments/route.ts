@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { withApiHandler } from "@/lib/http/withApiHandler";
 import { ok } from "@/lib/http/response";
 import { getAuthContext, requirePermission } from "@/lib/auth/context";
+import { okOrHeld } from "@/lib/approvals/http";
 import "@/models";
 import { assignEmployees, assignSchema, listAssignments } from "@/lib/geofence/service";
 
@@ -18,6 +19,5 @@ export const POST = withApiHandler(async (req: NextRequest, { params }) => {
   requirePermission(ctx, "hr-geofences.edit");
   const { id } = await params;
   const { employeeIds } = assignSchema.parse(await req.json());
-  const result = await assignEmployees(ctx, id, employeeIds);
-  return ok(result, result.added ? `${result.added} assigned` : "Already assigned");
+  return okOrHeld(await assignEmployees(ctx, id, employeeIds), (r) => (r.added ? `${r.added} assigned` : "Already assigned"));
 });

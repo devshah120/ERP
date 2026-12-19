@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { withApiHandler } from "@/lib/http/withApiHandler";
-import { ok } from "@/lib/http/response";
 import { getAuthContext, requirePermission } from "@/lib/auth/context";
+import { okOrHeld } from "@/lib/approvals/http";
 import "@/models";
 import { postOtLeave, overtimeQuery } from "@/lib/hr/overtime";
 
@@ -9,5 +9,5 @@ import { postOtLeave, overtimeQuery } from "@/lib/hr/overtime";
 export const POST = withApiHandler(async (req: NextRequest) => {
   const ctx = getAuthContext(req);
   requirePermission(ctx, "hr-overtime.process");
-  return ok(await postOtLeave(ctx, overtimeQuery.parse(await req.json())));
+  return okOrHeld(await postOtLeave(ctx, overtimeQuery.parse(await req.json())), "OT days credited as leave");
 });

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api/client";
+import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { useAuth } from "@/app/(app)/AuthProvider";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import PageHeader from "@/components/ui/PageHeader";
@@ -81,7 +82,8 @@ export default function GeofenceDetail({ id }: { id: string }) {
     if (!g) return;
     setBusy(true);
     try {
-      await apiFetch(`/api/hr/geofences/${g.id}/status`, { method: "POST", body: JSON.stringify({ status: next }) });
+      const res = await apiFetch(`/api/hr/geofences/${g.id}/status`, { method: "POST", body: JSON.stringify({ status: next }) });
+      if (notifyHeld(toast, res)) return;
       toast.success(next === "ACTIVE" ? "Activated" : "Deactivated", next === "INACTIVE" ? "Nobody is tracked against it until it is activated again." : undefined);
       await load();
     } catch (err) {
@@ -95,8 +97,8 @@ export default function GeofenceDetail({ id }: { id: string }) {
     if (!removing) return;
     setBusy(true);
     try {
-      await apiFetch(`/api/hr/geofences/${id}/assignments/${removing.employeeId}`, { method: "DELETE" });
-      toast.success(`${removing.name} removed`);
+      const res = await apiFetch(`/api/hr/geofences/${id}/assignments/${removing.employeeId}`, { method: "DELETE" });
+      if (!notifyHeld(toast, res)) toast.success(`${removing.name} removed`);
       setRemoving(null);
       await load();
     } catch (err) {
@@ -109,7 +111,11 @@ export default function GeofenceDetail({ id }: { id: string }) {
   async function remove() {
     setBusy(true);
     try {
-      await apiFetch(`/api/hr/geofences/${id}`, { method: "DELETE" });
+      const res = await apiFetch(`/api/hr/geofences/${id}`, { method: "DELETE" });
+      if (notifyHeld(toast, res)) {
+        setBusy(false);
+        return;
+      }
       toast.success("Geofence deleted", "Its entry and exit history stays in the reports.");
       router.push("/hr/geofencing/fences");
     } catch (err) {

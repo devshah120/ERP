@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { apiFetch, ApiError } from "@/lib/api/client";
+import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { useAuth } from "@/app/(app)/AuthProvider";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import { useToast } from "@/components/ui/Toast";
@@ -49,7 +50,9 @@ export default function TrackingSettings() {
     if (!s || !canEdit) return;
     setSaving(true);
     try {
-      setS(await apiFetch<Settings>("/api/hr/geofences/settings", { method: "PUT", body: JSON.stringify(s) }));
+      const res = await apiFetch<Settings>("/api/hr/geofences/settings", { method: "PUT", body: JSON.stringify(s) });
+      if (notifyHeld(toast, res)) return;
+      setS(res);
       toast.success("Tracking settings saved", "Phones pick them up at their next check-in.");
     } catch (err) {
       toast.error("Could not save", err instanceof ApiError ? err.message : undefined);

@@ -3,6 +3,12 @@ import { MongoMemoryReplSet } from "mongodb-memory-server";
 import mongoose, { Types } from "mongoose";
 import type { AuthContext } from "@/lib/auth/context";
 
+/** These flows run without approval schemes, so nothing is held for approval; narrows the module's result type. */
+function applied<T>(r: T): Exclude<T, { pendingApproval: true }> {
+  if (r && typeof r === "object" && (r as { pendingApproval?: unknown }).pendingApproval === true) throw new Error("Unexpectedly held for approval");
+  return r as Exclude<T, { pendingApproval: true }>;
+}
+
 process.env.JWT_ACCESS_SECRET = "test-access-secret-0123456789-0123456789-0123456789";
 process.env.JWT_REFRESH_SECRET = "test-refresh-secret-0123456789-0123456789-0123456789";
 
@@ -118,11 +124,11 @@ describe("HR letters", () => {
   it("issues numbered letters that reprint as issued, and cancels one", async () => {
     const { issueLetters, lettersForPrint, listIssuedLetters, issuedListSchema, cancelIssuedLetter, letterCandidates, letterCandidatesSchema } = await import("@/lib/hr/letters");
     const { LetterTemplate } = await import("@/models/letters");
-    const res = await issueLetters(ctx, { templateId: ids.appointment, employeeIds: [ids.ravi, ids.asha], letterDate: "2026-12-01" });
+    const res = applied(await issueLetters(ctx, { templateId: ids.appointment, employeeIds: [ids.ravi, ids.asha], letterDate: "2026-12-01" }));
     expect(res.issued).toBe(2);
     expect(res.letterNos).toEqual(["LTR-000001", "LTR-000002"]); // numbered in name order: Asha, then Ravi
 
-    const again = await issueLetters(ctx, { templateId: ids.relieving, employeeIds: [ids.old], letterDate: "2026-12-01" });
+    const again = applied(await issueLetters(ctx, { templateId: ids.relieving, employeeIds: [ids.old], letterDate: "2026-12-01" }));
     expect(again.letterNos).toEqual(["LTR-000003"]);
 
     // The template changes; the issued letter doesn't.

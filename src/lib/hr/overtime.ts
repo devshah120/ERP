@@ -14,6 +14,8 @@ import { monthPayrollState } from "./payrollLocks";
 import { monthLabel } from "./payroll";
 import { DEFAULT_PAY_COMPONENTS } from "./variables";
 import { structureGross } from "./salaryStructureMath";
+import { holdForApproval } from "@/lib/approvals/service";
+import type { ApprovedRun } from "./attendance";
 
 /*
  * Overtime Calculation. For every employee marked "OT applicable" on their
@@ -363,10 +365,26 @@ export async function overtimeCalculation(ctx: AuthContext, q: z.infer<typeof ov
  * so overtime typed on the Variable Pay grid for anyone else stays. Refused once
  * the month's payroll is approved; a draft must be regenerated to include it.
  */
-export async function postOvertime(ctx: AuthContext, q: z.infer<typeof overtimeQuery>) {
+export async function postOvertime(ctx: AuthContext, q: z.infer<typeof overtimeQuery>, opts: ApprovedRun = {}) {
   const result = await overtimeCalculation(ctx, q);
   if (result.payroll && result.payroll.status !== "DRAFT") {
     throw AppError.badRequest(`${result.label} payroll (${result.payroll.runNumber}) is already ${result.payroll.status.toLowerCase()}, so its variable pay is locked.`, "PAYROLL_LOCKED");
+  }
+  if (!opts.approved) {
+    const payable = result.rows.filter((r) => r.status === "PAYABLE");
+    const held = await holdForApproval(ctx, {
+      document: "hr-overtime-post",
+      targetKey: `overtime:${q.year}-${q.month}:${q.departmentId || "all"}`,
+      summary: `Overtime for ${result.label}: ${payable.length} employee(s), ${String(result.totals.amount)} added to payroll`,
+      details: [
+        { label: "Month", value: result.label },
+        { label: "Employees with overtime", value: String(payable.length) },
+        { label: "Total overtime pay", value: String(result.totals.amount) },
+      ],
+      amount: String(result.totals.amount),
+      payload: q,
+    });
+    if (held) return held;
   }
   const component = await otComponent(ctx.businessId, true);
   const ops: AnyDoc[] = [];
@@ -415,8 +433,23 @@ export async function postOvertime(ctx: AuthContext, q: z.infer<typeof overtimeQ
  * taken back. Employees no longer OT applicable are left alone. The days join that leave type's balance
  * for the calendar year (balancesFor).
  */
-export async function postOtLeave(ctx: AuthContext, q: z.infer<typeof overtimeQuery>) {
+export async function postOtLeave(ctx: AuthContext, q: z.infer<typeof overtimeQuery>, opts: ApprovedRun = {}) {
   const result = await overtimeCalculation(ctx, q);
+  if (!opts.approved) {
+    const asLeave = result.rows.filter((r) => r.status === "AS_LEAVE" && r.leaveTypeId);
+    const held = await holdForApproval(ctx, {
+      document: "hr-ot-leave-credit",
+      targetKey: `ot-leave:${q.year}-${q.month}:${q.departmentId || "all"}`,
+      summary: `OT days for ${result.label} credited as leave: ${asLeave.length} employee(s), ${String(result.totals.leaveDays)} day(s)`,
+      details: [
+        { label: "Month", value: result.label },
+        { label: "Employees", value: String(asLeave.length) },
+        { label: "OT days as leave", value: String(result.totals.leaveDays) },
+      ],
+      payload: q,
+    });
+    if (held) return held;
+  }
 
   const ops: AnyDoc[] = [];
   let credited = 0;

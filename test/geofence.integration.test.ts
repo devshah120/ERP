@@ -3,6 +3,12 @@ import { MongoMemoryReplSet } from "mongodb-memory-server";
 import mongoose, { Types } from "mongoose";
 import type { AuthContext } from "@/lib/auth/context";
 
+/** These flows run without approval schemes, so nothing is held for approval; narrows the module's result type. */
+function applied<T>(r: T): Exclude<T, { pendingApproval: true }> {
+  if (r && typeof r === "object" && (r as { pendingApproval?: unknown }).pendingApproval === true) throw new Error("Unexpectedly held for approval");
+  return r as Exclude<T, { pendingApproval: true }>;
+}
+
 process.env.JWT_ACCESS_SECRET = "test-access-secret-0123456789-0123456789-0123456789";
 process.env.JWT_REFRESH_SECRET = "test-refresh-secret-0123456789-0123456789-0123456789";
 
@@ -61,16 +67,16 @@ describe("geofencing", () => {
 
   it("creates circle and polygon geofences and refuses bad shapes", async () => {
     const { createGeofence, geofenceInputSchema } = await import("@/lib/geofence/service");
-    const circle = await createGeofence(
+    const circle = applied(await createGeofence(
       admin,
       geofenceInputSchema.parse({ name: "Ahmedabad Office", type: "CIRCLE", latitude: office.lat, longitude: office.lng, radius: 100, branchId: String(ids.amd), notify: { onEntry: true, onExit: true, employee: true, userIds: [String(admin.userId)] }, employeeIds: [String(ids.asha)] })
-    );
+    ));
     expect(circle.code).toBe("GF-000001");
     expect(circle.assignedCount).toBe(1);
     fenceId = circle.id;
 
     const d = 0.0005;
-    const poly = await createGeofence(
+    const poly = applied(await createGeofence(
       admin,
       geofenceInputSchema.parse({
         name: "Surat Site",
@@ -84,7 +90,7 @@ describe("geofencing", () => {
           { lat: 21.17 - d, lng: 72.83 - d },
         ],
       })
-    );
+    ));
     expect(poly.polygon).toHaveLength(4); // closing point dropped
     expect(poly.latitude).toBeCloseTo(21.17, 5); // centroid
     polyId = poly.id;

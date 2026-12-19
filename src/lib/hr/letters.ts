@@ -23,6 +23,8 @@ import {
   HISTORY_MONEY_FIELDS,
 } from "@/models/hr";
 import { LetterTemplate, LetterTemplateImage, IssuedLetter } from "@/models/letters";
+import { createHash } from "node:crypto";
+import { holdForApproval } from "@/lib/approvals/service";
 import { COMPONENT_LABELS, COMPONENT_FIELD, BUILT_IN_HEADS, normalizeExtraHeads, structureGross, headAmount } from "./salaryStructureMath";
 import { toDay } from "./calendar";
 import { escapeRegex, objectId, type AnyDoc } from "./common";
@@ -511,10 +513,26 @@ export async function previewLetter(ctx: AuthContext, input: z.infer<typeof lett
 }
 
 /** Issues the template's letter to each chosen employee, numbered from the HR letter series, in one transaction. */
-export async function issueLetters(ctx: AuthContext, input: z.infer<typeof issueLettersSchema>) {
+export async function issueLetters(ctx: AuthContext, input: z.infer<typeof issueLettersSchema>, opts: { approved?: boolean } = {}) {
   const template = await activeTemplate(ctx, input.templateId);
   const emps = await scopedEmployees(ctx, template, input.employeeIds, input);
   emps.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  if (!opts.approved) {
+    const who = emps.map((e) => `${e.employeeCode} ${e.name}`);
+    const held = await holdForApproval(ctx, {
+      document: "hr-letter-issue",
+      targetKey: `letters:${String(template._id)}:${createHash("sha1").update([...input.employeeIds].sort().join(",")).digest("hex").slice(0, 16)}`,
+      summary: `Issue ${template.name} to ${emps.length} employee(s)`,
+      details: [
+        { label: "Letter template", value: `${template.code} ${template.name}` },
+        { label: "Letter date", value: input.letterDate },
+        ...(input.fromDate || input.toDate ? [{ label: "Period", value: `${input.fromDate || "…"} to ${input.toDate || "…"}` }] : []),
+        { label: "Employees", value: who.length > 12 ? `${who.slice(0, 12).join(", ")} and ${who.length - 12} more` : who.join(", ") },
+      ],
+      payload: input,
+    });
+    if (held) return held;
+  }
   const lc = await letterContext(ctx.businessId, template, emps);
   const letterDate = day(input.letterDate);
   const from = input.fromDate ? day(input.fromDate) : null;

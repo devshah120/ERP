@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api/client";
+import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
 import { useToast } from "@/components/ui/Toast";
 import PageHeader from "@/components/ui/PageHeader";
@@ -180,6 +181,10 @@ export default function GeofenceForm({ id }: { id?: string }) {
     };
     try {
       const saved = await apiFetch<GeofenceRow>(id ? `/api/hr/geofences/${id}` : "/api/hr/geofences", { method: id ? "PUT" : "POST", body: JSON.stringify(body) });
+      if (notifyHeld(toast, saved)) {
+        router.push(id ? `/hr/geofencing/fences/${id}` : "/hr/geofencing/fences");
+        return;
+      }
       toast.success(id ? `${saved.name} saved` : `${saved.name} created`, !id && assign.size ? `${assign.size} employees assigned` : undefined);
       router.push(`/hr/geofencing/fences/${saved.id}`);
     } catch (err) {

@@ -9,6 +9,7 @@ import Pagination from "@/components/ui/Pagination";
 import Modal from "@/components/ui/Modal";
 import Select from "@/components/ui/Select";
 import { useToast } from "@/components/ui/Toast";
+import { notifyHeld } from "@/lib/approvals/clientHelpers";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
 import { fmtDate, todayKey } from "@/components/hr/HrKit";
@@ -159,6 +160,10 @@ export default function LetterGenerationView() {
         method: "POST",
         body: JSON.stringify({ templateId: applied.templateId, employeeIds: [...selected], letterDate, fromDate: applied.fromDate || undefined, toDate: applied.toDate || undefined }),
       });
+      if (notifyHeld(toast, res)) {
+        setSelected(new Set());
+        return;
+      }
       toast.success(`${res.issued} letter${res.issued === 1 ? "" : "s"} issued`, res.letterNos.length > 1 ? `${res.letterNos[0]} to ${res.letterNos[res.letterNos.length - 1]}` : res.letterNos[0]);
       setIssued({ ids: res.ids, letterNos: res.letterNos, template: data.template.name });
       setSelected(new Set());

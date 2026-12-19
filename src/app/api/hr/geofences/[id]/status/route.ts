@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { withApiHandler } from "@/lib/http/withApiHandler";
-import { ok } from "@/lib/http/response";
 import { getAuthContext, requirePermission } from "@/lib/auth/context";
+import { okOrHeld } from "@/lib/approvals/http";
 import "@/models";
 import { z } from "zod";
 import { setGeofenceStatus } from "@/lib/geofence/service";
@@ -14,6 +14,5 @@ export const POST = withApiHandler(async (req: NextRequest, { params }) => {
   requirePermission(ctx, "hr-geofences.edit");
   const { id } = await params;
   const { status } = schema.parse(await req.json());
-  const result = await setGeofenceStatus(ctx, id, status);
-  return ok(result, status === "ACTIVE" ? `${result.name} activated` : `${result.name} deactivated`);
+  return okOrHeld(await setGeofenceStatus(ctx, id, status), (r) => (status === "ACTIVE" ? `${r.name} activated` : `${r.name} deactivated`));
 });

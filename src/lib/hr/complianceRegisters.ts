@@ -269,13 +269,14 @@ export async function pfCoverage(ctx: AuthContext, year: number, month: number):
     const e = empBy.get(String(s.employeeId));
     const pf = lineAmount(s.deductions, "PF");
     const status = pf.gt(0) ? "Covered" : "Exempted";
-    const reason = pf.gt(0) ? "" : e?.pfApplicable === false ? "PF not applicable on the employee (excluded employee)" : d(s.pfWages).eq(0) ? "No PF wages in the month" : "No PF deducted";
+    const uan = s.employee?.uanNumber || e?.uanNumber || "";
+    const reason = pf.gt(0) ? (uan ? "" : "UAN to be generated (new member)") : e?.pfApplicable === false ? "PF not applicable on the employee (excluded employee)" : d(s.pfWages).eq(0) ? "No PF wages in the month" : "No PF deducted";
     return {
       sl: i + 1,
       employeeCode: s.employee?.code ?? "",
       name: s.employee?.name ?? "",
       department: s.employee?.department ?? "",
-      uan: s.employee?.uanNumber || e?.uanNumber || "",
+      uan,
       gross: money(d(s.grossEarnings)),
       pfWages: money(d(s.pfWages)),
       pf: money(pf),

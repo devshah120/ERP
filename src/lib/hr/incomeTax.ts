@@ -31,6 +31,8 @@ export interface RegimeRules {
   /** Rebate (s. 87A): income up to `rebateLimit` pays at most `rebateMax` less. */
   rebateLimit: number;
   rebateMax: number;
+  /** Marginal relief on the rebate just above `rebateLimit`: new regime only (s. 87A proviso; s. 156 of the 2025 Act). The old regime loses the whole rebate above it. */
+  rebateMarginalRelief: boolean;
   /** Highest surcharge rate the regime charges. */
   surchargeCap: number;
   /** Professional tax is deductible (s. 16(iii)) only under the old regime. */
@@ -50,6 +52,7 @@ export function regimeRules(fy: number, regime: TaxRegime): RegimeRules {
       standardDeduction: 50000,
       rebateLimit: 500000,
       rebateMax: 12500,
+      rebateMarginalRelief: false,
       surchargeCap: 37,
       ptDeductible: true,
     };
@@ -68,6 +71,7 @@ export function regimeRules(fy: number, regime: TaxRegime): RegimeRules {
       standardDeduction: 75000,
       rebateLimit: 1200000,
       rebateMax: 60000,
+      rebateMarginalRelief: true,
       surchargeCap: 25,
       ptDeductible: false,
     };
@@ -85,6 +89,7 @@ export function regimeRules(fy: number, regime: TaxRegime): RegimeRules {
       standardDeduction: 75000,
       rebateLimit: 700000,
       rebateMax: 25000,
+      rebateMarginalRelief: true,
       surchargeCap: 25,
       ptDeductible: false,
     };
@@ -101,6 +106,7 @@ export function regimeRules(fy: number, regime: TaxRegime): RegimeRules {
     standardDeduction: 50000,
     rebateLimit: 700000,
     rebateMax: 25000,
+    rebateMarginalRelief: true,
     surchargeCap: 25,
     ptDeductible: false,
   };
@@ -127,12 +133,13 @@ const SURCHARGE = [
   { over: 5000000, rate: 10 },
 ];
 
-/** Tax after the rebate, with marginal relief: just above the limit, the tax can't exceed the income above it. */
+/** Tax after the rebate. New regime: just above the limit the tax can't exceed the income above it (marginal relief). Old regime: no rebate at all above the limit. */
 function afterRebate(income: Decimal, tax: Decimal, r: RegimeRules): { tax: Decimal; rebate: Decimal } {
   if (income.lte(r.rebateLimit)) {
     const rebate = Decimal.min(tax, r.rebateMax);
     return { tax: tax.minus(rebate), rebate };
   }
+  if (!r.rebateMarginalRelief) return { tax, rebate: ZERO };
   const excess = income.minus(r.rebateLimit);
   if (tax.gt(excess)) return { tax: excess, rebate: tax.minus(excess) };
   return { tax, rebate: ZERO };

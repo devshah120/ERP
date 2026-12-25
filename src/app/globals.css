@@ -13695,6 +13695,74 @@ a.hrKpi:hover {
   margin-bottom: 1rem;
 }
 
+/* HR dashboard graphical view (components/hr/HrDashboardCharts.tsx) */
+/* Chart view KPIs: one row of six, three a row on narrower screens (phones: one column, below). */
+.hrKpis.hrChartKpis {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+@media (max-width: 1280px) {
+  .hrKpis.hrChartKpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.hrChartFilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+  padding: 0.875rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+}
+
+.hrChartFilters .field {
+  min-width: 9.5rem;
+  flex: 0 1 11rem;
+}
+
+.hrChartFilters .field label {
+  font-size: 0.75rem;
+}
+
+.hrChartReset {
+  margin-bottom: 0.25rem;
+}
+
+.hrChartGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.hrChartCard .cardHeader {
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.hrChartWide {
+  grid-column: 1 / -1;
+}
+
+.hrChartEmpty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  color: var(--text-tertiary);
+  font-size: 0.875rem;
+}
+
+@media (max-width: 1000px) {
+  .hrChartGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .hrList {
   list-style: none;
   margin: 0;

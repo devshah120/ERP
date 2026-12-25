@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { apiFetch, ApiError } from "@/lib/api/client";
 import { useAuth } from "@/app/(app)/AuthProvider";
 import { useShortcutScope } from "@/lib/shortcuts/ShortcutProvider";
@@ -12,7 +13,13 @@ import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
 import { Kpi, Card, fmtDate } from "@/components/hr/HrKit";
 import LeaveCalendarCard from "@/components/hr/LeaveCalendar";
 import { formatMoney } from "@/lib/format/number";
-import { IconRefresh, IconPlus } from "@/components/icons";
+import { IconRefresh, IconPlus, IconChart, IconGrid } from "@/components/icons";
+
+// The graphical view (and ECharts) loads only when someone opens it.
+const HrDashboardCharts = dynamic(() => import("@/components/hr/HrDashboardCharts"), {
+  ssr: false,
+  loading: () => <SkeletonBlock lines={6} />,
+});
 
 interface Dashboard {
   today: string;
@@ -43,6 +50,8 @@ export default function HrDashboardPage() {
   const [loading, setLoading] = useState(true);
   // Tells the leave calendar, which loads its own month, to refresh too.
   const [refreshes, setRefreshes] = useState(0);
+  // "overview" = the cards below; "charts" = the graphical view with its own filters.
+  const [view, setView] = useState<"overview" | "charts">("overview");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -77,9 +86,21 @@ export default function HrDashboardPage() {
         description={data ? `Today, ${fmtDate(data.today)}` : "Headcount, attendance, approvals and payroll at a glance."}
         actions={
           <>
-            <button type="button" className="button buttonSecondary buttonIcon" onClick={refresh} disabled={loading} aria-label="Refresh" title="Refresh (Ctrl + R)">
-              {loading ? <span className="spinner" /> : <IconRefresh />}
-            </button>
+            {data &&
+              (view === "overview" ? (
+                <button type="button" className="button buttonSecondary" onClick={() => setView("charts")}>
+                  <IconChart /> Graphical view
+                </button>
+              ) : (
+                <button type="button" className="button buttonSecondary" onClick={() => setView("overview")}>
+                  <IconGrid /> Back to overview
+                </button>
+              ))}
+            {view === "overview" && (
+              <button type="button" className="button buttonSecondary buttonIcon" onClick={refresh} disabled={loading} aria-label="Refresh" title="Refresh (Ctrl + R)">
+                {loading ? <span className="spinner" /> : <IconRefresh />}
+              </button>
+            )}
             {hasPermission("hr-employees.create") && (
               <Link href="/hr-employees/new" className="button buttonPrimary">
                 <IconPlus /> Add employee
@@ -98,7 +119,9 @@ export default function HrDashboardPage() {
         </div>
       )}
 
-      {data && (
+      {data && view === "charts" && <HrDashboardCharts today={data.today} />}
+
+      {data && view === "overview" && (
         <>
           {data.headcount === 0 && (
             <div className="banner bannerInfo" style={{ marginBottom: "1rem" }}>

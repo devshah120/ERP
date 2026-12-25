@@ -14,7 +14,7 @@ import { useToast } from "@/components/ui/Toast";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import AccessDenied, { isForbidden } from "@/components/ui/AccessDenied";
 import { initials } from "@/components/shell/UserMenu";
-import { IconRefresh, IconPlus, IconCopy, IconAlertCircle } from "@/components/icons";
+import { IconRefresh, IconPlus, IconCopy, IconAlertCircle, IconKey } from "@/components/icons";
 import Select from "@/components/ui/Select";
 import { phoneProblem, PHONE_MAX_LENGTH } from "@/lib/validation/phone";
 
@@ -84,6 +84,10 @@ export default function UsersPage() {
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  // Edit dialog: setting a new password for someone else.
+  const [pwOpen, setPwOpen] = useState(false);
+  const [mustChange, setMustChange] = useState(true);
+  const [passwordDone, setPasswordDone] = useState<{ email: string; password: string; mustChange: boolean } | null>(null);
 
   const canCreate = hasPermission("users.create");
   const canEdit = hasPermission("users.edit");
@@ -130,6 +134,9 @@ export default function UsersPage() {
 
   function openEdit(u: UserRow) {
     resetForm({ name: u.name, phone: u.phone ?? "", roleId: u.roleId ?? "" });
+    setPwOpen(false);
+    setMustChange(true);
+    setPasswordDone(null);
     setEditing(u);
   }
 
@@ -166,11 +173,19 @@ export default function UsersPage() {
     setBusy(true);
     setFormError(null);
     setFieldErrors({});
+    const { password, ...details } = form;
+    const body = pwOpen ? { ...details, password, mustChangePassword: mustChange } : details;
     try {
-      await apiFetch(`/api/admin/users/${editing.id}`, { method: "PATCH", body: JSON.stringify(form) });
-      toast.success("Employee updated");
-      setEditing(null);
+      await apiFetch(`/api/admin/users/${editing.id}`, { method: "PATCH", body: JSON.stringify(body) });
       load();
+      if (pwOpen) {
+        // Keep the dialog open to hand over the new sign-in details.
+        toast.success("Password changed", `${editing.name} has been signed out everywhere`);
+        setPasswordDone({ email: editing.email, password, mustChange });
+      } else {
+        toast.success("Employee updated");
+        setEditing(null);
+      }
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : "Could not save");
       setFieldErrors(fieldErrorsFrom(err));
@@ -438,28 +453,138 @@ export default function UsersPage() {
           onClose={() => setEditing(null)}
           busy={busy}
           footer={
-            <div style={{ marginLeft: "auto", display: "flex", gap: "0.5rem" }}>
-              <button type="button" className="button buttonSecondary" onClick={() => setEditing(null)} disabled={busy}>
-                Cancel
-              </button>
-              <button type="button" className="button buttonPrimary" onClick={submitEdit} disabled={busy}>
-                {busy && <span className="spinner" />} Save
-              </button>
-            </div>
+            passwordDone ? (
+              <div style={{ marginLeft: "auto" }}>
+                <button type="button" className="button buttonPrimary" onClick={() => setEditing(null)}>
+                  Done
+                </button>
+              </div>
+            ) : (
+              <div style={{ marginLeft: "auto", display: "flex", gap: "0.5rem" }}>
+                <button type="button" className="button buttonSecondary" onClick={() => setEditing(null)} disabled={busy}>
+                  Cancel
+                </button>
+                <button type="button" className="button buttonPrimary" onClick={submitEdit} disabled={busy}>
+                  {busy && <span className="spinner" />} Save
+                </button>
+              </div>
+            )
           }
         >
-          {formError && (
-            <div className="banner bannerError" style={{ marginBottom: "0.75rem" }}>
-              <IconAlertCircle />
-              <span>{formError}</span>
+          {passwordDone ? (
+            <div style={{ display: "grid", gap: "0.875rem" }}>
+              <p style={{ margin: 0 }}>The new password is saved and {editing.name} has been signed out on every device. Share these details with them privately:</p>
+              <dl className="settingsList" style={{ margin: 0 }}>
+                <div className="settingsRow">
+                  <dt>Email (sign-in)</dt>
+                  <dd className="cellMono">{passwordDone.email}</dd>
+                </div>
+                <div className="settingsRow">
+                  <dt>New password</dt>
+                  <dd className="cellMono">{passwordDone.password}</dd>
+                </div>
+              </dl>
+              <button
+                type="button"
+                className="button buttonSecondary"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(`Email: ${passwordDone.email}\nPassword: ${passwordDone.password}`);
+                    toast.success("Sign-in details copied");
+                  } catch {
+                    toast.error("Couldn't copy", "Your browser blocked clipboard access.");
+                  }
+                }}
+              >
+                <IconCopy /> Copy sign-in details
+              </button>
+              <p className="fieldHint" style={{ margin: 0 }}>
+                {passwordDone.mustChange
+                  ? "They will be asked to choose their own password when they next sign in."
+                  : "They can keep using this password until they change it."}
+              </p>
             </div>
+          ) : (
+            <>
+              {formError && (
+                <div className="banner bannerError" style={{ marginBottom: "0.75rem" }}>
+                  <IconAlertCircle />
+                  <span>{formError}</span>
+                </div>
+              )}
+              <div className="formGrid">
+                {input("name", "Full name")}
+                {input("phone", "Phone", { type: "tel" })}
+                {editing.id !== me?.id && roleSelect}
+              </div>
+              {editing.id !== me?.id && <p className="fieldHint" style={{ marginTop: "0.75rem" }}>Changing the role signs them out so the new access applies at once.</p>}
+
+              <div style={{ marginTop: "1rem", paddingTop: "1rem", borderTop: "1px solid var(--border)" }}>
+                {editing.id === me?.id ? (
+                  <p className="fieldHint" style={{ margin: 0 }}>
+                    To change your own password, use <Link href="/change-password">Change password</Link>.
+                  </p>
+                ) : !pwOpen ? (
+                  <button
+                    type="button"
+                    className="button buttonSecondary buttonSm"
+                    onClick={() => {
+                      setPwOpen(true);
+                      setForm((f) => ({ ...f, password: generatePassword() }));
+                    }}
+                  >
+                    <IconKey /> Change password
+                  </button>
+                ) : (
+                  <div style={{ display: "grid", gap: "0.625rem" }}>
+                    <div className="field">
+                      <label htmlFor="u-new-password">New password</label>
+                      <div style={{ display: "flex", gap: "0.375rem" }}>
+                        <input
+                          id="u-new-password"
+                          className="input cellMono"
+                          value={form.password ?? ""}
+                          autoComplete="new-password"
+                          spellCheck={false}
+                          aria-invalid={fieldErrors.password ? true : undefined}
+                          onChange={(e) => {
+                            setForm((f) => ({ ...f, password: e.target.value }));
+                            if (fieldErrors.password) setFieldErrors((errs) => Object.fromEntries(Object.entries(errs).filter(([k]) => k !== "password")));
+                          }}
+                        />
+                        <button type="button" className="button buttonSecondary buttonSm" onClick={() => setForm((f) => ({ ...f, password: generatePassword() }))}>
+                          New
+                        </button>
+                        <button
+                          type="button"
+                          className="button buttonGhost buttonSm"
+                          onClick={() => {
+                            setPwOpen(false);
+                            setForm(({ password: _drop, ...rest }) => {
+                              void _drop;
+                              return rest;
+                            });
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                      {fieldErrors.password ? (
+                        <span className="fieldError">{fieldErrors.password}</span>
+                      ) : (
+                        <span className="fieldHint">At least 8 characters with an uppercase letter, a lowercase letter, a digit and a symbol.</span>
+                      )}
+                    </div>
+                    <label className="checkboxRow">
+                      <input type="checkbox" checked={mustChange} onChange={(e) => setMustChange(e.target.checked)} />
+                      Ask them to choose their own password at next sign-in
+                    </label>
+                    <p className="fieldHint" style={{ margin: 0 }}>Saving signs them out on every device.</p>
+                  </div>
+                )}
+              </div>
+            </>
           )}
-          <div className="formGrid">
-            {input("name", "Full name")}
-            {input("phone", "Phone", { type: "tel" })}
-            {editing.id !== me?.id && roleSelect}
-          </div>
-          {editing.id !== me?.id && <p className="fieldHint" style={{ marginTop: "0.75rem" }}>Changing the role signs them out so the new access applies at once.</p>}
         </Modal>
       )}
     </>

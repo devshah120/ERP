@@ -1,5 +1,6 @@
 import { uniqueUsername } from "@/lib/auth/username";
-import { Types } from "mongoose";
+import mongoose, { Types, type ClientSession } from "mongoose";
+import { LoginHistory } from "@/models/LoginHistory";
 import { z } from "zod";
 import { phoneSchema } from "@/lib/validation/phone";
 import { AppError } from "@/lib/errors/AppError";
@@ -21,15 +22,17 @@ type AnyDoc = any;
 /* Employees                                                           */
 /* ================================================================== */
 
+const strongPassword = z
+  .string()
+  .min(8, "At least 8 characters")
+  .refine(isPasswordStrongEnough, "Include an uppercase letter, lowercase letter, digit and symbol");
+
 export const userCreateSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email: z.string().trim().toLowerCase().email(),
   phone: phoneSchema(),
   roleId: z.string().trim().min(1, "Choose a role"),
-  password: z
-    .string()
-    .min(8, "At least 8 characters")
-    .refine(isPasswordStrongEnough, "Include an uppercase letter, lowercase letter, digit and symbol"),
+  password: strongPassword,
 });
 
 export const userUpdateSchema = z.object({
@@ -37,6 +40,10 @@ export const userUpdateSchema = z.object({
   phone: phoneSchema().optional(),
   roleId: z.string().trim().min(1).optional(),
   status: z.enum(["ACTIVE", "DISABLED"]).optional(),
+  /** A new password set by an admin (signs them out everywhere). */
+  password: strongPassword.optional(),
+  /** With `password`: ask them to choose their own at next sign-in (default yes). */
+  mustChangePassword: z.boolean().optional(),
 });
 
 async function requireRole(businessId: Types.ObjectId, roleId: string) {
@@ -48,8 +55,8 @@ async function requireRole(businessId: Types.ObjectId, roleId: string) {
 }
 
 /** Ends every session a user has, so a role change or disable bites immediately. */
-async function revokeSessions(businessId: Types.ObjectId, userId: Types.ObjectId) {
-  await Session.updateMany({ businessId, userId, revokedAt: null }, { revokedAt: new Date() });
+async function revokeSessions(businessId: Types.ObjectId, userId: Types.ObjectId, session?: ClientSession) {
+  await Session.updateMany({ businessId, userId, revokedAt: null }, { revokedAt: new Date() }, { session });
 }
 
 /**
@@ -102,11 +109,18 @@ export async function updateUser(id: string, input: z.infer<typeof userUpdateSch
   if (isSelf && input.roleId && input.roleId !== user.roleId.toString()) {
     throw AppError.badRequest("You cannot change your own role", "SELF_ROLE");
   }
+  if (isSelf && input.password) {
+    throw AppError.badRequest("Change your own password from your account menu (it asks for your current one)", "SELF_PASSWORD");
+  }
 
   const before = { name: user.name, phone: user.phone, roleId: user.roleId.toString(), status: user.status };
 
   // Never leave the workspace without anyone who has full access.
   const currentRole = await Role.findOne({ _id: user.roleId, businessId: ctx.businessId }).lean<AnyDoc>();
+  // Setting a full-access user's password would hand over their account: only full access may.
+  if (input.password && currentRole?.permissions?.includes(OWNER_ALL_PERMISSIONS) && !ctx.permissions.includes(OWNER_ALL_PERMISSIONS)) {
+    throw AppError.forbidden("Only a user with full access can change the password of a full-access user", "FULL_ACCESS_PASSWORD");
+  }
   const losingFullAccess =
     currentRole?.permissions?.includes(OWNER_ALL_PERMISSIONS) &&
     (input.status === "DISABLED" || (input.roleId && input.roleId !== user.roleId.toString()));
@@ -140,11 +154,34 @@ export async function updateUser(id: string, input: z.infer<typeof userUpdateSch
     user.status = input.status;
     mustRevoke = mustRevoke || input.status === "DISABLED";
   }
+  const passwordSet = Boolean(input.password);
+  if (input.password) {
+    user.passwordHash = await hashPassword(input.password);
+    user.mustChangePassword = input.mustChangePassword ?? true;
+    user.passwordChangedAt = new Date();
+    // A new password also lifts a lockout from wrong guesses.
+    user.failedLoginAttempts = 0;
+    user.lockedUntil = null;
+    mustRevoke = true;
+  }
   user.updatedBy = ctx.userId;
-  await user.save();
 
-  if (mustRevoke) await revokeSessions(ctx.businessId, user._id);
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      await user.save({ session });
+      if (mustRevoke) await revokeSessions(ctx.businessId, user._id, session);
+      if (passwordSet) {
+        await LoginHistory.create([{ businessId: ctx.businessId, userId: user._id, event: "PASSWORD_CHANGED" }], { session });
+      }
+    });
+  } finally {
+    await session.endSession();
+  }
 
+  // Never put the password itself in the activity log.
+  const { password: _password, ...logged } = input;
+  void _password;
   await recordAudit({
     businessId: ctx.businessId,
     userId: ctx.userId,
@@ -153,7 +190,10 @@ export async function updateUser(id: string, input: z.infer<typeof userUpdateSch
     documentType: "User",
     documentId: user._id,
     oldValue: before,
-    newValue: input,
+    newValue: passwordSet ? { ...logged, password: "changed" } : logged,
+    reason: passwordSet
+      ? `Password set by an administrator${user.mustChangePassword ? "; must change it at next sign-in" : ""}; all sessions revoked`
+      : undefined,
   });
 
   return { id: user._id.toString() };

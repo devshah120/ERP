@@ -332,4 +332,44 @@ describe("auth flow (real MongoDB replica set, real transactions)", () => {
       code: "INVALID_CREDENTIALS",
     });
   });
+
+  it("lets an admin set someone else's password: signs them out, forces a change, never logs the password", async () => {
+    const { updateUser, userUpdateSchema } = await import("@/lib/services/adminWriteService");
+    const { login } = await import("@/lib/services/authService");
+    const { Business } = await import("@/models/Business");
+    const { Role, OWNER_ALL_PERMISSIONS } = await import("@/models/Role");
+    const { User } = await import("@/models/User");
+    const { Session } = await import("@/models/Session");
+    const { AuditLog } = await import("@/models/AuditLog");
+    const { Types } = await import("mongoose");
+    const biz = await Business.findOne({ domain: "acme-garments" }).lean();
+    const ravi = await User.findOne({ businessId: biz!._id, email: "ravi@acme.test" }).lean();
+    const fullRole = await Role.findOne({ businessId: biz!._id, permissions: OWNER_ALL_PERMISSIONS }).lean();
+    const owner = await User.findOne({ businessId: biz!._id, roleId: fullRole!._id }).lean();
+    const admin = { businessId: biz!._id, userId: owner!._id, roleId: fullRole!._id, permissions: ["*"], branchIds: [], warehouseIds: [] };
+
+    // Weak passwords are refused by the same rule as new accounts.
+    expect(() => userUpdateSchema.parse({ password: "short" })).toThrow();
+
+    expect(await Session.countDocuments({ userId: ravi!._id, revokedAt: null })).toBeGreaterThan(0);
+    await updateUser(String(ravi!._id), { password: "Adm1n!Reset9" }, admin as never);
+
+    expect(await Session.countDocuments({ userId: ravi!._id, revokedAt: null })).toBe(0);
+    const signedIn = await login({ domain: "acme-garments", email: "ravi@acme.test", password: "Adm1n!Reset9" }, {});
+    expect(signedIn.user.mustChangePassword).toBe(true);
+    await expect(login({ domain: "acme-garments", email: "ravi@acme.test", password: "N3w!Passw0rd" }, {})).rejects.toMatchObject({
+      code: "INVALID_CREDENTIALS",
+    });
+
+    const entry = await AuditLog.findOne({ businessId: biz!._id, module: "users", documentId: ravi!._id }).sort({ createdAt: -1 }).lean();
+    expect(JSON.stringify(entry)).not.toContain("Adm1n!Reset9");
+    expect((entry?.newValue as { password?: string })?.password).toBe("changed");
+
+    // Not your own password (that needs the current one), and not a full-access user's without full access.
+    await expect(updateUser(String(owner!._id), { password: "Adm1n!Reset9" }, admin as never)).rejects.toMatchObject({ code: "SELF_PASSWORD" });
+    const editor = { ...admin, userId: new Types.ObjectId(), permissions: ["users.edit"] };
+    await expect(updateUser(String(owner!._id), { password: "Adm1n!Reset9" }, editor as never)).rejects.toMatchObject({
+      code: "FULL_ACCESS_PASSWORD",
+    });
+  });
 });

@@ -54,7 +54,7 @@ export default function LoginForm() {
   }
 
   return (
-    <AuthLayout>
+    <AuthLayout seasonal>
       <h1 className="title">Welcome back!</h1>
       <p className="subtitle">Sign in with your email to manage sales, stock and accounts.</p>
 

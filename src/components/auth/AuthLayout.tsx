@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import NexoraLogo from "@/components/ui/NexoraLogo";
 import { IconArrowLeft, IconCheck, IconShield, IconUsers, IconWallet } from "@/components/icons";
+import { SeasonMobile, SeasonPanel } from "./Seasonal";
 
 /**
  * Frame for every signed-out page, in the landing page's look: a soft white-
@@ -9,6 +10,7 @@ import { IconArrowLeft, IconCheck, IconShield, IconUsers, IconWallet } from "@/c
  * (logo, headline, pitch, a glowing globe with floating workspace cards) on
  * the left and the task on the right. Below 900px the panel is hidden and
  * the card holds just the form. The card figures are illustrations.
+ * `seasonal` adds the season / festival greeting and effects (`Seasonal.tsx`).
  */
 export default function AuthLayout({
   children,
@@ -17,6 +19,7 @@ export default function AuthLayout({
   headline = DEFAULT_HEADLINE,
   lead = DEFAULT_LEAD,
   tagline = "Your business, in one place.",
+  seasonal = false,
 }: {
   children: ReactNode;
   topRight?: ReactNode;
@@ -27,6 +30,8 @@ export default function AuthLayout({
   lead?: string;
   /** The short closing line under the paragraph. */
   tagline?: string;
+  /** Show the season / festival greeting and effects. */
+  seasonal?: boolean;
 }) {
   const last = headline.length - 1;
   return (
@@ -39,6 +44,8 @@ export default function AuthLayout({
           <div className="auLogo">
             <NexoraLogo onDark />
           </div>
+
+          {seasonal && <SeasonPanel />}
 
           <div className="auPitch">
             <span className="auEyebrow">
@@ -106,6 +113,7 @@ export default function AuthLayout({
             <div className="auMobileLogo">
               <NexoraLogo />
             </div>
+            {seasonal && <SeasonMobile />}
             {children}
           </div>
         </main>

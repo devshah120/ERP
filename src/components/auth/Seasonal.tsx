@@ -1,52 +1,28 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore, type CSSProperties } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { seasonById, seasonFor, type Season, type SeasonEffect } from "@/lib/seasons";
 
 /**
- * Season and festival touches for the sign-in screen: a greeting and a canvas
- * of falling snow, rain, petals, kites, colour, fireworks… drawn behind the
- * navy panel's text. The season is read on the visitor's device after the
- * page loads (the server never guesses their date). `?season=<id>` previews
- * one, `?season=off` turns it off. Reduced motion shows one still frame.
+ * Season and festival effects for the sign-in panel: a canvas of falling
+ * snow, rain, petals, kites, colour, fireworks… drawn behind the panel's
+ * text. The server picks the season from India's date for the first paint;
+ * the browser then follows the visitor's own date. `?season=<id>` previews
+ * one. Reduced motion shows one still frame.
  */
 
 const noop = () => () => {};
 
-function currentSeasonId(): string {
+function browserSeasonId(): string {
   const wanted = new URLSearchParams(window.location.search).get("season");
-  if (wanted === "off") return "";
   if (wanted && seasonById(wanted)) return wanted;
   return seasonFor(new Date()).id;
 }
 
-export function useSeason(): Season | null {
-  const id = useSyncExternalStore(noop, currentSeasonId, () => "");
-  return id ? seasonById(id) : null;
-}
-
-function accentStyle(season: Season): CSSProperties {
-  return { "--season-a": season.accent[0], "--season-b": season.accent[1] } as CSSProperties;
-}
-
-/** The greeting card on the navy panel. */
-export function SeasonGreeting({ season }: { season: Season }) {
-  return (
-    <div className="auSeason" style={accentStyle(season)} role="note">
-      <b className="auSeasonTitle">{season.title}</b>
-      <span>{season.message}</span>
-    </div>
-  );
-}
-
-/** The greeting as one line above the form, for phones (the panel is hidden there). */
-export function SeasonChip({ season }: { season: Season }) {
-  return (
-    <div className="auSeasonChip" style={accentStyle(season)} role="note">
-      <b>{season.title}</b>
-      <span>{season.message}</span>
-    </div>
-  );
+/** The season to show: `serverId` while hydrating, the browser's choice after. */
+export function useSeason(serverId: string): Season {
+  const id = useSyncExternalStore(noop, browserSeasonId, () => serverId);
+  return seasonById(id) ?? seasonFor(new Date());
 }
 
 /* ------------------------------------------------------------------ */
@@ -66,7 +42,6 @@ interface P {
   max: number;
   color: string;
   alpha: number;
-  crystal?: boolean;
 }
 
 interface Spark extends P {
@@ -93,7 +68,7 @@ const KITES = ["#ff4d6d", "#ffb703", "#4cc9f0", "#80ed99", "#f72585", "#ff8500"]
 
 /** Particles per 10,000 px² of panel. */
 const DENSITY: Record<SeasonEffect, number> = {
-  snow: 0.9,
+  snow: 1.9,
   rain: 1.1,
   petals: 0.28,
   leaves: 0.22,
@@ -121,14 +96,18 @@ function spawn(effect: SeasonEffect, w: number, h: number, initial: boolean): P 
     alpha: 1,
   };
   switch (effect) {
-    case "snow":
-      p.r = rand(1, 3.4);
-      p.vy = rand(18, 48) * (p.r / 2.4);
-      p.alpha = rand(0.45, 0.95);
-      p.crystal = Math.random() < 0.12;
-      if (p.crystal) p.r = rand(4, 7);
-      p.vr = rand(-0.6, 0.6);
+    case "snow": {
+      // Depth z: near flakes are bigger, faster, brighter and sway more.
+      const z = Math.random();
+      p.r = 1.2 + z * z * 4.2;
+      p.vy = 16 + z * 52;
+      p.vx = 6 + z * 10;
+      p.alpha = 0.28 + z * 0.6;
+      p.vr = 6 + z * 18; // sway amplitude
+      p.rot = 0.3 + Math.random() * 0.7; // sway frequency
+      if (!initial) p.y = -8;
       break;
+    }
     case "rain":
       p.r = rand(10, 22);
       p.vy = rand(520, 780);
@@ -200,27 +179,6 @@ function drawLeaf(ctx: CanvasRenderingContext2D, r: number) {
   ctx.beginPath();
   ctx.moveTo(0, -r);
   ctx.lineTo(0, r * 1.15);
-  ctx.stroke();
-}
-
-function drawCrystal(ctx: CanvasRenderingContext2D, r: number) {
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const a = (i * Math.PI) / 3;
-    const cx = Math.cos(a);
-    const sy = Math.sin(a);
-    ctx.moveTo(0, 0);
-    ctx.lineTo(cx * r, sy * r);
-    // two little barbs on each arm
-    const bx = cx * r * 0.6;
-    const by = sy * r * 0.6;
-    ctx.moveTo(bx, by);
-    ctx.lineTo(bx + Math.cos(a + 0.6) * r * 0.3, by + Math.sin(a + 0.6) * r * 0.3);
-    ctx.moveTo(bx, by);
-    ctx.lineTo(bx + Math.cos(a - 0.6) * r * 0.3, by + Math.sin(a - 0.6) * r * 0.3);
-  }
   ctx.stroke();
 }
 
@@ -301,6 +259,19 @@ export function SeasonCanvas({ effect }: { effect: SeasonEffect }) {
     let last = performance.now();
     const usesFireworks = effect === "fireworks" || effect === "diwali";
 
+    // A soft round flake, drawn once and stamped for every snowflake.
+    const flake = document.createElement("canvas");
+    flake.width = flake.height = 32;
+    const fctx = flake.getContext("2d");
+    if (fctx) {
+      const g = fctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+      g.addColorStop(0, "rgba(255,255,255,1)");
+      g.addColorStop(0.35, "rgba(255,255,255,0.85)");
+      g.addColorStop(1, "rgba(255,255,255,0)");
+      fctx.fillStyle = g;
+      fctx.fillRect(0, 0, 32, 32);
+    }
+
     function resize() {
       const rect = canvas!.parentElement!.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -332,9 +303,10 @@ export function SeasonCanvas({ effect }: { effect: SeasonEffect }) {
         p.life += dt;
         switch (effect) {
           case "snow":
-            p.x += (Math.sin(t * 0.8 + p.phase) * 14 + p.vx) * dt;
+            p.x += (Math.sin(t * p.rot + p.phase) * p.vr + p.vx) * dt;
             p.y += p.vy * dt;
-            p.rot += p.vr * dt;
+            if (p.x > w + 8) p.x = -8;
+            else if (p.x < -8) p.x = w + 8;
             break;
           case "petals":
           case "leaves":
@@ -402,15 +374,7 @@ export function SeasonCanvas({ effect }: { effect: SeasonEffect }) {
         switch (effect) {
           case "snow":
             ctx!.globalAlpha = p.alpha;
-            if (p.crystal) {
-              ctx!.rotate(p.rot);
-              drawCrystal(ctx!, p.r);
-            } else {
-              ctx!.fillStyle = "#ffffff";
-              ctx!.beginPath();
-              ctx!.arc(0, 0, p.r, 0, Math.PI * 2);
-              ctx!.fill();
-            }
+            ctx!.drawImage(flake, -p.r, -p.r, p.r * 2, p.r * 2);
             break;
           case "rain":
             ctx!.globalAlpha = p.alpha;
@@ -526,23 +490,5 @@ export function SeasonCanvas({ effect }: { effect: SeasonEffect }) {
     };
   }, [effect]);
 
-  return <canvas ref={ref} className="auSeasonCanvas" aria-hidden />;
-}
-
-/** The panel's season layer: the effects canvas and the greeting. */
-export function SeasonPanel() {
-  const season = useSeason();
-  if (!season) return null;
-  return (
-    <>
-      <SeasonCanvas effect={season.effect} />
-      <SeasonGreeting season={season} />
-    </>
-  );
-}
-
-/** The phone greeting above the form. */
-export function SeasonMobile() {
-  const season = useSeason();
-  return season ? <SeasonChip season={season} /> : null;
+  return <canvas ref={ref} className="lgFx" aria-hidden />;
 }

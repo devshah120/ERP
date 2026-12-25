@@ -1,0 +1,895 @@
+/* ==================================================================
+   Sign-in screen (/login): season panel on the left, form on the right.
+   Components: app/login/LoginForm.tsx, components/auth/festive/*,
+   components/auth/Seasonal.tsx (effects canvas). Fonts: ./layout.tsx.
+   ================================================================== */
+
+.lgPage {
+  --lg-ink: #0c2c3f;
+  --lg-blue: #0e6ea0;
+  --lg-blue-dark: #0b5a84;
+  --lg-sky: #26a2dc;
+  --lg-surface: #ffffff;
+  --lg-line: #e1e8f3;
+  --lg-line-soft: #eef2f8;
+  --lg-text: #0f1b2e;
+  --lg-text-2: #475467;
+  --lg-muted: #7a8aa0;
+  --lg-faint: #a6b3c7;
+  --lg-ring: 0 0 0 4px rgba(38, 162, 220, 0.2);
+  --lg-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --lg-radius: 10px;
+  flex: 1;
+  width: 100%;
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr);
+  background: var(--lg-surface);
+  color: var(--lg-text);
+  font-family: var(--font-jakarta), system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+.lgPage *,
+.lgPage *::before,
+.lgPage *::after {
+  box-sizing: border-box;
+}
+
+/* ------------------------------------------------------------------ */
+/* Right: the form                                                    */
+/* ------------------------------------------------------------------ */
+
+.lgFormPanel {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 46px 56px;
+  overflow: auto;
+}
+
+.lgFormInner {
+  width: 100%;
+  max-width: 392px;
+  margin: auto;
+}
+
+.lgLogo {
+  display: inline-flex;
+  font-size: 1.3rem;
+  text-decoration: none;
+}
+
+.lgFormPanel h1 {
+  margin: 22px 0 0;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--lg-text);
+}
+
+.lgLead {
+  margin: 9px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--lg-text-2);
+}
+
+.lgAlert {
+  margin-top: 18px;
+  padding: 12px 14px;
+  border-radius: var(--lg-radius);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.lgAlertSuccess {
+  background: #ecfdf3;
+  color: #067647;
+  border: 1px solid #abefc6;
+}
+
+.lgAlertError {
+  background: #fef3f2;
+  color: #b42318;
+  border: 1px solid #fecdca;
+}
+
+.lgForm {
+  margin-top: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.lgField {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lgField label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lg-text);
+}
+
+.lgInput {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.lgInput input {
+  width: 100%;
+  height: 50px;
+  padding: 0 15px;
+  border: 1.5px solid var(--lg-line);
+  border-radius: var(--lg-radius);
+  background: var(--lg-surface);
+  font: inherit;
+  font-size: 15px;
+  color: var(--lg-text);
+  transition:
+    border-color 0.18s var(--lg-ease),
+    box-shadow 0.18s var(--lg-ease);
+}
+
+.lgInput input.lgHasEye {
+  padding-right: 48px;
+}
+
+.lgInput input::placeholder {
+  color: var(--lg-faint);
+}
+
+.lgInput input:focus {
+  outline: none;
+  border-color: var(--lg-blue);
+  box-shadow: var(--lg-ring);
+}
+
+.lgEye {
+  position: absolute;
+  right: 8px;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--lg-muted);
+  cursor: pointer;
+}
+
+.lgEye svg {
+  width: 18px;
+  height: 18px;
+}
+
+.lgEye:hover {
+  color: var(--lg-blue);
+  background: var(--lg-line-soft);
+}
+
+.lgEye:focus-visible {
+  outline: none;
+  box-shadow: var(--lg-ring);
+}
+
+.lgRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: -2px;
+}
+
+.lgRemember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--lg-text-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.lgRemember input {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1.5px solid var(--lg-line);
+  border-radius: 4px;
+  background: var(--lg-surface);
+  cursor: pointer;
+  transition:
+    background-color 0.18s var(--lg-ease),
+    border-color 0.18s var(--lg-ease);
+}
+
+.lgRemember input:checked {
+  background: var(--lg-blue);
+  border-color: var(--lg-blue);
+}
+
+.lgRemember input:checked::after {
+  content: "";
+  position: absolute;
+  left: 4.5px;
+  top: 1.5px;
+  width: 4px;
+  height: 8px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.lgRemember input:focus-visible {
+  outline: none;
+  box-shadow: var(--lg-ring);
+}
+
+.lgLink {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--lg-blue);
+  text-decoration: none;
+}
+
+.lgLink:hover {
+  text-decoration: underline;
+}
+
+.lgButton {
+  width: 100%;
+  height: 52px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border: 0;
+  border-radius: var(--lg-radius);
+  background: var(--lg-blue);
+  color: #fff;
+  font: inherit;
+  font-size: 15.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 12px 26px -12px rgba(14, 110, 160, 0.7);
+  transition: 0.18s var(--lg-ease);
+}
+
+.lgButton:hover:not(:disabled) {
+  background: var(--lg-blue-dark);
+  transform: translateY(-1px);
+}
+
+.lgButton:focus-visible {
+  outline: none;
+  box-shadow: var(--lg-ring);
+}
+
+.lgButton:disabled {
+  opacity: 0.75;
+  cursor: progress;
+}
+
+.lgArrow {
+  transition: transform 0.2s var(--lg-ease);
+}
+
+.lgButton:hover .lgArrow {
+  transform: translateX(3px);
+}
+
+.lgAlt {
+  margin: 20px 0 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--lg-text-2);
+}
+
+.lgAlt .lgLink {
+  font-size: 14px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Left: the season panel                                             */
+/* ------------------------------------------------------------------ */
+
+.lgFest {
+  --scene-santa: clamp(180px, 54cqw, 400px);
+  --scene-santa-top: 54px;
+  --scene-tree: 440px;
+  --scene-village: 172px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: clamp(56px, 11vh, 96px) 64px 40px;
+  container-type: inline-size;
+  color: #fff;
+  font-family: var(--font-outfit), system-ui, sans-serif;
+  background: linear-gradient(155deg, var(--sky-1) 0%, var(--sky-2) 38%, var(--sky-3) 70%, var(--sky-4) 100%);
+  transition: background 0.6s ease;
+}
+
+.lgLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.lgSky {
+  z-index: 0;
+  background:
+    radial-gradient(70% 55% at 75% 6%, rgba(135, 209, 241, 0.42), transparent 70%),
+    radial-gradient(60% 50% at 10% 98%, rgba(51, 155, 213, 0.5), transparent 70%),
+    radial-gradient(40% 30% at 48% 42%, rgba(243, 223, 174, 0.12), transparent 70%);
+  animation: lg-fade 1.4s both;
+}
+
+.lgShade {
+  z-index: 1;
+  background: radial-gradient(70% 46% at 26% 46%, rgba(4, 20, 36, 0.4), transparent 78%);
+}
+
+.lgMoon {
+  position: absolute;
+  z-index: 0;
+  right: 14%;
+  top: clamp(44px, 8vh, 74px);
+  width: clamp(54px, 11cqw, 84px);
+  aspect-ratio: 1;
+  animation: lg-fade 2.2s 0.6s both;
+}
+
+.lgMoon::before {
+  content: "";
+  position: absolute;
+  inset: -95%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(190, 215, 255, 0.3), rgba(190, 215, 255, 0));
+  animation: lg-halo 7s ease-in-out infinite;
+}
+
+.lgMoon i {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 34%, #fffdf0 0%, #f6ecc8 55%, #d6cba0 100%);
+  box-shadow: 0 0 30px 6px rgba(220, 235, 255, 0.32);
+}
+
+/* craters */
+.lgMoon i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 62% 62%, rgba(150, 140, 110, 0.28) 0 9%, transparent 10%),
+    radial-gradient(circle at 36% 70%, rgba(150, 140, 110, 0.22) 0 6%, transparent 7%),
+    radial-gradient(circle at 58% 28%, rgba(150, 140, 110, 0.2) 0 5%, transparent 6%);
+}
+
+.lgFxLayer {
+  z-index: 2;
+  overflow: hidden;
+}
+
+.lgFx {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  animation: lg-fade 1.2s both;
+}
+
+/* greeting and highlights */
+.lgContent {
+  position: relative;
+  z-index: 3;
+  margin-top: 94px;
+  text-shadow: 0 2px 18px rgba(8, 42, 68, 0.45);
+}
+
+.lgGreeting {
+  --kicker: 36px;
+  --headline: min(108px, 14.4cqw);
+  --message: 21px;
+  display: grid;
+}
+
+.lgKicker {
+  margin-bottom: 6px;
+  font-size: var(--kicker);
+  font-weight: 300;
+  line-height: 1.1;
+  letter-spacing: 0.2em;
+  color: rgba(255, 255, 255, 0.92);
+  animation: lg-fade 1s 0.9s both;
+}
+
+.lgHeadline {
+  padding-bottom: 8px;
+  font-size: var(--headline);
+  font-weight: 600;
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  background: linear-gradient(
+    100deg,
+    var(--accent-deep) 0%,
+    var(--accent-light) 38%,
+    #fff6d8 50%,
+    var(--accent-light) 62%,
+    var(--accent-deep) 100%
+  );
+  background-size: 260% 100%;
+  background-position: 0 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+  animation:
+    lg-rise 1.1s 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) both,
+    lg-shine 2.4s 2s ease-out both;
+}
+
+.lgGreeting p {
+  max-width: 540px;
+  margin: 16px 0 0;
+  font-size: var(--message);
+  font-weight: 300;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.86);
+  animation: lg-fade 1.1s 1.8s both;
+}
+
+.lgStats {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: clamp(18px, 4.4cqw, 34px);
+  margin-top: 38px;
+}
+
+.lgStat {
+  animation: lg-rise 0.9s both;
+}
+
+.lgStat:nth-child(1) {
+  animation-delay: 2.1s;
+}
+
+.lgStat:nth-child(2) {
+  animation-delay: 2.35s;
+}
+
+.lgStat:nth-child(3) {
+  animation-delay: 2.6s;
+}
+
+.lgStat b {
+  display: block;
+  font-size: clamp(22px, 5.2cqw, 40px);
+  white-space: nowrap;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.lgStat b i {
+  font-style: normal;
+  color: #53b0e1;
+}
+
+.lgStat span {
+  display: block;
+  margin-top: 4px;
+  font-size: clamp(12px, 2.1cqw, 16px);
+  font-weight: 300;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+/* ------------------------------------------------------------------ */
+/* Christmas scene (components/auth/festive/ChristmasScene.tsx)       */
+/* ------------------------------------------------------------------ */
+
+.xmStars {
+  z-index: 0;
+}
+
+.xmDot {
+  position: absolute;
+  border-radius: 50%;
+  background: #fff;
+  opacity: 0.2;
+  animation: lg-twinkle-dim var(--d) ease-in-out var(--w) infinite;
+}
+
+.xmSparkle {
+  position: absolute;
+  opacity: 0;
+  clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
+  animation: lg-sparkle var(--d) ease-in-out var(--w) infinite;
+}
+
+.xmEmber {
+  position: absolute;
+  z-index: 2;
+  border-radius: 50%;
+  opacity: 0;
+  box-shadow: 0 0 6px rgba(243, 213, 138, 0.8);
+  animation: lg-ember var(--d) linear var(--w) infinite;
+}
+
+.xmLights {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  width: 100%;
+  height: 64px;
+  display: block;
+  pointer-events: none;
+  animation: lg-drop 1.4s 1s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.xmHangs {
+  z-index: 1;
+}
+
+.xmHang {
+  position: absolute;
+  top: 0;
+  transform-origin: 50% 0;
+  animation: lg-sway var(--d) ease-in-out var(--w) infinite alternate;
+}
+
+.xmHang svg {
+  display: block;
+  overflow: visible;
+  animation: lg-fade 1.2s 1.5s both;
+}
+
+.xmVillage {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  z-index: 1;
+  width: 100%;
+  height: var(--scene-village);
+  display: block;
+  animation: lg-village 1.8s 0.15s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.xmTree {
+  position: absolute;
+  right: -8px;
+  bottom: 4px;
+  z-index: 2;
+  height: var(--scene-tree);
+  width: calc(var(--scene-tree) * 0.4348);
+  overflow: visible;
+  transform-origin: 50% 100%;
+  animation: lg-tree 1.8s 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.xmBulb {
+  animation: lg-blink var(--d, 2.4s) ease-in-out var(--w, 0s) infinite;
+}
+
+.xmFlicker {
+  animation: lg-flicker var(--d, 6s) ease-in-out var(--w, 0s) infinite;
+}
+
+.xmGlow,
+.xmTreeGlow {
+  animation: lg-glow 5s ease-in-out var(--w, 0s) infinite;
+}
+
+.xmPool {
+  opacity: 0.85;
+}
+
+.xmStarGlow {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: lg-star 3.2s ease-in-out infinite;
+}
+
+.xmRays {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: lg-spin 26s linear infinite;
+}
+
+.xmOrn {
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+  animation: lg-swing var(--d, 4s) ease-in-out var(--w, 0s) infinite alternate;
+}
+
+.xmSmoke circle {
+  fill: #cfe1f7;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: lg-smoke 5.4s linear var(--w) infinite;
+}
+
+.xmLane {
+  z-index: 2;
+  overflow: hidden;
+}
+
+.xmSanta {
+  position: absolute;
+  top: var(--scene-santa-top);
+  left: 0;
+  width: var(--scene-santa);
+  animation: lg-fly 25s linear 1.8s infinite backwards;
+  will-change: transform;
+}
+
+.xmSantaArc {
+  animation: lg-arc 15s ease-in-out infinite alternate;
+}
+
+.xmSantaBob {
+  animation: lg-bob 3.4s ease-in-out infinite alternate;
+}
+
+.xmSanta svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.xmSleigh {
+  transform-box: fill-box;
+  transform-origin: 60% 100%;
+  animation: lg-rock 3.4s ease-in-out infinite alternate;
+}
+
+.xmDeerBob {
+  animation: lg-deer 1.1s ease-in-out var(--w, 0s) infinite alternate;
+}
+
+.xmLeg {
+  transform-box: fill-box;
+  transform-origin: 50% 10%;
+  animation: lg-gallop 0.6s ease-in-out infinite alternate;
+}
+
+.xmLegB {
+  animation-delay: -0.6s;
+}
+
+.xmNose {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: lg-breathe 1.6s ease-in-out infinite;
+}
+
+.xmPuff {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: lg-puff 4.2s linear var(--w) infinite;
+}
+
+.xmTwinkle {
+  animation: lg-blink 1.6s ease-in-out var(--w) infinite;
+}
+
+/* ------------------------------------------------------------------ */
+/* Motion (opacity / transform only)                                  */
+/* ------------------------------------------------------------------ */
+
+@keyframes lg-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes lg-rise {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes lg-drop {
+  from { opacity: 0; transform: translateY(-34px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes lg-village {
+  from { opacity: 0; transform: translateY(38px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes lg-tree {
+  from { opacity: 0; transform: translateY(26px) scale(0.94); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes lg-shine {
+  0% { background-position: 100% 0; filter: drop-shadow(0 0 0 rgba(255, 215, 130, 0)); }
+  45% { filter: drop-shadow(0 0 14px rgba(255, 215, 130, 0.55)); }
+  100% { background-position: 0 0; filter: drop-shadow(0 0 0 rgba(255, 215, 130, 0)); }
+}
+@keyframes lg-blink {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+@keyframes lg-twinkle-dim {
+  0%, 100% { opacity: 0.12; }
+  50% { opacity: 0.95; }
+}
+@keyframes lg-flicker {
+  0%, 100% { opacity: 1; }
+  42% { opacity: 0.84; }
+  50% { opacity: 0.96; }
+  72% { opacity: 0.8; }
+}
+@keyframes lg-glow {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}
+@keyframes lg-halo {
+  0%, 100% { opacity: 0.7; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+@keyframes lg-star {
+  0%, 100% { opacity: 0.55; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+@keyframes lg-breathe {
+  0%, 100% { opacity: 0.4; transform: scale(1); }
+  50% { opacity: 0.9; transform: scale(1.25); }
+}
+@keyframes lg-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes lg-sway {
+  from { transform: rotate(-3.5deg); }
+  to { transform: rotate(3.5deg); }
+}
+@keyframes lg-swing {
+  from { transform: rotate(-5deg); }
+  to { transform: rotate(5deg); }
+}
+@keyframes lg-smoke {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.6); }
+  15% { opacity: 0.45; }
+  100% { opacity: 0; transform: translate(10px, -32px) scale(2.4); }
+}
+@keyframes lg-fly {
+  0% { transform: translate3d(calc(-1 * var(--scene-santa) - 60px), 0, 0); }
+  88%, 100% { transform: translate3d(calc(100cqw + 160px), 0, 0); }
+}
+@keyframes lg-arc {
+  from { transform: translateY(8px); }
+  to { transform: translateY(-14px); }
+}
+@keyframes lg-bob {
+  from { transform: translateY(0) rotate(-0.8deg); }
+  to { transform: translateY(-7px) rotate(1deg); }
+}
+@keyframes lg-rock {
+  from { transform: rotate(-1.3deg); }
+  to { transform: rotate(1.6deg); }
+}
+@keyframes lg-deer {
+  from { transform: translateY(0); }
+  to { transform: translateY(-2.6px); }
+}
+@keyframes lg-gallop {
+  from { transform: rotate(-18deg); }
+  to { transform: rotate(20deg); }
+}
+@keyframes lg-puff {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.5); }
+  12% { opacity: 0.85; }
+  100% { opacity: 0; transform: translate(-290px, var(--dy)) scale(3.4); }
+}
+@keyframes lg-ember {
+  0% { opacity: 0; transform: translate(0, 0); }
+  15% { opacity: 0.8; }
+  100% { opacity: 0; transform: translate(var(--dx), -120px); }
+}
+@keyframes lg-sparkle {
+  0%, 100% { opacity: 0; transform: scale(0.4); }
+  50% { opacity: 0.95; transform: scale(1); }
+}
+
+/* ------------------------------------------------------------------ */
+/* Sizes                                                              */
+/* ------------------------------------------------------------------ */
+
+@media (max-width: 1180px) {
+  .lgFest {
+    --scene-tree: 350px;
+    --scene-village: 150px;
+    padding: clamp(48px, 9vh, 80px) 44px 34px;
+  }
+  .lgGreeting {
+    --kicker: 30px;
+    --headline: min(88px, 14.4cqw);
+    --message: 19px;
+  }
+  .xmTree {
+    right: -14px;
+  }
+}
+
+/* Phones and tablets: the panel stacks above the form. */
+@media (max-width: 920px) {
+  .lgPage {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-x: hidden;
+    overflow-y: visible;
+  }
+  .lgFest {
+    --scene-tree: 236px;
+    --scene-village: 132px;
+    --scene-santa-top: 20px;
+    min-height: 640px;
+    padding: 34px 24px 30px;
+  }
+  .lgContent {
+    margin-top: 83px;
+  }
+  .lgGreeting {
+    --kicker: 24px;
+    --headline: min(66px, 17.6cqw);
+    --message: 16.5px;
+  }
+  .lgGreeting p {
+    max-width: 310px;
+  }
+  .lgMoon {
+    right: 9%;
+    top: 46px;
+  }
+  .lgStats {
+    margin-top: 28px;
+  }
+  .lgFormPanel {
+    padding: 30px 22px;
+  }
+  .lgFormInner {
+    max-width: 440px;
+  }
+}
+
+@media (max-width: 480px) {
+  .lgFormPanel h1 {
+    font-size: 26px;
+  }
+  .lgRow {
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lgFest *,
+  .lgFest *::before {
+    animation: none !important;
+  }
+  .xmEmber,
+  .xmSparkle {
+    display: none;
+  }
+  .xmSanta {
+    transform: translateX(26cqw);
+  }
+}

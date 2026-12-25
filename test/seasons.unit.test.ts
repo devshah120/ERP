@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { seasonFor, seasonById, SEASON_IDS } from "@/lib/seasons";
+import { seasonFor, seasonById, indiaToday, SEASON_IDS } from "@/lib/seasons";
 
 const on = (y: number, m: number, d: number) => seasonFor(new Date(y, m - 1, d)).id;
 
@@ -40,5 +40,22 @@ describe("seasonFor", () => {
   it("previews any season by id", () => {
     for (const id of SEASON_IDS) expect(seasonById(id)?.id).toBe(id);
     expect(seasonById("nope")).toBeNull();
+  });
+});
+
+describe("season display", () => {
+  it("splits the greeting into kicker and headline", () => {
+    const s = seasonFor(new Date(2026, 11, 25));
+    expect([s.kicker, s.headline, s.title]).toEqual(["Merry", "Christmas", "Merry Christmas"]);
+    expect(s.scene).toBe("christmas");
+    expect(s.sky).toHaveLength(4);
+  });
+});
+
+describe("indiaToday", () => {
+  it("reads the date in India, not the server's zone", () => {
+    // 20:00 UTC on 24 Dec is 01:30 on 25 Dec in India.
+    const d = indiaToday(new Date(Date.UTC(2026, 11, 24, 20, 0)));
+    expect([d.getFullYear(), d.getMonth() + 1, d.getDate()]).toEqual([2026, 12, 25]);
   });
 });

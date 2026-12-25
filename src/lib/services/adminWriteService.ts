@@ -110,7 +110,7 @@ export async function updateUser(id: string, input: z.infer<typeof userUpdateSch
     throw AppError.badRequest("You cannot change your own role", "SELF_ROLE");
   }
   if (isSelf && input.password) {
-    throw AppError.badRequest("Change your own password from your account menu (it asks for your current one)", "SELF_PASSWORD");
+    throw AppError.badRequest("Change your own password from your account menu → Workspace settings (it asks for your current one)", "SELF_PASSWORD");
   }
 
   const before = { name: user.name, phone: user.phone, roleId: user.roleId.toString(), status: user.status };

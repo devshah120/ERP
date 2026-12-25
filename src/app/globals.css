@@ -6562,6 +6562,76 @@ a.cellLink:hover {
   overflow-wrap: anywhere;
 }
 
+/* Your account: the user's own options (Workspace settings card, account dialog). */
+.acctList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.acctItem {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.625rem 0.5rem;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.acctList li:last-child .acctItem {
+  border-bottom: none;
+}
+
+.acctItem:hover,
+.acctItem:focus-visible {
+  background: var(--surface-hover);
+}
+
+.acctIcon {
+  display: inline-flex;
+  color: var(--text-secondary);
+}
+
+.acctIcon svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.acctText {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.acctText strong {
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.acctText small {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.acctChevron {
+  width: 1rem;
+  height: 1rem;
+  color: var(--text-tertiary, var(--text-secondary));
+}
+
+.acctKbd {
+  font-size: 0.6875rem;
+}
+
 /* Codes in the line grid never break mid-code. */
 .docLinesTable td:nth-child(2) {
   white-space: nowrap;

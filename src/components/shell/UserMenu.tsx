@@ -12,12 +12,9 @@ import MenuItem from "@mui/material/MenuItem";
 import Typography from "@mui/material/Typography";
 import { useAuth } from "@/app/(app)/AuthProvider";
 import { apiFetch } from "@/lib/api/client";
-import { useShortcuts } from "@/lib/shortcuts/ShortcutProvider";
-import { useTour } from "@/lib/tour/TourProvider";
-import { IconKeyboard, IconLock, IconLogout, IconSettings, IconChevronUp, IconSparkle, IconBook, IconImage, IconEdit } from "@/components/icons";
-import { HEADER_THEME_BY_ID } from "@/lib/shell/headerThemes";
-import HeaderThemePicker from "./headerTheme/HeaderThemePicker";
-import { useHeaderTheme } from "./headerTheme/useHeaderTheme";
+import Modal from "@/components/ui/Modal";
+import { IconLogout, IconSettings, IconChevronUp } from "@/components/icons";
+import AccountOptions from "./AccountOptions";
 
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -32,14 +29,12 @@ export function initials(name: string): string {
 export default function UserMenu({ variant }: { variant: "sidebar" | "topbar" }) {
   const { me, hasPermission } = useAuth();
   const router = useRouter();
-  const { openHelp } = useShortcuts();
-  const { startAppTour, canOpen } = useTour();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
-  const [themeOpen, setThemeOpen] = useState(false);
-  const headerTheme = useHeaderTheme(me?.id);
+  const [accountOpen, setAccountOpen] = useState(false);
   const open = Boolean(anchorEl);
 
   if (!me) return null;
+  const canOpenSettings = hasPermission("settings.view");
 
   const handleOpen = (event: MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);
@@ -107,7 +102,9 @@ export default function UserMenu({ variant }: { variant: "sidebar" | "topbar" })
         </Typography>
       </Box>
 
-      {hasPermission("settings.view") && (
+      {/* Everything else (shortcuts, tours, theme, password, signature) is on
+          Workspace settings; someone who can't open that page gets it as a dialog. */}
+      {canOpenSettings ? (
         <MenuItem component={Link} href="/settings" onClick={handleClose}>
           <ListItemIcon sx={{ minWidth: 28 }}>
             <IconSettings />
@@ -117,86 +114,22 @@ export default function UserMenu({ variant }: { variant: "sidebar" | "topbar" })
             secondary={<Typography variant="caption" color="text.secondary">{me.role?.name ?? "Member"}</Typography>}
           />
         </MenuItem>
-      )}
-
-      <MenuItem
-        onClick={() => {
-          handleClose();
-          openHelp();
-        }}
-      >
-        <ListItemIcon sx={{ minWidth: 28 }}>
-          <IconKeyboard />
-        </ListItemIcon>
-        <ListItemText
-          primary={<Typography variant="body2" sx={{ fontWeight: 500 }}>Keyboard shortcuts</Typography>}
-        />
-        <Typography variant="caption" sx={{ color: "text.secondary", fontFamily: "monospace", ml: 1 }}>
-          Ctrl /
-        </Typography>
-      </MenuItem>
-
-      <MenuItem
-        onClick={() => {
-          handleClose();
-          startAppTour();
-        }}
-      >
-        <ListItemIcon sx={{ minWidth: 28 }}>
-          <IconSparkle />
-        </ListItemIcon>
-        <ListItemText primary={<Typography variant="body2" sx={{ fontWeight: 500 }}>Product tour</Typography>} />
-      </MenuItem>
-
-      {canOpen("/hr/settings") && (
-        <MenuItem component={Link} href="/hr/settings#flows" onClick={handleClose}>
+      ) : (
+        <MenuItem
+          onClick={() => {
+            handleClose();
+            setAccountOpen(true);
+          }}
+        >
           <ListItemIcon sx={{ minWidth: 28 }}>
-            <IconBook />
+            <IconSettings />
           </ListItemIcon>
           <ListItemText
-            primary={<Typography variant="body2" sx={{ fontWeight: 500 }}>Guided flows</Typography>}
-            secondary={<Typography variant="caption" color="text.secondary">Payroll, TDS, gratuity</Typography>}
+            primary={<Typography variant="body2" sx={{ fontWeight: 500 }}>Workspace settings</Typography>}
+            secondary={<Typography variant="caption" color="text.secondary">{me.role?.name ?? "Member"}</Typography>}
           />
         </MenuItem>
       )}
-
-      <MenuItem
-        onClick={() => {
-          handleClose();
-          setThemeOpen(true);
-        }}
-      >
-        <ListItemIcon sx={{ minWidth: 28 }}>
-          <IconImage />
-        </ListItemIcon>
-        <ListItemText
-          primary={<Typography variant="body2" sx={{ fontWeight: 500 }}>Header theme</Typography>}
-          secondary={
-            <Typography variant="caption" color="text.secondary">
-              {headerTheme.prefs.theme === "auto"
-                ? `Auto · ${HEADER_THEME_BY_ID.get(headerTheme.resolved)?.name}`
-                : HEADER_THEME_BY_ID.get(headerTheme.prefs.theme)?.name}
-            </Typography>
-          }
-        />
-      </MenuItem>
-
-      <MenuItem component={Link} href="/change-password" onClick={handleClose}>
-        <ListItemIcon sx={{ minWidth: 28 }}>
-          <IconLock />
-        </ListItemIcon>
-        <ListItemText primary={<Typography variant="body2" sx={{ fontWeight: 500 }}>Change password</Typography>} />
-      </MenuItem>
-
-      <MenuItem component={Link} href="/my-signature" onClick={handleClose}>
-        <ListItemIcon sx={{ minWidth: 28 }}>
-          <IconEdit />
-        </ListItemIcon>
-        <ListItemText
-          primary={<Typography variant="body2" sx={{ fontWeight: 500 }}>My signature</Typography>}
-          secondary={<Typography variant="caption" color="text.secondary">Signs passes you enter or approve</Typography>}
-        />
-      </MenuItem>
 
       <Divider sx={{ my: 0.5 }} />
 
@@ -211,8 +144,10 @@ export default function UserMenu({ variant }: { variant: "sidebar" | "topbar" })
     </Menu>
   );
 
-  const picker = themeOpen && (
-    <HeaderThemePicker prefs={headerTheme.prefs} onChange={headerTheme.update} onClose={() => setThemeOpen(false)} />
+  const picker = accountOpen && (
+    <Modal title="Your account" subtitle={me.business?.name} width="28rem" onClose={() => setAccountOpen(false)}>
+      <AccountOptions onDone={() => setAccountOpen(false)} />
+    </Modal>
   );
 
   if (variant === "topbar") {

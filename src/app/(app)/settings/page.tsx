@@ -8,7 +8,8 @@ import PageHeader from "@/components/ui/PageHeader";
 import Modal from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import ConfirmDialog from "@/components/table/ConfirmDialog";
-import { IconBuilding, IconClock, IconEdit, IconImage, IconUpload } from "@/components/icons";
+import { IconBuilding, IconClock, IconEdit, IconImage, IconUpload, IconUser } from "@/components/icons";
+import AccountOptions from "@/components/shell/AccountOptions";
 import Select from "@/components/ui/Select";
 import { phoneProblem, PHONE_MAX_LENGTH } from "@/lib/validation/phone";
 
@@ -54,7 +55,7 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Workspace" description="Your business profile and books, as recorded at registration." />
+      <PageHeader title="Workspace" description="Your business profile and books, and your own account options." />
 
       <div className="dashGrid">
         <section className="card span6" aria-labelledby="s-business">
@@ -108,6 +109,25 @@ export default function SettingsPage() {
             <Row label="Ends" value={fy ? fmt(fy.endDate) : null} />
             <Row label="Remaining" value={daysLeft !== null ? (daysLeft > 0 ? `${daysLeft} days` : "Year has ended") : null} />
           </dl>
+        </section>
+
+        <section className="card span6" aria-labelledby="s-account">
+          <div className="cardHeader">
+            <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
+              <span className="reportCardIcon">
+                <IconUser />
+              </span>
+              <div>
+                <div className="cardTitle" id="s-account">
+                  Your account
+                </div>
+                <div className="cardSubtitle">Only for you: {me.name}</div>
+              </div>
+            </div>
+          </div>
+          <div className="cardBody">
+            <AccountOptions />
+          </div>
         </section>
 
         <LogoCard canEdit={canEdit} />

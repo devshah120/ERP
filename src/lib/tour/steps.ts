@@ -26,7 +26,7 @@ export function appTourSteps({
       id: "welcome",
       chapter: "Getting started",
       title: firstName ? `Welcome to NEXORA, ${firstName}` : "Welcome to NEXORA",
-      body: `A quick look around your ${product} workspace. It takes about a minute, and you can replay it any time from your account menu.`,
+      body: `A quick look around your ${product} workspace. It takes about a minute, and you can replay it any time from your account menu → Workspace settings.`,
       bullets: ["Find any screen", "Create records in one click", "Approvals and your account", "Help on every screen"],
       tip: "Use the ← → keys to move between steps and Esc to leave.",
     },
@@ -104,7 +104,7 @@ export function appTourSteps({
       id: "account",
       chapter: "Day-to-day work",
       title: "Your account",
-      body: "Workspace settings, keyboard shortcuts, your password, and this tour again.",
+      body: "Workspace settings and sign out. Keyboard shortcuts, the header theme, your password, your signature and this tour again are under Workspace settings.",
       target: '[data-tour="account-menu"]',
       side: "bottom",
       align: "end",
@@ -114,7 +114,7 @@ export function appTourSteps({
       chapter: "All set",
       title: "You're ready to go",
       body: "Press Ctrl + / any time to see the keyboard shortcuts.",
-      tip: "Replay this tour from your account menu → Product tour.",
+      tip: "Replay this tour from your account menu → Workspace settings → Product tour.",
     },
   ];
   return steps.filter((s): s is TourStep => Boolean(s));

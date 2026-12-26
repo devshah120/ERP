@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import NexoraLogo from "@/components/ui/NexoraLogo";
+import StaffloomLogo from "@/components/ui/StaffloomLogo";
 import {
   IconArrowRight,
   IconBox,
@@ -33,12 +33,12 @@ export default function Landing({ returning = false }: { returning?: boolean }) 
   return (
     <div className="lp">
       <header className="lpNav">
-        <Link href="/" className="lpBrand" aria-label="NEXORA home">
-          <NexoraLogo />
+        <Link href="/" className="lpBrand" aria-label="Staffloom home">
+          <StaffloomLogo />
         </Link>
         <nav className="lpNavLinks" aria-label="Sections">
           <a href="#modules">Modules</a>
-          <a href="#features">Why NEXORA</a>
+          <a href="#features">Why Staffloom</a>
           <a href="#start">Get started</a>
         </nav>
         <div className="lpNavActions">
@@ -61,7 +61,7 @@ export default function Landing({ returning = false }: { returning?: boolean }) 
           for <span className="lpGradText">smarter business</span>
         </h1>
         <p className="lpLead">
-          Run sales, stock, GST accounts, people and payroll on one connected NEXORA workspace — quick, secure and
+          Run sales, stock, GST accounts, people and payroll on one connected Staffloom workspace — quick, secure and
           intelligent, built for how India does business.
         </p>
         <div className="lpCtas">
@@ -173,7 +173,7 @@ export default function Landing({ returning = false }: { returning?: boolean }) 
 
       <section className="lpSection" id="features">
         <div className="lpSectionHead">
-          <span className="lpEyebrow">Why NEXORA</span>
+          <span className="lpEyebrow">Why Staffloom</span>
           <h2>One system. Every rupee, item and employee.</h2>
           <p>Everything a growing manufacturer, wholesaler or retailer needs — connected, so nothing is typed twice.</p>
         </div>
@@ -211,8 +211,8 @@ export default function Landing({ returning = false }: { returning?: boolean }) 
       </section>
 
       <footer className="lpFooter">
-        <NexoraLogo />
-        <span>© {new Date().getFullYear()} NEXORA · ERP &amp; HRMS for growing businesses</span>
+        <StaffloomLogo />
+        <span>© {new Date().getFullYear()} Staffloom · ERP &amp; HRMS for growing businesses</span>
       </footer>
     </div>
   );

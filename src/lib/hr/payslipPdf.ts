@@ -378,7 +378,7 @@ export interface PayslipPdfOptions {
 export async function renderPayslipsPdf(slips: PayslipPrintData[], title: string, opts: PayslipPdfOptions = {}): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(pdfText(title));
-  doc.setCreator("NEXORA HRMS");
+  doc.setCreator("Staffloom HRMS");
   const fonts = { regular: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold) };
   let logo: PDFImage | null = null;
   if (opts.logo) {

@@ -133,7 +133,7 @@ export default function GeofenceDashboard() {
       {data && data.totals.geofences === 0 && (
         <EmptyState
           title="No geofences yet"
-          description="Draw a circle or a polygon around an office, a site or a client location, then assign the people who work there. Their NEXORA app does the rest."
+          description="Draw a circle or a polygon around an office, a site or a client location, then assign the people who work there. Their Staffloom app does the rest."
           actions={
             canCreate && (
               <Link href="/hr/geofencing/fences/new" className="button buttonPrimary">
@@ -212,7 +212,7 @@ export default function GeofenceDashboard() {
                   </div>
                 </div>
                 <p className="hrMuted" style={{ margin: "0.75rem 0 0" }}>
-                  &ldquo;Never connected&rdquo; means the employee hasn&apos;t opened the NEXORA app with location allowed yet.
+                  &ldquo;Never connected&rdquo; means the employee hasn&apos;t opened the Staffloom app with location allowed yet.
                 </p>
               </Card>
 

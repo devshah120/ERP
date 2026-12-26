@@ -1,17 +1,17 @@
 "use client";
 
 import { useEffect } from "react";
-import { NexoraMark } from "@/components/ui/NexoraLogo";
+import { StaffloomMark } from "@/components/ui/StaffloomLogo";
 import { holdScreenLoader } from "@/lib/api/activity";
 
-/** The NEXORA mark on a white tile inside a spinning ring, with a label under it. */
+/** The Staffloom mark on a white tile inside a spinning ring, with a label under it. */
 export function BrandLoaderBadge({ label }: { label?: string }) {
   return (
     <div className="brandLoader">
       <span className="brandLoaderBadge">
         <span className="brandLoaderRing" />
         <span className="brandLoaderTile">
-          <NexoraMark className="brandLoaderMark" />
+          <StaffloomMark className="brandLoaderMark" />
         </span>
       </span>
       {label ? <span className="brandLoaderLabel">{label}</span> : null}

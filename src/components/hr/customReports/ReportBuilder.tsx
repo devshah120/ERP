@@ -619,7 +619,7 @@ export default function ReportBuilder({ id }: { id?: string }) {
       {printRows && (
         <div className="printOnly crbPrint">
           <div className="printReportHead">
-            <strong>{me?.business?.name ?? "NEXORA"}</strong>
+            <strong>{me?.business?.name ?? "Staffloom"}</strong>
             <span>{printRows.title}</span>
           </div>
           <p className="hrMuted">

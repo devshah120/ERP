@@ -370,7 +370,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       m("hr-self-claims", "My claims", VIEW),
       m("hr-self-advances", "My advances", VIEW),
       m("hr-self-team", "Team approvals (for managers)", VIEW),
-      m("hr-self-geofence", "My location & geofences (NEXORA app)", VIEW),
+      m("hr-self-geofence", "My location & geofences (Staffloom app)", VIEW),
       m("hr-self-visitors", "My visitors (approve visitor passes)", VIEW),
     ],
   },

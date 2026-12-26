@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "NEXORA",
+  title: "Staffloom",
   description: "ERP and HRMS for growing businesses: sales, stock, accounts, people and payroll in one workspace",
 };
 

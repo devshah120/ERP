@@ -4,7 +4,7 @@ import ConsoleFrame from "./_components/Shell";
 import "./console.css";
 
 export const metadata: Metadata = {
-  title: { template: "%s · NEXORA Console", default: "NEXORA Console" },
+  title: { template: "%s · Staffloom Console", default: "Staffloom Console" },
   robots: { index: false, follow: false },
 };
 

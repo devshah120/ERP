@@ -2,7 +2,7 @@ import { Schema, model, models, type Model } from "mongoose";
 
 /**
  * Geofencing (HRMS). Admins draw circles or polygons on the map and assign
- * employees to them; the NEXORA app reports the employee's positions and the
+ * employees to them; the Staffloom app reports the employee's positions and the
  * server works out every entry and exit itself (src/lib/geofence/*): the
  * app's own reading is never stored as an event.
  *

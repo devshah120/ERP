@@ -179,7 +179,7 @@ function drawDetailed(c: Ctx, item: LabelPdfItem, ox: number, W: number, H: numb
 export async function buildLabelPdf(items: LabelPdfItem[], o: LabelPdfOptions): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle("Barcode labels");
-  doc.setCreator("NEXORA");
+  doc.setCreator("Staffloom");
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
 

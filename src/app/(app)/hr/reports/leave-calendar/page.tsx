@@ -124,7 +124,7 @@ function LeaveCalendarReport() {
   return (
     <div className="printLandscape">
       <div className="printOnly printReportHead">
-        <strong>{me?.business?.name ?? "NEXORA"}</strong>
+        <strong>{me?.business?.name ?? "Staffloom"}</strong>
         <span>{report?.title}</span>
       </div>
       <PageHeader

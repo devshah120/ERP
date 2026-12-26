@@ -130,7 +130,7 @@ export default function GeofenceList() {
         eyebrow="Geofencing"
         title="Geofences"
         count={data?.total ?? null}
-        description="Circles and polygons drawn around offices, sites and restricted areas. Assigned employees are tracked against them by the NEXORA app."
+        description="Circles and polygons drawn around offices, sites and restricted areas. Assigned employees are tracked against them by the Staffloom app."
         actions={
           hasPermission("hr-geofences.create") && (
             <Link href="/hr/geofencing/fences/new" className="button buttonPrimary">

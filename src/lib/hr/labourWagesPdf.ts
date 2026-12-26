@@ -80,7 +80,7 @@ export async function renderWageSheetPdf(data: WageSheet): Promise<Uint8Array> {
   const SIGN_X = MARGIN + COLUMNS.reduce((t, c) => t + c.width, 0);
   const doc = await PDFDocument.create();
   doc.setTitle(pdfText(`Wage sheet ${run.contractor.name} ${run.period}`));
-  doc.setCreator("NEXORA HRMS");
+  doc.setCreator("Staffloom HRMS");
   const regular = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
 

@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import NexoraLogo from "@/components/ui/NexoraLogo";
+import StaffloomLogo from "@/components/ui/StaffloomLogo";
 import {
   IconDashboard,
   IconBuilding,
@@ -211,7 +211,7 @@ function Chrome({ children }: { children: ReactNode }) {
       <div className="paShell" data-collapsed={collapsed} data-mobile-open={mobileOpen}>
         <aside className="paSide" aria-label="Console navigation">
           <div className="paSideBrand">
-            <NexoraLogo />
+            <StaffloomLogo />
             <small>Console</small>
           </div>
           <nav className="paSideNav">

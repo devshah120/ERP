@@ -28,7 +28,7 @@ export interface HeaderTheme {
 }
 
 export const HEADER_THEMES: HeaderTheme[] = [
-  { id: "classic", name: "Classic", description: "The plain NEXORA header" },
+  { id: "classic", name: "Classic", description: "The plain Staffloom header" },
   {
     id: "winter",
     name: "Winter",

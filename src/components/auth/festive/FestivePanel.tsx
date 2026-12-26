@@ -7,7 +7,7 @@ import ChristmasScene from "./ChristmasScene";
 /**
  * The sign-in screen's left panel: a season / festival sky (moon and stars at
  * night), its drawn scene when it has one (Christmas), its effect (snow,
- * fireworks, kites…), the greeting and three NEXORA highlights. Decorative:
+ * fireworks, kites…), the greeting and three Staffloom highlights. Decorative:
  * the greeting is the only text a screen reader gets.
  */
 

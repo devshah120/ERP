@@ -544,7 +544,7 @@ export async function reverseGeocode(lat: number, lng: number): Promise<string> 
   const getJson = async (url: URL) => {
     try {
       const res = await fetch(url, {
-        headers: { "User-Agent": process.env.GEOCODER_USER_AGENT || "NEXORA-Geofencing/1.0", Accept: "application/json", "Accept-Language": "en" },
+        headers: { "User-Agent": process.env.GEOCODER_USER_AGENT || "Staffloom-Geofencing/1.0", Accept: "application/json", "Accept-Language": "en" },
         signal: AbortSignal.timeout(8000),
       });
       return res.ok ? ((await res.json()) as AnyDoc) : null;
@@ -621,7 +621,7 @@ export async function geocode(query: string) {
   let res: Response;
   try {
     res = await fetch(url, {
-      headers: { "User-Agent": process.env.GEOCODER_USER_AGENT || "NEXORA-Geofencing/1.0", Accept: "application/json", "Accept-Language": "en" },
+      headers: { "User-Agent": process.env.GEOCODER_USER_AGENT || "Staffloom-Geofencing/1.0", Accept: "application/json", "Accept-Language": "en" },
       signal: AbortSignal.timeout(8000),
     });
   } catch {

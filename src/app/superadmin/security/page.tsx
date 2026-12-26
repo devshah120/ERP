@@ -260,7 +260,7 @@ function PolicyForm() {
               <textarea className="paTextarea paMono" rows={6} value={f.allowText} onChange={(e) => set({ allowText: e.target.value })} />
             </Field>
             <div style={{ marginTop: 10 }}>
-              <Alert kind="warn">The address comes from the proxy&apos;s X-Forwarded-For header. Use the allowlist only when NEXORA runs behind a proxy that sets it. If everyone is locked out, run scripts/superadmin-reset.mjs on the server.</Alert>
+              <Alert kind="warn">The address comes from the proxy&apos;s X-Forwarded-For header. Use the allowlist only when Staffloom runs behind a proxy that sets it. If everyone is locked out, run scripts/superadmin-reset.mjs on the server.</Alert>
             </div>
           </Card>
         </div>

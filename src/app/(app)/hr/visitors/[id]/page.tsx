@@ -92,7 +92,7 @@ export default function VisitorPassPage() {
           </Link>
           <strong>{pass.passNumber}</strong>
           <VisitorStatus status={pass.status} />
-          {waiting && <span className="hrMuted">Waiting for {pass.hostName} to approve{pass.hostHasLogin === false ? " (no NEXORA login: call them)" : ""}… this page refreshes itself.</span>}
+          {waiting && <span className="hrMuted">Waiting for {pass.hostName} to approve{pass.hostHasLogin === false ? " (no Staffloom login: call them)" : ""}… this page refreshes itself.</span>}
         </div>
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
           {waiting && canApprove && (

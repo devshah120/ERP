@@ -29,7 +29,7 @@ export function dateFilter(from: string | null, to: string | null): Record<strin
   return { ...(f ? { $gte: f } : {}), ...(t ? { $lte: t } : {}) };
 }
 
-/** DD-MM-YYYY, the date format every NEXORA spreadsheet uses. */
+/** DD-MM-YYYY, the date format every Staffloom spreadsheet uses. */
 export function ddmmyyyy(d: Date | string | null | undefined, withTime = false): string {
   if (!d) return "";
   const x = new Date(d);

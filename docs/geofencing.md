@@ -1,6 +1,6 @@
 # Geofencing: deployment and API reference
 
-Geofencing is part of HRMS. Admins draw circles or polygons on a Leaflet / OpenStreetMap map, assign employees, and watch entries, exits and live positions. The NEXORA app reports the employee's GPS readings. The server works out every entry and exit itself. The architecture summary is in `DEVELOPMENT_GUIDE.md` (HRMS › Geofencing); this page covers running it.
+Geofencing is part of HRMS. Admins draw circles or polygons on a Leaflet / OpenStreetMap map, assign employees, and watch entries, exits and live positions. The Staffloom app reports the employee's GPS readings. The server works out every entry and exit itself. The architecture summary is in `DEVELOPMENT_GUIDE.md` (HRMS › Geofencing); this page covers running it.
 
 ## Screens and rights
 

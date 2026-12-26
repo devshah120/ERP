@@ -1,5 +1,5 @@
 /* ==================================================================
-   NEXORA — design system
+   Staffloom — design system
    ------------------------------------------------------------------
    One token layer, consumed by every screen. Components never hard-code
    a colour, radius or shadow; they reach for a token, so the product
@@ -3375,7 +3375,7 @@ a.cellLink:hover {
   to { transform: scaleX(0.92); }
 }
 
-/* Centred NEXORA loader (components/ui/BrandLoader, drawn by TopLoader inside the app shell):
+/* Centred Staffloom loader (components/ui/BrandLoader, drawn by TopLoader inside the app shell):
    the mark on a white tile inside a spinning ring. It shows only for a screen hold (the workspace
    or a screen's code loading), after 200 ms so quick page changes never flash it, and never takes
    clicks. Requests show only the top bar. Hidden, its animations are paused. */
@@ -10670,7 +10670,7 @@ html.posFocus .mainArea {
 
 /* ==================================================================
    Printing (any screen's Print button or Ctrl + P)
-   Only the content prints: no NEXORA header, sidebar, breadcrumbs,
+   Only the content prints: no Staffloom header, sidebar, breadcrumbs,
    filters, column picker or buttons. Tables shrink and wrap instead of
    being cut off; wide reports switch to landscape.
    ================================================================== */
@@ -11423,13 +11423,13 @@ a.rowRemoveBtn.stAction:hover {
   animation: auTwinkle 3.4s ease-in-out infinite;
 }
 
-/* NEXORA mark + name, as in the mobile app; scales with the font size around it. */
+/* Staffloom mark + name; scales with the font size around it. */
 .nxLogo {
   display: inline-flex;
   align-items: center;
   gap: 0.5em;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: -0.01em;
   line-height: 1.1;
   color: #0f172a;
 }
@@ -15143,7 +15143,7 @@ a.hrKpi:hover {
   display: inline;
   font-size: 1.25rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: -0.01em;
   color: var(--text);
 }
 

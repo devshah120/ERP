@@ -139,7 +139,7 @@ export async function fencesFor(businessId: Types.ObjectId, employeeId: Types.Ob
 const deviceProblem = (d: { permission: string; servicesEnabled: boolean; trackingEnabled: boolean }): string | null => {
   if (!d.trackingEnabled) return "Tracking was switched off on their phone (signed out or stopped).";
   if (!d.servicesEnabled) return "Location services (GPS) are turned off on their phone.";
-  if (d.permission === "DENIED" || d.permission === "DENIED_FOREVER") return "The NEXORA app no longer has location permission.";
+  if (d.permission === "DENIED" || d.permission === "DENIED_FOREVER") return "The Staffloom app no longer has location permission.";
   return null;
 };
 

@@ -545,7 +545,7 @@ export default function GeofenceForm({ id }: { id?: string }) {
                     ))}
                   </div>
                 )}
-                <span className="fieldHint">Alerts arrive in the bell on the web and in the NEXORA app&apos;s notifications.</span>
+                <span className="fieldHint">Alerts arrive in the bell on the web and in the Staffloom app&apos;s notifications.</span>
               </div>
             </div>
           </section>

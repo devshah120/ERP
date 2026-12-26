@@ -40,5 +40,5 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       o.tags.join(", "),
     ])
   );
-  return csvResponse(`nexora-organizations-${ddmmyyyy(new Date())}.csv`, body);
+  return csvResponse(`staffloom-organizations-${ddmmyyyy(new Date())}.csv`, body);
 });

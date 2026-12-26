@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import NexoraLogo from "@/components/ui/NexoraLogo";
+import StaffloomLogo from "@/components/ui/StaffloomLogo";
 import { IconEye, IconEyeOff, IconShield } from "@/components/icons";
 import { saFetch, errMsg } from "../_components/api";
 import { Alert, Field } from "../_components/ui";
@@ -72,7 +72,7 @@ function SignIn() {
       <main className="paAuth">
         <div className="paAuthCard">
           <div className="paRow" style={{ justifyContent: "space-between" }}>
-            <NexoraLogo />
+            <StaffloomLogo />
             <span className="paTag">
               <IconShield style={{ width: 13, height: 13, marginRight: 4 }} />
               Console

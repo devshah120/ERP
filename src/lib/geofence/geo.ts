@@ -1,7 +1,7 @@
 /**
  * Geofence geometry, independent of any map library. Pure functions: the
  * server's detection, the API validation and the tests all use these, and
- * the NEXORA app carries the same formulas (lib/features/geofence/domain/geo.dart).
+ * the Staffloom app carries the same formulas (lib/features/geofence/domain/geo.dart).
  *
  * Coordinates are WGS84 degrees, distances metres. Polygons are small (an
  * office, a site, a campus), so edges are measured on a local flat

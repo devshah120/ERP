@@ -1,6 +1,6 @@
-# NEXORA HRMS — Roadmap Audit
+# Staffloom HRMS — Roadmap Audit
 
-Status of each item in the *NEXORA HRMS Product Vision & Development Roadmap* against the code at commit `67b6d9a` (2026-11-22). This is step 1–3 of the roadmap's §18 "Before development".
+Status of each item in the *Staffloom HRMS Product Vision & Development Roadmap* against the code at commit `67b6d9a` (2026-11-22). This is step 1–3 of the roadmap's §18 "Before development".
 
 **Statuses:** **Done** = built and wired end to end · **Partial** = some of it exists (the note says what) · **Missing** = nothing in the code · **Verify** = needs a manual check before anyone relies on it.
 
@@ -200,7 +200,7 @@ Items 1–3 close the known production gaps and are small. Do them first. Items 
 
 ## 3a. Payroll menu (requested 2026-11-22)
 
-Feature list taken from a reference payroll product's menu. Built as NEXORA's own screens.
+Feature list taken from a reference payroll product's menu. Built as Staffloom's own screens.
 
 | Item | Status | Where / plan |
 |---|---|---|

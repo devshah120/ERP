@@ -264,7 +264,7 @@ export default function GeofenceDetail({ id }: { id: string }) {
                   <td colSpan={6}>
                     <EmptyState
                       title="Nobody assigned yet"
-                      description="Assign the people who work here; their NEXORA app starts watching this boundary."
+                      description="Assign the people who work here; their Staffloom app starts watching this boundary."
                       actions={
                         canEdit && (
                           <button type="button" className="button buttonPrimary" onClick={() => setAssigning(true)}>

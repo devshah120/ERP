@@ -193,7 +193,7 @@ export async function payrollVouchers(ctx: AuthContext) {
   };
   return {
     enabled,
-    reason: enabled ? null : ctx.products.includes("ERP") ? "Set up the chart of accounts in ERP to post payroll vouchers." : "Voucher posting needs NEXORA ERP in this workspace.",
+    reason: enabled ? null : ctx.products.includes("ERP") ? "Set up the chart of accounts in ERP to post payroll vouchers." : "Voucher posting needs Staffloom ERP in this workspace.",
     items: runs
       // Cancelled runs only matter when they had been posted (their reversal is shown).
       .filter((r) => r.status !== "CANCELLED" || find(r._id, PAYROLL_SOURCE))
@@ -211,7 +211,7 @@ export async function payrollVouchers(ctx: AuthContext) {
 export async function postMissingPayrollVouchers(ctx: AuthContext, runId: string) {
   if (!Types.ObjectId.isValid(runId)) throw AppError.notFound("Payroll run not found");
   if (!(await payrollAccountingOn(ctx))) {
-    throw AppError.badRequest(ctx.products.includes("ERP") ? "Set up the chart of accounts in ERP first." : "Voucher posting needs NEXORA ERP in this workspace.", "ACCOUNTING_OFF");
+    throw AppError.badRequest(ctx.products.includes("ERP") ? "Set up the chart of accounts in ERP first." : "Voucher posting needs Staffloom ERP in this workspace.", "ACCOUNTING_OFF");
   }
   const run = await PayrollRun.findOne({ _id: runId, businessId: ctx.businessId }).lean<AnyDoc>();
   if (!run) throw AppError.notFound("Payroll run not found");

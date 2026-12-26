@@ -27,7 +27,7 @@ import NotificationsMenu from "@/components/shell/NotificationsMenu";
 import ApprovalInbox from "@/components/shell/ApprovalInbox";
 import UserMenu from "@/components/shell/UserMenu";
 import { FinancialYearMenu } from "@/components/shell/HeaderWidgets";
-import { NexoraMark } from "@/components/ui/NexoraLogo";
+import { StaffloomMark } from "@/components/ui/StaffloomLogo";
 import { HoldBrandLoader } from "@/components/ui/BrandLoader";
 import HeaderEffects from "@/components/shell/headerTheme/HeaderEffects";
 import { useHeaderTheme } from "@/components/shell/headerTheme/useHeaderTheme";
@@ -239,9 +239,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <IconMenu />
         </button>
 
-        <Link href={homePath} className="hdrBrand" title={me.business?.name ?? "NEXORA"} aria-label="NEXORA home">
-          <NexoraMark className="hdrBrandMark" />
-          <span className="hdrBrandText">NEXORA</span>
+        <Link href={homePath} className="hdrBrand" title={me.business?.name ?? "Staffloom"} aria-label="Staffloom home">
+          <StaffloomMark className="hdrBrandMark" />
+          <span className="hdrBrandText">Staffloom</span>
         </Link>
 
         {hasProduct("ERP") && <FinancialYearMenu />}

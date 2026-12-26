@@ -34,5 +34,5 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       e.userAgent ?? "",
     ])
   );
-  return csvResponse(`nexora-admin-log-${ddmmyyyy(new Date())}.csv`, body);
+  return csvResponse(`staffloom-admin-log-${ddmmyyyy(new Date())}.csv`, body);
 });

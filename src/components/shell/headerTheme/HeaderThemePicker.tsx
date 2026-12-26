@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import Modal from "@/components/ui/Modal";
-import { NexoraMark } from "@/components/ui/NexoraLogo";
+import { StaffloomMark } from "@/components/ui/StaffloomLogo";
 import { IconCheck } from "@/components/icons";
 import {
   HEADER_THEMES,
@@ -71,7 +71,7 @@ export default function HeaderThemePicker({
               <span className="hthPreview hdrThemed" data-hdr-theme={o.preview}>
                 <HeaderEffects theme={o.preview} intensity={prefs.intensity} motion={prefs.motion} />
                 <span className="hthMock">
-                  <NexoraMark className="hthMockMark" />
+                  <StaffloomMark className="hthMockMark" />
                   <span className="hthMockSearch" />
                   <span className="hthMockBtn" />
                   <span className="hthMockAvatar" />

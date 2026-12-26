@@ -95,7 +95,7 @@ export default function MySignaturePage() {
     <>
       <PageHeader
         title="My signature"
-        description="Used on documents you sign in NEXORA: visitor passes you enter at the security desk, and passes you approve as the host. A pass keeps the signature it was signed with."
+        description="Used on documents you sign in Staffloom: visitor passes you enter at the security desk, and passes you approve as the host. A pass keeps the signature it was signed with."
       />
 
       {error && (

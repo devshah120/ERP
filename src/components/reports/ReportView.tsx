@@ -246,7 +246,7 @@ export default function ReportView({ reportKey }: { reportKey: string }) {
   return (
     <div className={columns.length > 7 ? "printLandscape" : undefined}>
       <div className="printOnly printReportHead">
-        <strong>{me?.business?.name ?? "NEXORA"}</strong>
+        <strong>{me?.business?.name ?? "Staffloom"}</strong>
         <span>
           {appliedSummary || "All records"} · {shown ? `${shown.rows.length.toLocaleString("en-IN")} of ${shown.total.toLocaleString("en-IN")} rows` : ""} · Printed{" "}
           {new Date().toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}

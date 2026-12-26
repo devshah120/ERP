@@ -1,6 +1,6 @@
-# NEXORA
+# Staffloom
 
-NEXORA is a multi-tenant business platform for Indian manufacturers, wholesalers and retailers, with deep support for garments. It has two products, sold separately or together in one workspace:
+Staffloom is a multi-tenant business platform for Indian manufacturers, wholesalers and retailers, with deep support for garments. It has two products, sold separately or together in one workspace:
 
 - **ERP**: sales, purchase, stock, point of sale, customer engagement, cash and bank, and double-entry accounts, with GST built in.
 - **HRMS**: employees, attendance, leave, payroll, contract labour, letters and statutory returns.
@@ -266,7 +266,7 @@ The server reads its own `.env.production` / `.env.local`.
 
 ## 10. Mobile app
 
-The NEXORA Android app is a Flutter project kept in a separate folder (`../Nexora`). It uses this application's API, so changes to API response shapes affect it.
+The Staffloom Android app is a Flutter project kept in a separate folder (`../Nexora`). It uses this application's API, so changes to API response shapes affect it.
 
 The app's create and edit screens are generated from this codebase. After changing a master, document or settings form, run:
 

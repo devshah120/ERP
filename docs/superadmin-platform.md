@@ -1,4 +1,4 @@
-# NEXORA Platform Console (super admin): audit and plan
+# Staffloom Platform Console (super admin): audit and plan
 
 This document records what the super admin side was before the platform console, the decisions behind the new design, and the phases it is built in. It is the reference for anyone extending `/superadmin`.
 
@@ -25,7 +25,7 @@ What does not exist anywhere in the repo: payments, invoices for the platform, s
 5. **MFA is TOTP** (RFC 6238, node `crypto`, no new dependency). Secrets are encrypted at rest with AES-256-GCM (`PLATFORM_ENCRYPTION_KEY`, else derived from `SA_JWT_SECRET`). Recovery codes are stored hashed.
 6. **No access to business records.** The console reads counts and metadata (users, active employees, last sign-in, storage used), never invoices, stock, payroll or attendance, and never the workspace's `AuditLog` contents. There is no impersonation.
 7. **Nothing fake.** A sidebar entry exists only when its module works. Health shows only what the server can measure itself. Payment gateways appear only once configured; until then payments are recorded by hand.
-8. **Money is `decimal.js` / `Decimal128`**, as in the rest of NEXORA. Tax rates are configuration, never constants.
+8. **Money is `decimal.js` / `Decimal128`**, as in the rest of Staffloom. Tax rates are configuration, never constants.
 
 ## 3. Phases
 

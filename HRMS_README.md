@@ -1,6 +1,6 @@
-# NEXORA HRMS
+# Staffloom HRMS
 
-People, attendance, leave and payroll for Indian SMEs, sold as a separate product on the NEXORA platform. A customer can buy **HRMS only**, **ERP only**, or **both** in one workspace.
+People, attendance, leave and payroll for Indian SMEs, sold as a separate product on the Staffloom platform. A customer can buy **HRMS only**, **ERP only**, or **both** in one workspace.
 
 ---
 

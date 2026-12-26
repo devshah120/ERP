@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import NexoraLogo from "@/components/ui/NexoraLogo";
+import StaffloomLogo from "@/components/ui/StaffloomLogo";
 import { IconArrowLeft, IconCheck, IconShield, IconUsers, IconWallet } from "@/components/icons";
 
 /**
@@ -37,7 +37,7 @@ export default function AuthLayout({
           <PanelGlobe />
 
           <div className="auLogo">
-            <NexoraLogo onDark />
+            <StaffloomLogo onDark />
           </div>
 
           <div className="auPitch">
@@ -104,7 +104,7 @@ export default function AuthLayout({
           </div>
           <div className="auFormWrap">
             <div className="auMobileLogo">
-              <NexoraLogo />
+              <StaffloomLogo />
             </div>
             {children}
           </div>

@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api/client";
-import NexoraLogo from "@/components/ui/NexoraLogo";
+import StaffloomLogo from "@/components/ui/StaffloomLogo";
 import FestivePanel from "@/components/auth/festive/FestivePanel";
 import { IconEye, IconEyeOff } from "@/components/icons";
 import { safeNext } from "@/lib/auth/safeNext";
@@ -65,8 +65,8 @@ export default function LoginForm({ seasonId }: { seasonId: string }) {
 
       <main className="lgFormPanel">
         <div className="lgFormInner">
-          <Link href="/" className="lgLogo" aria-label="NEXORA home">
-            <NexoraLogo />
+          <Link href="/" className="lgLogo" aria-label="Staffloom home">
+            <StaffloomLogo />
           </Link>
 
           <h1>Welcome Back!</h1>
@@ -165,7 +165,7 @@ export default function LoginForm({ seasonId }: { seasonId: string }) {
           </form>
 
           <p className="lgAlt">
-            New to NEXORA? <Link href="/register" className="lgLink">Register your business</Link>
+            New to Staffloom? <Link href="/register" className="lgLink">Register your business</Link>
           </p>
         </div>
       </main>

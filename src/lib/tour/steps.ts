@@ -25,7 +25,7 @@ export function appTourSteps({
     {
       id: "welcome",
       chapter: "Getting started",
-      title: firstName ? `Welcome to NEXORA, ${firstName}` : "Welcome to NEXORA",
+      title: firstName ? `Welcome to Staffloom, ${firstName}` : "Welcome to Staffloom",
       body: `A quick look around your ${product} workspace. It takes about a minute, and you can replay it any time from your account menu → Workspace settings.`,
       bullets: ["Find any screen", "Create records in one click", "Approvals and your account", "Help on every screen"],
       tip: "Use the ← → keys to move between steps and Esc to leave.",

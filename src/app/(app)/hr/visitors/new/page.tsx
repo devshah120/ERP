@@ -130,7 +130,7 @@ export default function NewVisitorPage() {
       if (photo) body.set("photo", photo);
       if (idProof) body.set("idProof", idProof);
       const pass = await apiFetch<VisitorPassRow>("/api/hr/visitors", { method: "POST", body });
-      toast.success(`${pass.passNumber} sent to ${pass.hostName} for approval`, pass.hostHasLogin ? "They were notified." : "They have no NEXORA login: confirm with them on the phone and approve at the desk.");
+      toast.success(`${pass.passNumber} sent to ${pass.hostName} for approval`, pass.hostHasLogin ? "They were notified." : "They have no Staffloom login: confirm with them on the phone and approve at the desk.");
       router.push(`/hr/visitors/${pass.id}`);
     } catch (err) {
       setError(apiErrorText(err, "Could not save the visitor"));
@@ -280,7 +280,7 @@ export default function NewVisitorPage() {
                   <label htmlFor="vp-host">Whom to meet *</label>
                   <SearchSelect id="vp-host" value={form.hostEmployeeId} options={hostOptions} onChange={(v) => set("hostEmployeeId", v)} placeholder={hosts ? "Search employee name, code or department" : "Loading…"} />
                   {host && !host.hasLogin && (
-                    <span className="hint">{host.name} has no NEXORA login, so they can&apos;t approve in the portal. Call them and approve at the desk.</span>
+                    <span className="hint">{host.name} has no Staffloom login, so they can&apos;t approve in the portal. Call them and approve at the desk.</span>
                   )}
                 </div>
                 <div className="field">

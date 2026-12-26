@@ -74,7 +74,7 @@ export function verifyTotp(secret: string, code: string, at: number = Date.now()
   return null;
 }
 
-export function otpauthUrl(secret: string, account: string, issuer = "NEXORA Platform"): string {
+export function otpauthUrl(secret: string, account: string, issuer = "Staffloom Platform"): string {
   const label = encodeURIComponent(`${issuer}:${account}`);
   return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=${DIGITS}&period=${STEP_SECONDS}`;
 }

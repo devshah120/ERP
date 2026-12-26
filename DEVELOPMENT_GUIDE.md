@@ -1,4 +1,4 @@
-# NEXORA ERP — Architecture, System Analysis & Task Completion Guide
+# Staffloom ERP — Architecture, System Analysis & Task Completion Guide
 
 > **Primary Reference Document** for understanding the codebase, backend and frontend architecture, data flows, and implementing new features or completing tasks with strict consistency.
 
@@ -6,7 +6,7 @@
 
 ## 1. Executive Summary & Tech Stack
 
-**NEXORA** is a multi-tenant, production-grade platform with two products, sold separately or together: an Enterprise Resource Planning (ERP) system for manufacturers, wholesalers and retail traders (with deep support for garments), and an HRMS for people, attendance, leave and payroll. It is designed around strict financial accounting principles, Indian GST compliance, multi-document ACID transactions, and extensible generic frameworks.
+**Staffloom** is a multi-tenant, production-grade platform with two products, sold separately or together: an Enterprise Resource Planning (ERP) system for manufacturers, wholesalers and retail traders (with deep support for garments), and an HRMS for people, attendance, leave and payroll. It is designed around strict financial accounting principles, Indian GST compliance, multi-document ACID transactions, and extensible generic frameworks.
 
 ### Technology Stack
 - **Framework & Runtime**: Next.js 16 (App Router, Route Handlers, Server & Client Components), React 19, TypeScript 5.
@@ -215,7 +215,7 @@ src/app/(app)/
 - **Print Engine** (`src/components/print/`, `src/lib/printFormats/`):
   - Dynamic layouts (Modern, Classic, Minimal, Compact Thermal).
   - Print preview with automatic browser print triggering.
-- **Loader**: `components/ui/TopLoader.tsx` (mounted in `(app)/layout.tsx`) shows only a thin bar across the top while requests run or a link opens another page (the screen is never veiled; it shows its own skeletons). The centred NEXORA loader is for screen holds only (`holdScreenLoader` / `HoldBrandLoader`: the workspace loading in `AppShell`, the next screen's code in `(app)/loading.tsx`) and appears after 200 ms, so quick page changes don't flash it. `apiFetch` counts itself (`src/lib/api/activity.ts`); a plain `fetch` for a download or upload wraps its whole run in `trackActivity()` / `beginActivity()`, and polling passes `apiFetch(url, init, { background: true })`.
+- **Loader**: `components/ui/TopLoader.tsx` (mounted in `(app)/layout.tsx`) shows only a thin bar across the top while requests run or a link opens another page (the screen is never veiled; it shows its own skeletons). The centred Staffloom loader is for screen holds only (`holdScreenLoader` / `HoldBrandLoader`: the workspace loading in `AppShell`, the next screen's code in `(app)/loading.tsx`) and appears after 200 ms, so quick page changes don't flash it. `apiFetch` counts itself (`src/lib/api/activity.ts`); a plain `fetch` for a download or upload wraps its whole run in `trackActivity()` / `beginActivity()`, and polling passes `apiFetch(url, init, { background: true })`.
 - **Client API Layer** (`src/lib/api/client.ts`):
   - `apiFetch<T>(url, init, opts?)`: Single gateway for all frontend HTTP requests (`opts.background` keeps it off the loader).
   - Automatic single-flight token refresh on HTTP 401. If refresh fails, triggers `SESSION_EXPIRED_EVENT`.

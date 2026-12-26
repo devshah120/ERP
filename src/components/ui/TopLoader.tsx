@@ -22,7 +22,7 @@ function linkTarget(e: MouseEvent): string | null {
  * The app's loaders while it is working. Any request made through apiFetch (or wrapped in
  * trackActivity, like downloads and uploads) and any move to another page show only the thin bar
  * across the top: the screen stays visible with its own skeletons and button spinners, never veiled.
- * The NEXORA logo loader in the centre is kept for a screen hold (holdScreenLoader: the workspace or
+ * The Staffloom logo loader in the centre is kept for a screen hold (holdScreenLoader: the workspace or
  * a screen's code loading, when there is nothing to show yet), and only if it lasts over 200 ms, so
  * quick page changes never flash it. Background polling is not counted. It never takes clicks.
  */

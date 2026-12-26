@@ -1,11 +1,11 @@
-# NEXORA: user side and super admin side
+# Staffloom: user side and super admin side
 
-NEXORA has two separate sides, with separate sign-ins:
+Staffloom has two separate sides, with separate sign-ins:
 
 | | Super admin side | User side |
 |---|---|---|
 | **Who** | The product owner (BondByte) | Each customer's people: owner, managers, staff, employees |
-| **Where** | `/superadmin` on the web (not in the app) | The web app (`/dashboard`, `/hr/...`) and the NEXORA Android app |
+| **Where** | `/superadmin` on the web (not in the app) | The web app (`/dashboard`, `/hr/...`) and the Staffloom Android app |
 | **Sees** | Every workspace (company) on the platform | Only their own workspace's data |
 | **Signs in with** | The super admin email and password set on the server | Their own email and password |
 
@@ -97,7 +97,7 @@ The page has tabs: Overview (owner, subscription, internal notes, tags, account 
 
 
 - **Business information**: the company's details.
-- **Suspend / activate**: a suspended workspace can't sign in; nobody in it can use NEXORA until it is activated again. Suspending asks you to type the workspace name and give a reason. A workspace waiting for verification has **Verify and activate**, which also activates the owner's login.
+- **Suspend / activate**: a suspended workspace can't sign in; nobody in it can use Staffloom until it is activated again. Suspending asks you to type the workspace name and give a reason. A workspace waiting for verification has **Verify and activate**, which also activates the owner's login.
 - **Subscription**: you can change the products (add or remove ERP / HRMS), the plan, the employee limit and the end date.
   - Turning HRMS on creates the HR starter setup.
   - Changes reach signed-in users within 15 minutes, at their next token refresh.
@@ -171,7 +171,7 @@ An employee with portal access signs in to their own **My Workspace**, on the we
 - if they are a reporting manager, decide their team's requests (Team Approvals);
 - in the app, see **Work location**: their assigned sites on a map, whether they are inside, and their arrival / departure history. Location is used only for the sites HR assigned, after the employee allows it, and they can stop it (HR is told).
 
-### NEXORA Android app
+### Staffloom Android app
 
 The app signs in with the same email and password as the web; there is no separate workspace ID. It shows each person only what their role allows:
 

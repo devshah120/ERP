@@ -1,38 +1,44 @@
 import { useId } from "react";
 
 /**
- * The NEXORA mark: the slanted N of the mobile app, with the same geometry and
- * colours as its launcher icon (Nexora/tool/make_icon.py). The browser and
- * home-screen icons in src/app (favicon.ico, icon.png, apple-icon.png) are this
- * drawing on a white tile. Decorative: the name next to it, or the link around
- * it, says NEXORA.
+ * The Staffloom mark: an S drawn as one thread, with a person (a dot) at each
+ * end. The browser and home-screen icons in src/app (favicon.ico, icon.png,
+ * apple-icon.png) are this drawing on a white tile, written by
+ * scripts/make-icons.mjs: change the geometry in both. Decorative: the name
+ * next to it, or the link around it, says Staffloom.
  */
-export function NexoraMark({ className }: { className?: string }) {
+export function StaffloomMark({ className }: { className?: string }) {
   // Each mark needs its own gradient: one inside a hidden element can't be relied on elsewhere.
-  const ribbon = useId();
+  const thread = useId();
   return (
-    <svg className={className} viewBox="28 34 52 40" aria-hidden focusable="false">
+    <svg className={className} viewBox="4 5 56 54" aria-hidden focusable="false">
       <defs>
-        <linearGradient id={ribbon} gradientUnits="userSpaceOnUse" x1="0" y1="-6" x2="0" y2="114">
+        <linearGradient id={thread} gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="60">
           <stop offset="0" stopColor="#00b0ff" />
           <stop offset="1" stopColor="#1e50eb" />
         </linearGradient>
       </defs>
-      <path fill="#0b2563" d="M28 74h9.5l8-40H36z" />
-      <path fill={`url(#${ribbon})`} d="M36 34h10.5L72 74H61.5z" />
-      <path fill="#1558e6" d="M62.5 74H72l8-40h-9.5z" />
+      <path
+        fill="none"
+        stroke={`url(#${thread})`}
+        strokeWidth="11"
+        strokeLinecap="round"
+        d="M38 13H23a9.5 9.5 0 0 0 0 19H41a9.5 9.5 0 0 1 0 19H26"
+      />
+      <circle cx="53" cy="13" r="6.5" fill="#0b2563" />
+      <circle cx="11" cy="51" r="6.5" fill="#0b2563" />
     </svg>
   );
 }
 
 /** Mark and name side by side; sized by the surrounding font size. `onDark` puts the mark on a white tile. */
-export default function NexoraLogo({ onDark = false }: { onDark?: boolean }) {
+export default function StaffloomLogo({ onDark = false }: { onDark?: boolean }) {
   return (
     <span className={`nxLogo ${onDark ? "nxLogoOnDark" : ""}`}>
       <span className="nxLogoMark">
-        <NexoraMark />
+        <StaffloomMark />
       </span>
-      NEXORA
+      Staffloom
     </span>
   );
 }
